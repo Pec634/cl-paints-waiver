@@ -59,7 +59,8 @@ class EventMoodboardTest(unittest.TestCase):
         page = self.client.get(root + '/print')
         self.assertEqual(page.status_code, 200)
         self.assertIn((root + '/qr').encode(), page.data)
-        self.assertIn(b'Moodboard sign editor', page.data)
+        self.assertIn(b'<title>Printables | CL Paints</title>', page.data)
+        self.assertIn(b'<h1>Printables</h1>', page.data)
         self.assertIn(b'data-sign-kind="moodboard"', page.data)
         self.assertNotIn(b'gain loyalty points', page.data)
         self.assertEqual(page.data.count(b'class="moodboard-sheet"'), 2)
@@ -67,7 +68,9 @@ class EventMoodboardTest(unittest.TestCase):
             qr_url = f'/admin/events/{self.event.id}/{code}/qr'
             self.assertEqual(page.data.count(qr_url.encode()), 2)
             self.assertEqual(self.client.get(qr_url).mimetype, 'image/svg+xml')
-        self.assertIn(b'id="sign-qr"', self.client.get(root + '/print?layout=sign').data)
+        sign_page = self.client.get(root + '/print?layout=sign')
+        self.assertIn(b'<h1>Printables</h1>', sign_page.data)
+        self.assertIn(b'id="sign-qr"', sign_page.data)
         events = self.client.get(f'/admin/events?moodboard_event_id={self.event.id}')
         self.assertEqual(events.status_code, 200)
         self.assertIn((root + '/print').encode(), events.data)
@@ -80,26 +83,29 @@ class EventMoodboardTest(unittest.TestCase):
         return render.call_args.kwargs
 
     def test_standalone_sign_offers_its_event_codes_and_loyalty_setup(self):
+        event_codes = ['moodboard', 'waiver', 'account']
+        public_links = ['cl-creates', 'website']
         with self.client.session_transaction() as state:
             state['admin_authenticated'] = True
         code_model = main.loyalty_models[0]
         main.db.session.add(code_model(event_id=self.other.id, token='other-loyalty-code'))
         main.db.session.commit()
         context = self.sign_context()
-        self.assertEqual([item['key'] for item in context['qr_codes']], ['moodboard', 'waiver', 'account'])
+        self.assertEqual([item['key'] for item in context['qr_codes']], event_codes + public_links)
         prefix = f'/admin/events/{self.event.id}'
         self.assertEqual(context['loyalty_setup_url'], prefix + '/loyalty')
 
         main.db.session.add(code_model(event_id=self.event.id, token='current-loyalty-code'))
         main.db.session.commit()
         context = self.sign_context()
-        self.assertEqual([item['key'] for item in context['qr_codes']], ['moodboard', 'waiver', 'account', 'loyalty'])
+        self.assertEqual([item['key'] for item in context['qr_codes']], event_codes + ['loyalty'] + public_links)
         self.assertIsNone(context['loyalty_setup_url'])
         import qrcode
         with patch('qrcode.make', wraps=qrcode.make) as make:
             for item, target in zip(context['qr_codes'], (
                     f'/moodboard/event/{self.event.id}', f'/waiver/event/{self.event.id}',
-                    '/client/login', '/client/loyalty/scan/current-loyalty-code')):
+                    '/client/login', '/client/loyalty/scan/current-loyalty-code',
+                    'https://my.clpaints.com/cl-creates', 'https://my.clpaints.com/'), strict=True):
                 with self.subTest(code=item['key']):
                     self.assertTrue(item['url'].startswith(prefix + '/'))
                     self.assertEqual(self.client.get(item['url']).mimetype, 'image/svg+xml')
@@ -110,7 +116,7 @@ class EventMoodboardTest(unittest.TestCase):
         self.event.booking_day_number = 1
         main.db.session.commit()
         context = self.sign_context()
-        self.assertEqual([item['key'] for item in context['qr_codes']], ['moodboard', 'waiver', 'account'])
+        self.assertEqual([item['key'] for item in context['qr_codes']], event_codes + public_links)
         self.assertIsNone(context['loyalty_setup_url'])
 
     def test_standalone_sign_lists_only_qrs_staff_can_load(self):
@@ -123,7 +129,7 @@ class EventMoodboardTest(unittest.TestCase):
             now = datetime.utcnow().timestamp()
             state.update(pos_staff_id=staff.id, pos_signed_in_at=now, pos_last_activity=now)
         context = self.sign_context()
-        self.assertEqual([item['key'] for item in context['qr_codes']], ['moodboard', 'account'])
+        self.assertEqual([item['key'] for item in context['qr_codes']], ['moodboard', 'account', 'cl-creates', 'website'])
         self.assertIsNone(context['loyalty_setup_url'])
         for item in context['qr_codes']:
             self.assertEqual(self.client.get(item['url']).mimetype, 'image/svg+xml')

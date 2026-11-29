@@ -15,7 +15,7 @@ import test_native_form_browser as browser_helpers
 @unittest.skipUnless(browser_helpers.EDGE.is_file(), 'Microsoft Edge is not installed')
 class MoodboardSignGridTest(unittest.TestCase):
     browser = browser_helpers.NativeFormBrowserTest.browser
-    codes = ('moodboard', 'waiver', 'account', 'loyalty')
+    codes = ('moodboard', 'waiver', 'account', 'loyalty', 'cl-creates', 'website')
 
     def setUp(self):
         self.fixture = fixtures.ClientPortalTest()
@@ -76,18 +76,21 @@ class MoodboardSignGridTest(unittest.TestCase):
                 assert(document.querySelector('[data-sign-text="' + name + '"]').textContent === text, 'Preview full text: ' + name);
             }
 
-            document.getElementById('sign-add-all').click();
-            assert(choices.every(choice => choice.checked), 'Add all available codes in one step');
-            const selected = slots.map(codeIn).filter(Boolean).sort();
-            assert(selected.join() === 'account,loyalty,moodboard,waiver', 'Each selected code needs one printable block');
-
             const empty = slots.find(slot => !codeIn(slot));
             buttonIn(slots[1]).click();
             assert(buttonIn(slots[1]).getAttribute('aria-pressed') === 'true', 'Announce the selected block');
             buttonIn(empty).click();
             assert(codeIn(empty) === 'moodboard' && codeIn(slots[1]) === null, 'Move a block into an empty position');
 
-            const target = slots.find(slot => codeIn(slot) === 'waiver');
+            choices.find(choice => choice.value === 'cl-creates').click();
+            assert(slots.map(codeIn).includes('cl-creates'), 'Add the CL Creates code individually');
+            document.getElementById('sign-add-all').click();
+            assert(choices.every(choice => choice.checked), 'Add all available codes in one step');
+            const selected = slots.map(codeIn).filter(Boolean).sort();
+            assert(selected.join() === 'account,cl-creates,loyalty,moodboard,waiver,website', 'Show all six printable blocks');
+            assert(codeIn(empty) === 'moodboard', 'Adding codes preserves an existing position');
+
+            const target = slots.find(slot => codeIn(slot) === 'website');
             const transfer = new DataTransfer();
             const drag = (slot, name) => buttonIn(slot).dispatchEvent(
                 new DragEvent(name, {bubbles: true, cancelable: true, dataTransfer: transfer})
@@ -96,7 +99,7 @@ class MoodboardSignGridTest(unittest.TestCase):
             drag(target, 'dragover');
             drag(target, 'drop');
             drag(empty, 'dragend');
-            assert(codeIn(target) === 'moodboard' && codeIn(empty) === 'waiver', 'Dragging onto another block swaps them');
+            assert(codeIn(target) === 'moodboard' && codeIn(empty) === 'website', 'Dragging onto the website block swaps them');
 
             const left = slot => slot.getBoundingClientRect().left;
             assert(Math.abs(left(slots[3]) - left(slots[0])) < 1, 'Grid rows start aligned');
@@ -112,6 +115,15 @@ class MoodboardSignGridTest(unittest.TestCase):
             for (const [name, text] of Object.entries(originalText)) {
                 assert(saved[name] === text, 'Save full text alongside the QR layout: ' + name);
             }
+
+            const print = document.getElementById('print-sign');
+            for (let attempt = 0; print.disabled && attempt < 40; attempt += 1) {
+                await new Promise(resolve => setTimeout(resolve, 20));
+            }
+            let prints = 0;
+            window.print = () => { prints += 1; };
+            print.click();
+            assert(prints === 1, 'Print with all six codes selected');
         ''', width=390, setup=self.browser_setup(original_text))
 
     def test_restore_selected_codes_and_block_print_for_failed_selection(self):
@@ -159,9 +171,9 @@ class MoodboardSignGridTest(unittest.TestCase):
             assert(localStorage.getItem(window.signStorageKey) === null, 'Reset also clears the saved layout');
         ''', setup=self.browser_setup(saved))
 
-    def test_a5_landscape_prints_all_four_codes_on_one_page(self):
+    def test_a5_landscape_prints_all_six_codes_on_one_page(self):
         saved = {
-            'qrSlots': ['waiver', 'moodboard', None, None, 'account', 'loyalty'],
+            'qrSlots': ['waiver', 'moodboard', 'cl-creates', 'website', 'account', 'loyalty'],
             'qrLayout': 'brick',
             'paper': 'A5',
             'orientation': 'landscape',
@@ -191,7 +203,8 @@ class MoodboardSignGridTest(unittest.TestCase):
             for actual, expected in zip((page.mediabox.width, page.mediabox.height), (210, 148)):
                 self.assertAlmostEqual(float(actual) * 25.4 / 72, expected, delta=1)
             printed_text = ' '.join(page.extract_text().split())
-            for label in ('Event waiver', 'Moodboard', 'Sign up / sign in', 'Loyalty check-in'):
+            for label in ('Event waiver', 'Moodboard', 'Sign up / sign in', 'Loyalty check-in',
+                          'CL Creates', 'CL Paints website'):
                 self.assertIn(label, printed_text)
             self.assertNotIn('Add all QR codes', printed_text)
             self.assertNotIn('Print / save as PDF', printed_text)

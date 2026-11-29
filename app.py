@@ -906,14 +906,16 @@ def admin_event_waiver_qr(event_id):
     return event_printable_qr('waiver_event', f'waiver-event-{event_id}.svg', event_id=event_id)
 
 
-def event_printable_qr(endpoint, filename, **params):
+def event_printable_qr(endpoint, filename, *, origin=None, **params):
     from io import BytesIO
     from flask import send_file
     import qrcode
     import qrcode.image.svg
     output = BytesIO()
-    qrcode.make(url_for(endpoint, _external=True, **params),
-                image_factory=qrcode.image.svg.SvgPathImage).save(output)
+    destination = url_for(endpoint, _external=not origin, **params)
+    if origin:
+        destination = origin.rstrip('/') + destination
+    qrcode.make(destination, image_factory=qrcode.image.svg.SvgPathImage).save(output)
     output.seek(0)
     return send_file(output, mimetype='image/svg+xml',
                      download_name=filename)
@@ -940,6 +942,20 @@ def admin_event_account_qr(event_id):
     return event_printable_qr('client.login', 'cl-paints-account.svg')
 
 
+SIGN_PUBLIC_LINKS = {
+    'cl-creates': ('CL Creates', 'creates_shop', 'public_app_url'),
+    'website': ('CL Paints website', 'website_home', 'website'),
+}
+
+
+@app.get('/admin/events/<int:event_id>/<any("cl-creates","website"):link>/qr')
+@admin_required
+def admin_event_public_link_qr(event_id, link):
+    db.get_or_404(Event, event_id)
+    _, endpoint, setting = SIGN_PUBLIC_LINKS[link]
+    return event_printable_qr(endpoint, f'{link}-qr.svg', origin=get_business_settings()[setting])
+
+
 @app.get('/admin/events/<int:event_id>/moodboard/print')
 @admin_required
 def admin_event_moodboard_print(event_id):
@@ -960,6 +976,11 @@ def admin_event_moodboard_print(event_id):
                 loyalty_setup_url = url_for('loyalty.event_admin', event_id=event.id)
         qr_codes = [dict(key=key, label=label, url=url_for(endpoint, event_id=event.id))
                     for key, label, endpoint in sources if allowed(endpoint)]
+        if allowed('admin_event_public_link_qr'):
+            qr_codes.extend(
+                dict(key=link, label=label, url=url_for('admin_event_public_link_qr', event_id=event.id, link=link))
+                for link, (label, _, _) in SIGN_PUBLIC_LINKS.items()
+            )
         return render_template('admin_moodboard_printable.html', event=event, sign_only=True,
                                qr_codes=qr_codes, loyalty_setup_url=loyalty_setup_url)
 

@@ -58,7 +58,7 @@ ENDPOINT_AREAS = {}
 for area, names in {
     'bookings': 'admin_bookings admin_manage_booking admin_create_booking_events admin_booking_on_behalf',
     'events': 'admin_events admin_event_from_booking admin_create_event admin_rename_event admin_set_event_status admin_archive_event admin_restore_event admin_delete_event admin_event_waiver_qr admin_event_waiver_print',
-    'moodboards': 'admin_moodboard_upload admin_moodboard_rename admin_moodboard_delete admin_moodboard admin_moodboard_prices admin_event_moodboard admin_event_moodboard_save admin_event_moodboard_qr admin_event_moodboard_print admin_event_account_qr',
+    'moodboards': 'admin_moodboard_upload admin_moodboard_rename admin_moodboard_delete admin_moodboard admin_moodboard_prices admin_event_moodboard admin_event_moodboard_save admin_event_moodboard_qr admin_event_moodboard_print admin_event_account_qr admin_event_public_link_qr',
     'waivers': 'admin_waivers admin_participants admin_archived_waivers admin_waiver_detail archive_waiver delete_waiver participant_photo_image',
     'rewards': 'admin_rewards admin_create_referral_code admin_import_referral_codes admin_deactivate_referral_code',
     'calendar': 'admin_calendar delete_availability_block admin_shared_calendar',
@@ -72,7 +72,7 @@ for area, names in {
     'pos_manager': 'pos_library_save pos_library_batch pos_library_delete pos_library_order pos_variation_colours_save pos_category_save pos_cash_export pos_reconcile pos_refund pos_refund_verify pos_refund_receipt_retry pos_refund_loyalty_review',
     'bookings': 'admin_bookings admin_manage_booking admin_create_booking_events admin_booking_on_behalf',
     'events': 'admin_events admin_event_from_booking admin_create_event admin_rename_event admin_set_event_status admin_archive_event admin_restore_event admin_delete_event admin_event_waiver_qr admin_event_waiver_print',
-    'moodboards': 'admin_moodboard_upload admin_moodboard_rename admin_moodboard_delete admin_moodboard admin_moodboard_prices admin_event_moodboard admin_event_moodboard_save admin_event_moodboard_qr admin_event_moodboard_print admin_event_account_qr',
+    'moodboards': 'admin_moodboard_upload admin_moodboard_rename admin_moodboard_delete admin_moodboard admin_moodboard_prices admin_event_moodboard admin_event_moodboard_save admin_event_moodboard_qr admin_event_moodboard_print admin_event_account_qr admin_event_public_link_qr',
     'rewards': 'admin_rewards admin_create_referral_code admin_import_referral_codes admin_deactivate_referral_code',
     'waivers': 'admin_waivers admin_participants admin_archived_waivers archive_waiver delete_waiver admin_waiver_detail',
 }.items():

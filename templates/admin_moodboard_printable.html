@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Moodboard sign editor | CL Paints{% endblock %}
+{% block title %}Printables | CL Paints{% endblock %}
 {% block body %}
 <link rel="stylesheet" href="{{ url_for('static', filename='loyalty-printable.css') }}">
 {% if sign_only %}<link rel="stylesheet" href="{{ url_for('static', filename='moodboard-sign-grid.css') }}">{% endif %}
@@ -15,7 +15,7 @@
     <figcaption>{{ code.label }}</figcaption>
 </figure>
 {% endmacro %}
-<header class="top editor-header"><div><small>EVENT PRINTABLES</small><h1>Moodboard sign editor</h1><p>{{ event.name }} &middot; {{ event.event_date.strftime('%d/%m/%Y') if event.event_date else 'Date not set' }}</p></div><a class="btn" href="{{ url_for('admin_event_moodboard_print', event_id=event.id) }}">A4 moodboard sheets</a></header>
+<header class="top editor-header"><div><h1>Printables</h1><p>{{ event.name }} &middot; {{ event.event_date.strftime('%d/%m/%Y') if event.event_date else 'Date not set' }}</p></div><a class="btn" href="{{ url_for('admin_event_moodboard_print', event_id=event.id) }}">A4 moodboard sheets</a></header>
 <div class="editor-layout">
 <form id="sign-controls" class="editor-controls panel client-form">
 <h2>Design your printable</h2>

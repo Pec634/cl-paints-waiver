@@ -5,7 +5,7 @@
     ('moodboard', 'View moodboard', url_for('admin_event_moodboard_qr', event_id=event.id))
 ] %}
 <header class="top editor-header">
-    <div><h1>Moodboard sign editor</h1><p>{{ event.name }}</p></div>
+    <div><h1>Printables</h1><p>{{ event.name }}</p></div>
     <div class="paint-actions">
         <a class="btn" href="{{ url_for('admin_event_moodboard', event_id=event.id) }}">Manage event designs</a>
         <a class="btn" href="{{ url_for('admin_event_moodboard_print', event_id=event.id, layout='photos') }}">Print individual 7 × 5 photos</a>
