@@ -53,9 +53,13 @@
   .report-dashboard .report-summary > article:nth-child(3) { border-top-color: #ffd084; }
   .report-dashboard .report-summary > article:nth-child(4) { border-top-color: #92c7ff; }
   .report-dashboard .report-trend-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .report-dashboard .report-trend-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
   .report-dashboard .report-trend-heading select {
     color: #251b2b; background: #fff; padding: 6px 10px; margin-inline-start: 6px;
   }
+  .report-dashboard .report-line-chart { overflow-x: auto; }
+  .report-dashboard .report-line-chart svg { display: block; min-width: 520px; }
+  .report-dashboard [data-trend-figures] { max-height: 22rem; overflow-y: auto; }
   .report-dashboard [data-trend-panel] > p { margin: 0 0 8px; }
   .report-dashboard .report-bar-track { background: #ffffff22; }
   .report-dashboard .report-bar-track > div { background: linear-gradient(90deg, #d75899, #ffa7cb); }

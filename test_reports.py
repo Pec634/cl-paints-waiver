@@ -14,6 +14,39 @@ from test_admin_polish_browser import BrowserChecks, EDGE
 
 class ReportsTest(unittest.TestCase):
     @unittest.skipUnless(EDGE.is_file(), 'Microsoft Edge is not installed')
+    def test_overview_breaks_down_dates_and_uses_detailed_y_ticks(self):
+        for _ in range(10):
+            self.booking(submitted_at=datetime(2026, 8, 15), status='Declined')
+        self.booking(submitted_at=datetime(2026, 7, 1), event_date=date(2026, 9, 2), finish_time='10:30')
+        _, page = self.data(dict(self.query, start='2026-08-01', end='2026-09-30'))
+        BrowserChecks.browser(self, page.data, '''
+            const breakdown = document.getElementById('report-trend-breakdown');
+            const measure = document.getElementById('report-trend-measure');
+            const booking = document.querySelector('[data-trend-panel="bookings"]');
+            const values = (root, selector) => [...root.querySelectorAll(selector)].map(node => node.firstChild.textContent);
+            const change = (field, value) => { field.value = value; field.dispatchEvent(new Event('change', {bubbles: true})); };
+            assert(breakdown.value === 'week', 'Short multi-month ranges show a weekly breakdown');
+            assert(values(booking, '.report-month-label').join(',') === 'Aug 2026,Sept 2026' ||
+                   values(booking, '.report-month-label').join(',') === 'Aug 2026,Sep 2026', 'Group weeks under month names');
+            assert(values(booking, '.report-y-tick').join(',') === '0,2,4,6,8,10', 'Use evenly spaced count ticks');
+            change(breakdown, 'month');
+            assert(values(booking, '.report-x-tick').length === 2, 'Switch back to the two monthly totals');
+            change(breakdown, 'day');
+            const details = booking.querySelector('details');
+            details.open = true;
+            details.dispatchEvent(new Event('toggle'));
+            assert(booking.querySelectorAll('svg circle').length === 61, 'Draw one point per day in the selected period');
+            assert(details.querySelectorAll('.report-bar-row').length === 61, 'Exact figures use the same breakdown');
+            const chart = booking.querySelector('[data-line-chart]');
+            assert(chart.scrollWidth > chart.clientWidth && chart.getBoundingClientRect().right <= innerWidth + 1,
+                   'The chart scrolls within its panel at phone width');
+            change(measure, 'workload');
+            const workload = document.querySelector('[data-trend-panel="workload"]');
+            assert(booking.hidden && !workload.hidden && values(workload, '.report-y-tick').includes('0.1'),
+                   'Keep the chosen daily breakdown and show fractional hour ticks');
+        ''', 390)
+
+    @unittest.skipUnless(EDGE.is_file(), 'Microsoft Edge is not installed')
     def test_targets_share_one_line_chart(self):
         _, page = self.data()
         BrowserChecks.browser(self, page.data, '''
@@ -225,6 +258,49 @@ class ReportsTest(unittest.TestCase):
         self.assertEqual(sum(item['value'] for item in data['workload']), 5)
         self.assertEqual(reports.extract_outcode('London SW1A1AA'), 'SW1A')
         self.assertIsNone(reports.extract_outcode('No postcode'))
+
+    def test_trend_breakdowns_keep_dates_filters_and_empty_periods(self):
+        self.booking(publicity_type='Public', submitted_at=datetime(2026, 8, 31, 22),
+            event_date=date(2026, 9, 2), finish_time='11:30')
+        self.booking(publicity_type='Public', submitted_at=datetime(2026, 7, 31),
+            event_date=date(2026, 9, 9), finish_time='10:45')
+        self.booking(publicity_type='Private', submitted_at=datetime(2026, 9, 6),
+            event_date=date(2026, 9, 6))
+        waiver = main.Waiver(waiver_reference='TREND', responsible_first_name='Private',
+            responsible_last_name='Adult', responsible_email='adult@example.com',
+            signed_date=datetime(2026, 9, 1), expiry_date=datetime(2027, 9, 1),
+            event_name='Test', terms_version='test', terms_snapshot='Test', signature_text='Adult')
+        main.db.session.add(waiver)
+        main.db.session.flush()
+        main.db.session.add(main.Participant(waiver_id=waiver.id,
+            first_name='Child', last_name='Private', age=12, gender='Other'))
+        main.db.session.commit()
+
+        query = dict(self.query, start='2026-08-27', end='2026-09-09', setting='Public')
+        data, _ = self.data(query)
+        breakdowns = data['trend_breakdowns']
+        daily = {measure: {row['label']: row['value'] for row in rows}
+                 for measure, rows in breakdowns['day'].items()}
+        self.assertEqual(len(daily['bookings']), 14)
+        self.assertEqual(daily['bookings']['2026-08-27'], 0)
+        self.assertEqual(daily['bookings']['2026-08-31'], 1)
+        self.assertEqual(daily['bookings']['2026-09-06'], 0)
+        self.assertEqual(daily['waivers']['2026-09-01'], 1)
+        self.assertEqual(daily['participants']['2026-09-01'], 1)
+        self.assertEqual(daily['workload']['2026-09-02'], 1.5)
+        self.assertEqual(daily['workload']['2026-09-09'], 0.75)
+        self.assertEqual(breakdowns['week']['workload'], [
+            {'label': '2026-08-27', 'end': '2026-08-30', 'value': 0},
+            {'label': '2026-08-31', 'end': '2026-09-06', 'value': 1.5},
+            {'label': '2026-09-07', 'end': '2026-09-09', 'value': 0.75},
+        ])
+        self.assertEqual([row['value'] for row in data['booking_trend']], [1, 0])
+        self.assertEqual([row['value'] for row in data['workload']], [0, 2.25])
+
+        private, _ = self.data(dict(query, setting='Private'))
+        for resolution in ('day', 'week'):
+            for measure in ('waivers', 'participants'):
+                self.assertFalse(any(row['value'] for row in private['trend_breakdowns'][resolution][measure]))
 
     def test_public_private_filters(self):
         import json

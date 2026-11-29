@@ -1,33 +1,24 @@
 {% extends "base.html" %}
 
-{% block title %}
-Moodboard Library | CL Paints
-{% endblock %}
+{% block title %}Moodboard Library | CL Paints{% endblock %}
 
 {% block body %}
-
 <div class="admin moodboard-library">
-
     {% include '_admin_sidebar.html' %}
-
     <main>
-
         <div class="top">
             <div>
                 <small>CL PAINTS MANAGEMENT SYSTEM</small>
                 <h1>Moodboard Library</h1>
-                <p>
-                    Upload face-painting designs once and use them
-                    across multiple events.
-                </p>
+                <p>Upload face-painting designs and use them across multiple events.</p>
             </div>
         </div>
 
+        {% set prices = moodboard_prices() %}
         <section class="panel">
             <h2>Moodboard prices</h2>
             <p>These prices appear on event moodboards and waivers for all events.</p>
             {% if request.args.get('prices_saved') == 'yes' %}<p role="status">Prices saved.</p>{% endif %}
-            {% set prices = moodboard_prices() %}
             <form method="post" action="{{ url_for('admin_moodboard_prices') }}" class="client-form">
                 <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
                 <label>Small paints (&pound;)<input type="number" name="small_price" min="0" max="9999" step="0.01" value="{{ prices.small }}" required></label>
@@ -36,154 +27,45 @@ Moodboard Library | CL Paints
             </form>
         </section>
 
-        <section class="panel">
-
+        <section class="panel" data-moodboard-library>
             {% for category, message in get_flashed_messages(with_categories=true) %}
-            <p {% if category == "error" %}class="booking-admin-error" role="alert"{% else %}role="status"{% endif %}>{{ message }}</p>
+            <p {% if category == 'error' %}class="booking-admin-error" role="alert"{% else %}role="status"{% endif %}>{{ message }}</p>
             {% endfor %}
             <div class="panel-heading">
-                <div>
-                    <h2>Image Library</h2>
-                    <p>
-                        Images stored here can later be assigned
-                        to individual events.
-                    </p>
-                </div>
-
-                <form
-                    class="moodboard-upload-form"
-                    method="post"
-                    action="/admin/moodboard/upload"
-                    enctype="multipart/form-data"
-                >
-                    <input
-                        type="file"
-                        name="images"
-                        id="moodboardImages"
-                        accept=".jpg,.jpeg,.png,.webp"
-                        multiple
-                        required
-                    >
-
+                <h2>Image Library</h2>
+                <form class="moodboard-upload-form" method="post" action="{{ url_for('admin_moodboard_upload') }}"
+                      enctype="multipart/form-data" data-library-action="upload">
+                    <input type="file" name="images" id="moodboardImages" aria-label="Images to upload"
+                           accept=".jpg,.jpeg,.png,.webp" multiple required>
                     <div class="moodboard-type-field">
-                        <label for="designType">
-                            Design Category
-                        </label>
-
-                        <select
-                            name="design_type"
-                            id="designType"
-                            required
-                        >
-                            <option value="large">
-                                Large — &pound;{{ moodboard_prices()['large'] }}
-                            </option>
-
-                            <option value="small">
-                                Small — &pound;{{ moodboard_prices()['small'] }}
-                            </option>
+                        <label for="designType">Design Category</label>
+                        <select name="design_type" id="designType" required>
+                            <option value="large">Large &mdash; &pound;{{ prices.large }}</option>
+                            <option value="small">Small &mdash; &pound;{{ prices.small }}</option>
                         </select>
                     </div>
-
-                    <button class="btn" type="submit">
-                        Upload Images
-                    </button>
+                    <button class="btn" type="submit">Upload Images</button>
                 </form>
             </div>
+            <div class="moodboard-library-feedback" data-library-feedback role="status"></div>
 
-            {% if images %}
-
-    {% for design_type, group_title in [("large", "Large Paints"), ("small", "Small Paints")] %}
-    <section class="moodboard-category" aria-labelledby="library-{{ design_type }}-heading">
-        <h3 id="library-{{ design_type }}-heading">{{ group_title }}</h3>
-    <div class="moodboard-admin-grid">
-
-        {% for image in images if image.design_type == design_type %}
-
-            <article class="moodboard-admin-card">
-
-                <button type="button" class="design-preview-button" data-preview-src="{{ image.image_url }}"
-                    data-preview-label="{{ image.title }}" aria-label="Preview {{ image.title }}">
-                    <img src="{{ image.image_url }}" alt="{{ image.title }}" loading="lazy">
-                </button>
-
-                <form
-                    method="post"
-                    action="/admin/moodboard/{{ image.id }}/rename"
-                >
-                    <input
-                        type="text"
-                        name="title"
-                        value="{{ image.title }}"
-                        maxlength="200"
-                        required
-                    >
-                    <select
-                        name="design_type"
-                        required
-                    >
-                        <option
-                            value="large"
-                            {% if image.design_type == "large" %}selected{% endif %}
-                        >
-                            Large — &pound;{{ moodboard_prices()['large'] }}
-                        </option>
-
-                        <option
-                            value="small"
-                            {% if image.design_type == "small" %}selected{% endif %}
-                        >
-                            Small — &pound;{{ moodboard_prices()['small'] }}
-                        </option>
-                    </select>
-                    <button
-                        class="btn small"
-                        type="submit"
-                    >
-                        Save Changes
-                    </button>
-                </form>
-
-                <form
-                    method="post"
-                    action="/admin/moodboard/{{ image.id }}/delete"
-                    onsubmit="return confirm('Delete this image from the Moodboard Library? It will also be removed from any events using it.');"
-                >
-                    <button
-                        class="btn small"
-                        type="submit"
-                    >
-                        Delete
-                    </button>
-                </form>
-
-            </article>
-
-        {% else %}
-            <p class="moodboard-category-empty">No images in this group yet.</p>
-        {% endfor %}
-
-    </div>
-    </section>
-    {% endfor %}
-
-{% else %}
-
-    <div class="empty-state">
-        <h3>No moodboard images yet</h3>
-        <p>
-            Your uploaded face-painting designs
-            will appear here.
-        </p>
-    </div>
-
-{% endif %}
-
-
+            <div class="empty-state" data-library-empty{% if images %} hidden{% endif %}>
+                <h3>No moodboard images yet</h3>
+                <p>Your uploaded face-painting designs will appear here.</p>
+            </div>
+            {% for design_type, group_title in [('large', 'Large Paints'), ('small', 'Small Paints')] %}
+            {% set designs = images|selectattr('design_type', 'equalto', design_type)|list %}
+            <section class="moodboard-category" aria-labelledby="library-{{ design_type }}-heading"
+                     data-library-category="{{ design_type }}"{% if not images %} hidden{% endif %}>
+                <h3 id="library-{{ design_type }}-heading">{{ group_title }}</h3>
+                <div class="moodboard-admin-grid" data-library-grid>
+                    {% for image in designs %}{% include '_moodboard_library_card.html' %}{% endfor %}
+                    <p class="moodboard-category-empty" data-library-category-empty{% if designs %} hidden{% endif %}>No images in this group yet.</p>
+                </div>
+            </section>
+            {% endfor %}
         </section>
-
     </main>
-
 </div>
 
 <link rel="stylesheet" href="{{ url_for('static', filename='moodboard.css') }}">
@@ -193,4 +75,5 @@ Moodboard Library | CL Paints
     <img id="design-preview-image" alt="">
 </dialog>
 <script src="{{ url_for('static', filename='moodboard-preview.js') }}" defer></script>
+<script src="{{ url_for('static', filename='moodboard-library.js') }}" defer></script>
 {% endblock %}

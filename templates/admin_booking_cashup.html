@@ -1,45 +1,252 @@
 {% extends 'cashup_embed_base.html' if embedded else 'rewards/base.html' %}
 {% block title %}Booking cash-up | CL Paints{% endblock %}
-{% macro amount_field(key,label) %}<label>{{ label }} (&pound;)<input type="number" min="0" max="999999.99" step="0.01" name="{{ key }}" value="{{ values[key] }}" required></label>{% endmacro %}
-{% from '_cash_denominations.html' import counter with context %}
-{% block content %}<link rel="stylesheet" href="{{ url_for('static',filename='operational-sheets.css') }}">{% if not embedded %}<h1>Booking cash-up</h1><button class="btn primary" type="button" data-open-sheet hidden>Open cash-up sheet</button><p>Closing the sheet keeps your edits here. Save before leaving this page.</p>{% endif %}<section data-operational-sheet data-sheet-title="Cash-up &middot; {{ booking.public_reference }} &middot; {{ event.date }}">
-{% if not embedded %}<a href="{{ url_for('admin_booking_activity',booking_id=booking.id) }}">Back to booking</a>{% endif %}
-<h1>Event cash-up</h1><p class="cashup-steps">1. Opening checks &rarr; 2. Payments and takings &rarr; 3. Closing checks and save</p>{% if latest %}<p><a class="btn" href="{{ url_for('admin_booking_cashup',booking_id=booking.id,day=selected,print=1) }}" {% if embedded %}target="_blank" rel="noopener"{% endif %}>Print / save PDF of saved cash-up{% if latest.phase=='Closed' %} / review differences{% endif %}</a></p>{% endif %}
-<p>{{ booking.public_reference }} &middot; {{ booking.first_name }} {{ booking.last_name }}</p>
-<p>Work through the current event below. Compare previous till and safe checks alongside it. All amounts are shown in pounds and pence.</p>
-{% if not embedded %}<form method="get" class="client-action-row"><label>Event day<select name="day">{% for day in events %}<option value="{{ loop.index0 }}" {% if selected==loop.index0 %}selected{% endif %}>Day {{ loop.index }} &middot; {{ day.date }} &middot; {{ day.event_type }}</option>{% endfor %}</select></label><button class="btn">View day</button></form>{% endif %}
-<section class="panel"><h2>Day {{ selected+1 }} &middot; {{ event.date }}</h2><p>{{ event.start_time }}&ndash;{{ event.finish_time }} &middot; {{ event.event_address }}</p><p>Payment arrangement: {{ event.charge_type or booking.charge_type }}{% if event.revenue_share_percent %} &middot; {{ event.revenue_share_percent }}% to organiser{% endif %}</p>
-{% if latest %}<p><strong>{{ latest.phase }}</strong> &middot; Revision {{ latest.revision }} &middot; Saved {{ latest.recorded_at.strftime('%d/%m/%Y %H:%M') }} UTC</p>{% if not values.get('no_cash_handled') %}<p>Opening checks by {{ values.opening_checked_by }} at {{ values.opening_checked_at }} (UK time).</p>{% endif %}{% if values.closing_checked_at %}<p>Closing checks at {{ values.closing_checked_at }} (UK time).</p>{% endif %}{% else %}<p>Opening checks have not been recorded.</p>{% endif %}</section>
-{% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}
-{% include '_pos_ledger_summary.html' %}{% if latest and latest.phase=='Closed' and pos_summary and pos_summary.transactions %}<p>These are the current linked till records. Saved cash-up figures retain their original snapshot; save a correction to incorporate later changes.</p>{% endif %}
-<div class="cashup-workspace"><div class="cashup-current">{% if booking.status == 'Accepted' %}{% include '_cashup_invoice_payment.html' %}{% endif %}
-{% if booking.status != 'Accepted' %}<p class="booking-admin-notice">Cash-up entry is available for confirmed bookings, including events marked completed. Existing history remains available below.</p>{% elif values.get('no_cash_handled') %}<p class="booking-admin-notice">Event reconciliation complete. No physical cash count was required.</p>{% else %}
-<form method="post" class="client-form sheet-form-layout" data-warn-unsaved data-cashup-form data-invoice-till="{{ (values.get('invoice_cash_till','0')|float * 100)|round|int }}" data-invoice-safe="{{ (values.get('invoice_cash_safe','0')|float * 100)|round|int }}" data-pos-cash="{{ (values.get('pos_cash_sales','0')|float*100)|round|int }}" data-pos-card="{{ (values.get('pos_card_sales','0')|float*100)|round|int }}" data-pos-cash-refunds="{{ (values.get('pos_cash_refunds','0')|float*100)|round|int }}" data-pos-card-refunds="{{ (values.get('pos_card_refunds','0')|float*100)|round|int }}" data-pos-opening="{{ (values.get('pos_cash_before_opening','0')|float*100)|round|int }}">
-{% if pos_summary %}<input type="hidden" name="pos_version" value="{{ pos_summary.version }}">{% endif %}
-{% if latest and pos_summary and pos_summary.transactions and not latest.values.get('pos_ledger') %}<label class="sheet-check"><input type="checkbox" name="pos_manual_confirmed" value="yes"> I have reviewed the existing manual takings and excluded the linked till transactions now included automatically.</label>{% endif %}
-{% if embedded %}<input type="hidden" name="embed" value="1">{% endif %}<input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="event_index" value="{{ selected }}"><input type="hidden" name="event_date" value="{{ event.date }}"><input type="hidden" name="version" value="{{ latest.id if latest else '' }}">
-<input type="hidden" name="safe_previous_version" value="{{ previous_safe.id if previous_safe else '' }}">{% include '_safe_continuity.html' %}<section class="panel sheet-wide"><h2>Opening till &amp; safe</h2><div class="sheet-fields">{% for key,label in opening_fields %}<label>{{ label }} (&pound;)<input type="number" min="0" max="999999.99" step="0.01" name="{{ key }}" value="{{ values[key] }}" {% if latest %}readonly{% endif %} required></label>{% endfor %}</div><div class="sheet-fields">{{ counter('opening_till','Opening float: notes and coins',latest is not none) }}{{ counter('opening_safe','Opening safe: notes and coins',latest is not none) }}</div><p>Opening cash is float, not sales revenue. Count both locations even when the balance is zero.</p></section>
-{% if not latest %}<section class="panel sheet-wide"><h2>{{ 'Closing' if latest else 'Opening' }} checks</h2><label>Checked by<input name="checked_by" maxlength="255" value="{{ values.checked_by or '' }}" required></label><label class="sheet-check"><input type="checkbox" name="till_checked" value="yes"> I counted and checked the {{ 'closing' if latest else 'opening' }} till cash.</label><label class="sheet-check"><input type="checkbox" name="safe_checked" value="yes"> I counted and checked the {{ 'closing' if latest else 'opening' }} safe cash and secured the safe.</label><label>Notes / discrepancies / other cash movements<textarea name="notes" maxlength="2000" rows="4">{{ values.notes or '' }}</textarea></label>
-{% if latest and latest.phase=='Closed' %}<label>Correction reason<input name="correction_reason" maxlength="255" required></label><button class="btn primary" name="action" value="correct">Save correction with history</button>
-{% elif latest %}<button class="btn" name="action" value="draft">Save closing draft</button><button class="btn primary" name="action" value="close">Complete closing checks &amp; cash-up</button><p>Drafts can be saved during the event. Close only after the event day has finished and both counts are checked.</p>
-{% else %}<button class="btn primary" name="action" value="open">Save opening checks</button>{% endif %}</section>{% endif %}
-<fieldset class="sheet-closing-stage" {% if not latest %}disabled{% endif %}><legend>Closing cash-up</legend>
-{% if not latest %}<p class="booking-admin-notice sheet-wide">Save the opening till and safe checks above first. The closing till and safe amounts below will then be ready to enter.</p>{% endif %}
-<section class="panel"><h2>Additional cash &amp; card takings</h2><p>Linked till sales and refunds above are included automatically. Enter only additional takings and refunds not already recorded in the till. Opening float is not income.</p><div class="sheet-fields">{% for key,label in closing_fields if key in ['cash_sales','card_sales','cash_refunds','card_refunds'] %}{{ amount_field(key,'Additional ' ~ label|lower) }}{% endfor %}</div></section>
-<section class="panel"><h2>Till &amp; safe movements</h2><p>Moving cash between the till and safe does not add to takings.</p><div class="sheet-fields">{% for key,label in closing_fields if key in ['till_to_safe','safe_to_till'] %}{{ amount_field(key,label) }}{% endfor %}</div><details><summary>Other cash added, removed or banked</summary><p>Explain these movements in the notes below.</p><div class="sheet-fields">{% for key,label in closing_fields if key in ['till_other_in','till_other_out','safe_other_in','safe_other_out'] %}{{ amount_field(key,label) }}{% endfor %}</div></details></section>
-<section class="panel sheet-wide"><h2>Revenue-sharing settlement</h2><p>Record what was actually paid to the organiser. The expected share uses cash and card takings minus refunds.</p><div class="sheet-fields"><label>Agreed organiser share (%)<input type="number" name="share_percent" min="0" max="100" step="0.01" value="{{ values.share_percent }}" required></label><label>Organiser / recipient<input name="recipient" maxlength="255" value="{{ values.recipient or '' }}"></label>{% for key,label in closing_fields if key in ['share_till','share_safe','share_bank'] %}{{ amount_field(key,label) }}{% endfor %}<label>Transfer reference / receipt details<input name="transfer_reference" maxlength="255" value="{{ values.transfer_reference or '' }}"></label></div></section>
-<section class="panel sheet-wide"><h2>Closing till &amp; safe checks</h2><p>Enter the cash physically counted at the end of the day.</p><div class="sheet-fields">{% for key,label in closing_fields if key in ['closing_till','closing_safe'] %}{{ amount_field(key,label) }}{% endfor %}</div><div class="sheet-fields">{{ counter('closing_till','Closing till: notes and coins') }}{{ counter('closing_safe','Closing safe: notes and coins') }}</div></section>{% include '_cash_float_plan.html' %}</fieldset>
-{% if latest %}<section class="panel" data-cashup-preview><h2>Reconciliation preview</h2><p data-cashup-message aria-live="polite">Enter your closing figures to preview the reconciliation.</p><dl class="client-detail">{% for key,label in [('net','Net event takings'),('share_due','Expected organiser share'),('shared','Share actually transferred'),('share_remaining','Share still to pay (negative: overpaid)'),('retained','Net takings after sharing, before other costs'),('expected_till','Expected closing till'),('expected_safe','Expected closing safe'),('till_variance','Till difference (positive: over; negative: short)'),('safe_variance','Safe difference (positive: over; negative: short)')] %}<dt>{{ label }}</dt><dd><output data-cashup-value="{{ key }}">&mdash;</output></dd>{% endfor %}</dl></section>{% endif %}
-{% if latest %}<section class="panel sheet-wide"><h2>{{ 'Closing' if latest else 'Opening' }} checks</h2><label>Checked by<input name="checked_by" maxlength="255" value="{{ values.checked_by or '' }}" required></label><label class="sheet-check"><input type="checkbox" name="till_checked" value="yes"> I counted and checked the {{ 'closing' if latest else 'opening' }} till cash.</label><label class="sheet-check"><input type="checkbox" name="safe_checked" value="yes"> I counted and checked the {{ 'closing' if latest else 'opening' }} safe cash and secured the safe.</label><label>Notes / discrepancies / other cash movements<textarea name="notes" maxlength="2000" rows="4">{{ values.notes or '' }}</textarea></label>
-{% if latest and latest.phase=='Closed' %}<label>Correction reason<input name="correction_reason" maxlength="255" required></label><button class="btn primary" name="action" value="correct">Save correction with history</button>
-{% elif latest %}<button class="btn" name="action" value="draft">Save closing draft</button><button class="btn primary" name="action" value="close">Complete closing checks &amp; cash-up</button><p>Drafts can be saved during the event. Close only after the event day has finished and both counts are checked.</p>
-{% else %}<button class="btn primary" name="action" value="open">Save opening checks</button>{% endif %}</section>{% endif %}
-</form>{% endif %}
-</div>{% include '_cashup_previous_checks.html' %}</div>{% if latest and not values.get('no_cash_handled') %}{% set saved = cashup_totals(latest.values) %}<details class="panel"><summary>Saved reconciliation{{ ' (draft)' if latest.phase!='Closed' else '' }}</summary><p>Figures below reflect the saved revision.</p><dl class="client-detail">
-{% for key,label in [('gross','Overall takings before refunds'),('refunds','Total refunds'),('net','Net event takings'),('share_due','Expected organiser share'),('shared','Revenue share actually transferred'),('share_remaining','Share still to pay (negative means overpaid)'),('retained','Net takings after recorded sharing, before other costs'),('expected_till','Expected closing till'),('expected_safe','Expected closing safe')] %}<dt>{{ label }}</dt><dd>&pound;{{ '%.2f'|format(saved[key]) }}</dd>{% endfor %}
-{% if latest.phase!='Open' %}{% for key,label in [('till_variance','Till difference'),('safe_variance','Safe difference')] %}<dt>{{ label }}</dt><dd>&pound;{{ '%.2f'|format(saved[key]) }} (positive: over; negative: short)</dd>{% endfor %}{% endif %}
-</dl>{% with denomination_values=latest.values %}{% include '_saved_cash_denominations.html' %}{% endwith %}</details>{% endif %}
-<section class="panel"><h2>Cash-up history</h2><p>Every save keeps a new revision. Closing corrections retain the previous figures and reason. All event dates, including rescheduled dates, appear here.</p>
-{% for record in history %}<details class="client-record"><summary>Day {{ record.event_index+1 }} &middot; {{ record.event_date }} &middot; {{ record.phase }} &middot; Revision {{ record.revision }} &middot; {{ record.recorded_at.strftime('%d/%m/%Y %H:%M') }} UTC</summary><p>{{ record.values.event_description }}</p><p>Recorded by {{ record.recorded_by }}. Checked by {{ record.values.checked_by }}.</p>{% if record.values.get('invoice_reconciled') %}{% with values=record.values %}{% include '_cashup_invoice_saved.html' %}{% endwith %}{% endif %}{% if not record.values.get('no_cash_handled') %}<dl class="client-detail">{% for key,label in opening_fields+closing_fields %}<dt>{{ label }}</dt><dd>&pound;{{ record.values.get(key,'0.00') }}</dd>{% endfor %}<dt>Agreed share</dt><dd>{{ record.values.share_percent }}%</dd><dt>Transfer recipient</dt><dd>{{ record.values.recipient or 'None' }}</dd><dt>Transfer reference</dt><dd>{{ record.values.transfer_reference or 'None' }}</dd><dt>Notes</dt><dd>{{ record.values.notes or 'None' }}</dd>{% if record.values.correction_reason %}<dt>Correction reason</dt><dd>{{ record.values.correction_reason }}</dd>{% endif %}</dl>{% endif %}</details>{% else %}<p>No cash-up records yet.</p>{% endfor %}</section>
-</section><script src="{{ url_for('static',filename='operational-sheets.js') }}" defer></script><script src="{{ url_for('static',filename='cash-denominations.js') }}" defer></script><script src="{{ url_for('static',filename='safe-continuity.js') }}" defer></script><script src="{{ url_for('static',filename='booking-cashup.js') }}" defer></script>
+{% from '_cash_denominations.html' import counter, saved_counter with context %}
+
+{% macro amount_field(key, label) %}
+<label>{{ label }} (&pound;)
+  <input type="number" min="0" max="999999.99" step="0.01" inputmode="decimal" name="{{ key }}" value="{{ values[key] }}" required>
+</label>
+{% endmacro %}
+
+{% macro amount_group(title, fields, description='') %}
+{% set group = namespace(open=error is not none) %}
+{% for key in fields %}{% if values[key]|float %}{% set group.open = true %}{% endif %}{% endfor %}
+<details class="cashup-options"{% if group.open %} open{% endif %}>
+  <summary>{{ title }}</summary>
+  {% if description %}<p>{{ description }}</p>{% endif %}
+  <div class="sheet-fields">{% for key in fields %}{{ amount_field(key, fields[key]) }}{% endfor %}</div>
+</details>
+{% endmacro %}
+
+{% macro confirmation(closing=false) %}
+<div class="cashup-confirmation" data-cashup-checks>
+  <label>Checked by<input name="checked_by" maxlength="255" value="{{ values.checked_by or '' }}" required></label>
+  <label class="sheet-check"><input type="checkbox" name="till_checked" value="yes"> I counted and checked the {{ 'closing' if closing else 'opening' }} till cash.</label>
+  <label class="sheet-check"><input type="checkbox" name="safe_checked" value="yes"> I counted and checked the {{ 'closing' if closing else 'opening' }} safe cash and secured the safe.</label>
+  <label>{{ 'Notes about differences or other cash movements' if closing else 'Opening notes (optional)' }}
+    <textarea name="notes" maxlength="2000" rows="3">{{ values.notes or '' }}</textarea>
+  </label>
+  {% if closing and latest.phase=='Closed' %}
+  <label>Correction reason<input name="correction_reason" maxlength="255" required></label>
+  <button class="btn primary" name="action" value="correct">Save correction</button>
+  {% elif closing %}
+  <div class="client-action-row">
+    <button class="btn" name="action" value="draft">Save closing draft</button>
+    <button class="btn primary" name="action" value="close">Complete cash-up</button>
+  </div>
+  <p>Save a draft if the event is still running. Complete the cash-up after it finishes.</p>
+  {% else %}
+  <button class="btn primary" name="action" value="open">Save opening checks</button>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% block content %}
+{% if not embedded %}
+<link rel="stylesheet" href="{{ url_for('static',filename='operational-sheets.css') }}">
+<h1>Booking cash-up</h1>
+<button class="btn primary" type="button" data-open-sheet hidden>Open cash-up sheet</button>
+{% endif %}
+{% set closed = latest and latest.phase=='Closed' %}
+{% set physical = not values.get('no_cash_handled') %}
+<section class="cashup-sheet" data-operational-sheet data-sheet-title="Cash-up &middot; {{ booking.public_reference }} &middot; {{ event.date }}">
+  {% if not embedded %}
+  <a href="{{ url_for('admin_booking_activity',booking_id=booking.id) }}">Back to booking</a>
+  <form method="get" class="client-action-row">
+    <label>Event day<select name="day">
+      {% for day in events %}<option value="{{ loop.index0 }}"{% if selected==loop.index0 %} selected{% endif %}>Day {{ loop.index }} &middot; {{ day.date }} &middot; {{ day.event_type }}</option>{% endfor %}
+    </select></label>
+    <button class="btn">View day</button>
+  </form>
+  {% endif %}
+  <header class="cashup-header">
+    <h1>Event cash-up</h1>
+    <p>{{ booking.public_reference }} &middot; {{ booking.first_name }} {{ booking.last_name }} &middot; {{ event.date }} &middot; {{ event.start_time }}&ndash;{{ event.finish_time }}{% if event.event_address %} &middot; {{ event.event_address }}{% endif %}</p>
+    {% if booking.status=='Accepted' %}
+    <div class="cashup-next" data-cashup-step="{{ 'closed' if closed else 'closing' if latest else 'opening' }}">
+      {% if closed %}
+      <strong>Cash-up complete</strong>
+      <p>{{ 'Closing till and safe checks are saved.' if physical else 'Invoice payment is saved. No physical cash count was required.' }}</p>
+      {% elif latest %}
+      <strong>Complete the closing checks next</strong>
+      <p>{{ 'A closing draft is saved. Review the figures and confirm both counts.' if latest.phase=='Draft' else 'Opening checks are saved. At close, record any activity, count the cash and confirm the differences.' }}</p>
+      {% else %}
+      <strong>Start with the opening checks</strong>
+      <p>Count the till and safe before trading. If you only need to check invoice payments, use <strong>Invoice payment only</strong>.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if latest %}<p><a href="{{ url_for('admin_booking_cashup',booking_id=booking.id,day=selected,print=1) }}"{% if embedded %} target="_blank" rel="noopener"{% endif %}>View or print saved cash-up{% if closed and physical %} and review differences{% endif %}</a></p>{% endif %}
+  </header>
+  {% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}
+  {% if booking.status=='Accepted' and (not closed or values.get('invoice_reconciled')) %}
+  <details class="panel cashup-disclosure" data-cashup-invoice{% if not physical or request.args.get('invoice')=='1' %} open{% endif %}>
+    <summary>{{ 'Invoice payment saved' if values.get('invoice_reconciled') else 'Invoice payment (if applicable)' if latest else 'Invoice payment only' }}</summary>
+    {% include '_cashup_invoice_payment.html' %}
+  </details>
+  {% endif %}
+  {% if booking.status!='Accepted' %}
+  <p class="booking-admin-notice">Cash-up entry is available for confirmed bookings. Saved sheets are listed in the history below.</p>
+  {% elif physical %}
+  {% if closed %}<details class="panel cashup-disclosure" data-cashup-correction{% if error %} open{% endif %}><summary>Correct closing checks</summary>{% endif %}
+  <form method="post" class="client-form cashup-form" data-warn-unsaved data-cashup-form
+        data-invoice-till="{{ (values.get('invoice_cash_till','0')|float * 100)|round|int }}"
+        data-invoice-safe="{{ (values.get('invoice_cash_safe','0')|float * 100)|round|int }}"
+        data-pos-cash="{{ (values.get('pos_cash_sales','0')|float*100)|round|int }}"
+        data-pos-card="{{ (values.get('pos_card_sales','0')|float*100)|round|int }}"
+        data-pos-cash-refunds="{{ (values.get('pos_cash_refunds','0')|float*100)|round|int }}"
+        data-pos-card-refunds="{{ (values.get('pos_card_refunds','0')|float*100)|round|int }}"
+        data-pos-opening="{{ (values.get('pos_cash_before_opening','0')|float*100)|round|int }}">
+    {% if pos_summary %}<input type="hidden" name="pos_version" value="{{ pos_summary.version }}">{% endif %}
+    {% if embedded %}<input type="hidden" name="embed" value="1">{% endif %}
+    <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+    <input type="hidden" name="event_index" value="{{ selected }}">
+    <input type="hidden" name="event_date" value="{{ event.date }}">
+    <input type="hidden" name="version" value="{{ latest.id if latest else '' }}">
+    <input type="hidden" name="safe_previous_version" value="{{ previous_safe.id if previous_safe else '' }}">
+    <input type="hidden" name="safe_external_version" value="{{ cash_journal.version }}">
+    {% set opening_counts = values.get('denominations', {}) %}
+    <section class="panel" {% if latest %}data-saved-opening data-till="{{ values.opening_till }}" data-safe="{{ values.opening_safe }}" data-till-counts='{{ opening_counts.get("opening_till")|tojson }}'{% endif %}>
+      <h2>Opening till &amp; safe</h2>
+      {% if latest %}
+      <p>Opening checks are saved and locked.</p>
+      {% if values.opening_checked_by %}<p>Checked by {{ values.opening_checked_by }} &middot; {{ values.opening_checked_at }} (UK time)</p>{% endif %}
+      <dl class="cashup-balance-cards">
+        {% for key,label in opening_fields %}<div><dt>{{ label }}</dt><dd>&pound;{{ '%.2f'|format(values[key]|float) }}</dd></div>{% endfor %}
+      </dl>
+      <div class="sheet-fields">
+        {{ saved_counter('Opening float: notes and coins', opening_counts.get('opening_till')) }}
+        {{ saved_counter('Opening safe: notes and coins', opening_counts.get('opening_safe')) }}
+      </div>
+      {% else %}
+      {% if safe_expected is not none or previous_safe %}{% include '_safe_continuity.html' %}{% endif %}
+      <div class="sheet-fields">
+        <div>{{ amount_field('opening_till', 'Opening till float') }}{{ counter('opening_till','Opening float: notes and coins') }}</div>
+        <div>{{ amount_field('opening_safe', 'Opening safe cash') }}{{ counter('opening_safe','Opening safe: notes and coins') }}</div>
+      </div>
+      {{ confirmation() }}
+      {% endif %}
+    </section>
+    {% if not latest %}
+    <details class="panel cashup-disclosure"><summary>Closing checks (available after opening)</summary>
+    {% endif %}
+    <fieldset class="sheet-closing-stage"{% if not latest %} disabled{% endif %}>
+      <legend>Closing cash-up</legend>
+      {% if not latest %}<p>Save the opening till and safe checks first.</p>{% endif %}
+      <section class="panel">
+        <h2>Takings and cash movements</h2>
+        <p>Use these sections for any extra takings, refunds, payments or transfers already made. Linked till sales and refunds are included automatically.</p>
+        {% if latest and pos_summary and pos_summary.transactions and not latest.values.get('pos_ledger') %}
+        <label class="sheet-check"><input type="checkbox" name="pos_manual_confirmed" value="yes"> I checked that manual takings exclude the linked till transactions.</label>
+        {% endif %}
+        {{ amount_group('Additional takings and refunds', {
+          'cash_sales':'Additional cash takings before refunds','card_sales':'Additional card takings before refunds',
+          'cash_refunds':'Additional cash refunds','card_refunds':'Additional card refunds'}) }}
+        {{ amount_group('Transfers between till and safe', {
+          'till_to_safe':'Moved from till to safe','safe_to_till':'Moved from safe to till'}) }}
+        {{ amount_group('Other cash added, removed or banked', {
+          'till_other_in':'Other cash added to till','till_other_out':'Other cash removed from till',
+          'safe_other_in':'Other cash added to safe','safe_other_out':'Other cash removed from safe or banked'},
+          'Explain any other movements in the notes before saving.') }}
+        <details class="cashup-options"{% if error or values.share_till|float or values.share_safe|float or values.share_bank|float or values.recipient or values.transfer_reference %} open{% endif %}>
+          <summary>Organiser payments{% if values.share_percent|float %} &middot; {{ values.share_percent }}% share{% endif %}</summary>
+          <p>{{ event.charge_type or booking.charge_type }}. Record any share already paid. The amount due uses net event takings.</p>
+          {% if latest %}<p>Expected organiser share <strong><output data-cashup-value="share_due">&mdash;</output></strong></p>{% endif %}
+          <div class="sheet-fields">
+            <label>Agreed organiser share (%)<input type="number" name="share_percent" min="0" max="100" step="0.01" value="{{ values.share_percent }}" required></label>
+            <label>Organiser / recipient<input name="recipient" maxlength="255" value="{{ values.recipient or '' }}"></label>
+            {{ amount_field('share_till', 'Paid from till') }}
+            {{ amount_field('share_safe', 'Paid from safe') }}
+            {{ amount_field('share_bank', 'Paid by bank or card transfer') }}
+            <label>Transfer reference / receipt details<input name="transfer_reference" maxlength="255" value="{{ values.transfer_reference or '' }}"></label>
+          </div>
+        </details>
+      </section>
+      <section class="panel">
+        <h2>Closing till &amp; safe checks</h2>
+        <p>Enter what you physically count in both places. Count by note and coin to get float-return and safe quantities.</p>
+        <div class="sheet-fields">
+          <div>{{ amount_field('closing_till','Counted closing till cash') }}{{ counter('closing_till','Closing till: notes and coins') }}</div>
+          <div>{{ amount_field('closing_safe','Counted closing safe cash') }}{{ counter('closing_safe','Closing safe: notes and coins') }}</div>
+        </div>
+      </section>
+      {% include '_cash_float_plan.html' %}
+      {% if latest %}
+      <section class="panel" data-cashup-preview>
+        <h2>Check differences and save</h2>
+        <p>Compare the expected balances with what you counted.</p>
+        <div class="table-wrap">
+          <table class="cashup-comparison">
+            <thead><tr><th scope="col">Location</th><th scope="col">Expected</th><th scope="col">Counted</th><th scope="col">Difference</th></tr></thead>
+            <tbody>
+              {% for location,label in [('till','Till'),('safe','Safe')] %}
+              <tr><th scope="row">{{ label }}</th>
+                <td><output data-cashup-value="expected_{{ location }}">&mdash;</output></td>
+                <td><output data-cashup-value="counted_{{ location }}">&mdash;</output></td>
+                <td><output data-cashup-value="{{ location }}_variance">&mdash;</output></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p data-cashup-message aria-live="polite"></p>
+        <details class="cashup-options">
+          <summary>Takings and organiser share totals</summary>
+          <dl class="cashup-check-amounts">
+            {% for key,label in [('net','Net event takings'),('share_due','Expected organiser share'),('shared','Share transferred'),('share_remaining','Share still to pay (negative: overpaid)'),('retained','Net takings after sharing, before other costs')] %}
+            <dt>{{ label }}</dt><dd><output data-cashup-value="{{ key }}">&mdash;</output></dd>
+            {% endfor %}
+          </dl>
+        </details>
+        {{ confirmation(true) }}
+      </section>
+      {% endif %}
+    </fieldset>
+    {% if not latest %}</details>{% endif %}
+  </form>
+  {% if closed %}</details>{% endif %}
+  {% endif %}
+  {% if pos_summary %}
+  <details class="panel cashup-disclosure"><summary>Linked till sales and refunds</summary>
+    {% include '_pos_ledger_summary.html' %}
+    {% if closed and pos_summary.transactions %}<p>The saved cash-up uses the till figures available at the time. Use a correction to include later changes.</p>{% endif %}
+  </details>
+  {% endif %}
+  <details class="panel cashup-disclosure"><summary>Previous till &amp; safe checks</summary>
+    {% if latest and physical %}{% include '_safe_continuity.html' %}{% endif %}
+    {% include '_cashup_previous_checks.html' %}
+  </details>
+  {% if latest and physical %}
+  {% set saved = cashup_totals(latest.values) %}
+  <details class="panel cashup-disclosure"><summary>Saved reconciliation{{ ' (draft)' if latest.phase=='Draft' else '' }}</summary>
+    <dl class="cashup-check-amounts">
+      {% for key,label in [('gross','Overall takings before refunds'),('refunds','Total refunds'),('net','Net takings'),('share_due','Expected organiser share'),('shared','Share transferred'),('share_remaining','Share still to pay (negative: overpaid)'),('retained','Net takings after sharing'),('expected_till','Expected closing till'),('expected_safe','Expected closing safe')] %}
+      <dt>{{ label }}</dt><dd>&pound;{{ '%.2f'|format(saved[key]) }}</dd>
+      {% endfor %}
+      {% if latest.phase!='Open' %}
+      {% for key,label in [('till_variance','Till difference'),('safe_variance','Safe difference')] %}
+      <dt>{{ label }}</dt><dd>&pound;{{ '%.2f'|format(saved[key]) }}</dd>
+      {% endfor %}
+      {% endif %}
+    </dl>
+    {% with denomination_values=latest.values %}{% include '_saved_cash_denominations.html' %}{% endwith %}
+  </details>
+  {% endif %}
+  {% if history %}
+  <details class="panel cashup-disclosure"><summary>Cash-up history</summary>
+    {% for record in history %}
+    <details class="client-record">
+      <summary>Day {{ record.event_index+1 }} &middot; {{ record.event_date }} &middot; {{ record.phase }} &middot; Revision {{ record.revision }}</summary>
+      <p>{{ record.values.event_description }}</p>
+      <p>Saved by {{ record.recorded_by }} at {{ record.recorded_at.strftime('%d/%m/%Y %H:%M') }} UTC. Checked by {{ record.values.checked_by }}.</p>
+      <a href="{{ url_for('admin_booking_cashup',booking_id=booking.id,record=record.id) }}" target="_blank" rel="noopener">View saved revision</a>
+    </details>
+    {% endfor %}
+  </details>
+  {% endif %}
+</section>
+<script src="{{ url_for('static',filename='operational-sheets.js') }}" defer></script>
+<script src="{{ url_for('static',filename='cash-denominations.js') }}" defer></script>
+<script src="{{ url_for('static',filename='safe-continuity.js') }}" defer></script>
+<script src="{{ url_for('static',filename='booking-cashup.js') }}" defer></script>
 {% endblock %}

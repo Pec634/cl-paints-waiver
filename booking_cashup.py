@@ -38,13 +38,19 @@ def float_return(values):
     counts = values.get('denominations', {})
     if 'opening_till' not in counts or 'closing_till' not in counts:
         return None
+    safe = counts.get('closing_safe')
     rows = []
     for pence, label in DENOMINATIONS:
         target = counts['opening_till'].get(str(pence), 0)
         available = counts['closing_till'].get(str(pence), 0)
         keep = min(target, available)
+        short = target - keep
+        surplus = available - keep
+        safe_balance = safe.get(str(pence), 0) + surplus - short if safe is not None else None
         rows.append(dict(pence=pence, label=label, target=target, available=available,
-                         keep=keep, short=max(0,target-available), surplus=available-keep))
+                         keep=keep, short=short, surplus=surplus,
+                         safe_after=max(0, safe_balance) if safe_balance is not None else None,
+                         safe_short=max(0, -safe_balance) if safe_balance is not None else 0))
     return dict(rows=rows, retained=Decimal(sum(r['keep']*r['pence'] for r in rows))/100,
                 shortage=Decimal(sum(r['short']*r['pence'] for r in rows))/100,
                 surplus=Decimal(sum(r['surplus']*r['pence'] for r in rows))/100)

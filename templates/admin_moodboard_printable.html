@@ -2,18 +2,37 @@
 {% block title %}Moodboard sign editor | CL Paints{% endblock %}
 {% block body %}
 <link rel="stylesheet" href="{{ url_for('static', filename='loyalty-printable.css') }}">
+{% if sign_only %}<link rel="stylesheet" href="{{ url_for('static', filename='moodboard-sign-grid.css') }}">{% endif %}
 <style id="print-page-size">@page{size:A4 portrait;margin:0}</style>
 <div class="admin printable-admin" data-sign-editor data-sign-kind="moodboard" data-event-id="{{ event.id }}">
 {% include '_admin_sidebar.html' %}
 <main id="portal-main">
 {% if sign_only %}
+{% macro qr_tile(code) %}
+<figure class="sign-qr-tile" data-sign-qr-code="{{ code.key }}">
+    <img class="sign-qr-image"{% if code.key == 'moodboard' %} id="sign-qr" src="{{ code.url }}"{% else %} data-src="{{ code.url }}"{% endif %}
+         alt="{{ code.label }} QR code" draggable="false">
+    <figcaption>{{ code.label }}</figcaption>
+</figure>
+{% endmacro %}
 <header class="top editor-header"><div><small>EVENT PRINTABLES</small><h1>Moodboard sign editor</h1><p>{{ event.name }} &middot; {{ event.event_date.strftime('%d/%m/%Y') if event.event_date else 'Date not set' }}</p></div><a class="btn" href="{{ url_for('admin_event_moodboard_print', event_id=event.id) }}">A4 moodboard sheets</a></header>
 <div class="editor-layout">
 <form id="sign-controls" class="editor-controls panel client-form">
 <h2>Design your printable</h2>
+<fieldset class="sign-qr-options">
+    <legend>QR codes</legend>
+    {% for code in qr_codes %}
+    <label class="check"><input type="checkbox" value="{{ code.key }}" data-sign-qr-choice{% if code.key == 'moodboard' %} checked{% endif %}> {{ code.label }}</label>
+    {% endfor %}
+    {% if loyalty_setup_url %}<p><a href="{{ loyalty_setup_url }}" target="_blank" rel="noopener">Set up this event’s loyalty QR code</a></p>{% endif %}
+    <button type="button" class="btn small" id="sign-add-all">Add all QR codes</button>
+    <label>QR layout<select name="qrLayout"><option value="grid">Grid</option><option value="brick">Brick layout</option></select></label>
+    <p id="sign-qr-help">Drag a QR code to a slot, or select a code and then select where to move it.</p>
+    <p id="sign-qr-placement-status" role="status"></p>
+</fieldset>
 <label>Heading<textarea name="heading" rows="3" maxlength="140">Scan to view our face-painting designs</textarea></label>
 <label>Message<textarea name="reward" rows="3" maxlength="180">Explore the moodboard selected for this event</textarea></label>
-<label>Instructions<textarea name="instructions" rows="3" maxlength="240">Open your phone camera and scan the QR code to browse the designs. No sign-in needed.</textarea></label>
+<label>Instructions<textarea name="instructions" rows="3" maxlength="240">Open your phone camera and scan the QR code for the option you want.</textarea></label>
 <label>Footer<input name="footer" maxlength="140" value="{{ event.name }}"></label>
 <label>Paper size<select name="paper"><option>A4</option><option>A5</option></select></label>
 <label>Orientation<select name="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
@@ -25,12 +44,26 @@
 <p id="editor-status" role="status">Loading event QR codeâ€¦</p>
 <p>Saved designs are remembered for this event in this browser. Choose â€œSave as PDFâ€ in the print window to download a copy.</p>
 </form>
-<section class="preview-area" aria-label="Printable sign preview"><article id="loyalty-sign" class="sign" data-theme="simple" data-orientation="portrait" data-heading-size="medium" data-qr-size="medium">
+<section class="preview-area" aria-label="Printable sign preview"><article id="loyalty-sign" class="sign" data-combined-qr data-qr-layout="grid" data-theme="simple" data-orientation="portrait" data-heading-size="medium" data-qr-size="medium">
 <img id="sign-logo" class="sign-logo" src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="CL Paints" hidden>
 <h2 data-sign-text="heading">Scan to view our face-painting designs</h2>
 <p class="sign-reward" data-sign-text="reward">Explore the moodboard selected for this event</p>
-<img id="sign-qr" class="sign-qr" src="{{ url_for('admin_event_moodboard_qr', event_id=event.id) }}" alt="Moodboard QR for {{ event.name }}">
-<p class="sign-instructions" data-sign-text="instructions">Open your phone camera and scan the QR code to browse the designs. No sign-in needed.</p>
+<div class="sign-qr-board" data-sign-qr-board role="group" aria-label="QR code layout" aria-describedby="sign-qr-help">
+    {% for slot in range(6) %}
+    <div class="sign-qr-slot" data-sign-qr-slot="{{ slot }}" data-sign-qr-row="{{ slot//3 + 1 }}"
+         style="--slot-column:{{ slot%3 * 2 + 1 }}; --slot-row:{{ slot//3 + 1 }}"{% if slot == 1 %} data-occupied{% endif %}>
+        {% if slot == 1 %}{{ qr_tile(qr_codes[0]) }}{% endif %}
+        <button type="button" class="sign-qr-slot-control" aria-pressed="false"
+                aria-label="Row {{ slot//3 + 1 }}, column {{ slot%3 + 1 }}{% if slot == 1 %}, Moodboard{% else %}, empty slot{% endif %}">
+            <span aria-hidden="true">+</span>
+        </button>
+    </div>
+    {% endfor %}
+</div>
+<div data-sign-qr-reserve hidden>
+    {% for code in qr_codes[1:] %}{{ qr_tile(code) }}{% endfor %}
+</div>
+<p class="sign-instructions" data-sign-text="instructions">Open your phone camera and scan the QR code for the option you want.</p>
 <p class="sign-footer" data-sign-text="footer">{{ event.name }}</p>
 </article></section></div>
 <script src="{{ url_for('static', filename='loyalty-printable.js') }}" defer></script>

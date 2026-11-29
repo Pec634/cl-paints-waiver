@@ -10,19 +10,26 @@
 <section class="panel report-chart report-trend-card">
   <div class="panel-heading report-trend-heading">
     <h2>Monthly trends</h2>
-    <label>Measure <select id="report-trend-measure">
-      <option value="bookings">Booking requests</option>
-      {% if show_attendance %}<option value="waivers">Signed waivers</option><option value="participants">Participants recorded</option>{% endif %}
-      <option value="workload">Booked hours</option>
-    </select></label>
+    <div class="report-trend-controls">
+      <label>Measure <select id="report-trend-measure">
+        <option value="bookings">Booking requests</option>
+        {% if show_attendance %}<option value="waivers">Signed waivers</option><option value="participants">Participants recorded</option>{% endif %}
+        <option value="workload">Booked hours</option>
+      </select></label>
+      <label>Breakdown <select id="report-trend-breakdown">
+        <option value="month">By month</option>
+        <option value="week">By week</option>
+        <option value="day">By day</option>
+      </select></label>
+    </div>
   </div>
-  {% set trends = [('bookings', booking_trend, 'Booking requests', 'Requests received each month.', ''), ('workload', workload, 'Booked hours', 'Hours on accepted event dates each month.', ' hrs')] %}
-  {% if show_attendance %}{% set trends = trends + [('waivers', waiver_trend, 'Signed waivers', 'Waivers signed each month.', ''), ('participants', participant_trend, 'Participants recorded', 'Attendance records on waivers signed each month.', '')] %}{% endif %}
+  {% set trends = [('bookings', booking_trend, 'Booking requests', 'Requests received', ''), ('workload', workload, 'Booked hours', 'Hours on accepted event dates', ' hrs')] %}
+  {% if show_attendance %}{% set trends = trends + [('waivers', waiver_trend, 'Signed waivers', 'Waivers signed', ''), ('participants', participant_trend, 'Participants recorded', 'Attendance records on waivers signed', '')] %}{% endif %}
   {% for key, rows, label, note, unit in trends %}
   <div data-trend-panel="{{ key }}" {% if key != 'bookings' %}hidden{% endif %}>
-    <p>{{ note }}</p>
+    <p data-trend-note="{{ note }}">{{ note }} each month.</p>
     <div class="report-line-chart" data-line-chart="{{ key }}" data-chart-label="{{ label }}" data-chart-unit="{{ unit }}"></div>
-    <details><summary>View exact figures</summary><div class="report-bars">{% for row in rows %}<div class="report-bar-row"><span>{{ row.label }}</span><div class="report-bar-track"><div style="width:{{ row.width }}%"></div></div><strong>{{ row.value }}{{ unit }}</strong></div>{% endfor %}</div></details>
+    <details><summary>View exact figures</summary><div class="report-bars" data-trend-figures>{% for row in rows %}<div class="report-bar-row"><span>{{ row.label }}</span><div class="report-bar-track"><div style="width:{{ row.width }}%"></div></div><strong>{{ row.value }}{{ unit }}</strong></div>{% endfor %}</div></details>
   </div>
   {% endfor %}
 </section>
@@ -32,4 +39,4 @@
 <details><summary>See event types</summary><div class="report-bars">{% for row in event_types %}<div class="report-bar-row"><span>{{ row.label }}</span><div class="report-bar-track"><div style="width:{{ row.width }}%"></div></div><strong>{{ row.value }}</strong></div>{% else %}<p>No records in this period.</p>{% endfor %}</div></details></section>
 </div>
 </section>
-<script type="application/json" id="reportChartData">{{ {'bookings':booking_trend,'waivers':waiver_trend,'participants':participant_trend,'workload':workload,'outcomes':outcomes,'settings':setting_comparison,'categories':event_categories}|tojson }}</script>
+<script type="application/json" id="reportChartData">{{ {'bookings':booking_trend,'waivers':waiver_trend,'participants':participant_trend,'workload':workload,'breakdowns':trend_breakdowns|default({}),'outcomes':outcomes,'settings':setting_comparison,'categories':event_categories}|tojson }}</script>

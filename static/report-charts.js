@@ -116,21 +116,80 @@
     chart.append(svgElement('text', {x: 100, y: 106, 'text-anchor': 'middle', 'font-size': 26}, total));
     layout.append(chart, legend); container.append(layout);
   });
-  document.querySelectorAll('[data-line-chart]').forEach(container => {
-    const rows = data[container.dataset.lineChart];
-    if (!rows.length || !rows.some(row => row.value)) { container.textContent = 'No records in this period.'; return; }
-    const width = 600, height = 230, max = Math.max(1, ...rows.map(row => row.value));
-    const colour = colours[['bookings', 'waivers', 'participants', 'workload'].indexOf(container.dataset.lineChart)];
-    const chart = svgElement('svg', {viewBox: `0 0 ${width} ${height}`, role: 'img',
-      'aria-label': `${container.dataset.chartLabel} by month. Exact figures below.`});
-    [0, 0.5, 1].forEach(fraction => {
-      const y = 185 - fraction * 150;
-      chart.append(svgElement('line', {x1: 45, y1: y, x2: 565, y2: y, stroke: '#ffffff24'}));
-      chart.append(svgElement('text', {x: 35, y: y + 5, 'text-anchor': 'end', 'font-size': 13}, (max * fraction).toFixed(max < 2 ? 1 : 0)));
+  const dateFormats = {
+    month: new Intl.DateTimeFormat('en-GB', {month: 'short', year: 'numeric', timeZone: 'UTC'}),
+    shortDate: new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'}),
+    fullDate: new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'}),
+  };
+  const dateOf = label => {
+    const [year, month, day = '01'] = label.split('-');
+    return new Date(`${year.padStart(4, '0')}-${month}-${day}T00:00:00Z`);
+  };
+  const numberFormat = measure => new Intl.NumberFormat('en-GB', {maximumFractionDigits: measure === 'workload' ? 2 : 0});
+  const maximum = rows => rows.reduce((max, row) => Math.max(max, row.value), 0);
+  const dateLabel = (row, grain) => {
+    if (grain === 'month') return dateFormats.month.format(dateOf(row.label));
+    const first = dateFormats.fullDate.format(dateOf(row.label));
+    return row.end && row.end !== row.label ? `${first} – ${dateFormats.fullDate.format(dateOf(row.end))}` : first;
+  };
+
+  function trendTicks(max, measure) {
+    const units = measure === 'workload' ? 100 : 1;
+    const limit = Math.round(max * units);
+    const ideal = Math.max(1, Math.ceil(limit / 8));
+    const magnitude = 10 ** Math.floor(Math.log10(ideal));
+    const step = [1, 2, 2.5, 5, 10].map(factor => Math.ceil(factor * magnitude)).find(value => value >= ideal);
+    return Array.from({length: Math.ceil(limit / step) + 1}, (_, index) => index * step / units);
+  }
+
+  function drawTrend(container, rows, grain) {
+    const max = maximum(rows);
+    if (!max) {
+      container.textContent = 'No records in this period.';
+      container.removeAttribute('tabindex');
+      return;
+    }
+    container.tabIndex = 0;
+    const measure = container.dataset.lineChart;
+    const number = numberFormat(measure);
+    const ticks = trendTicks(max, measure);
+    const top = ticks.at(-1);
+    const width = 600, bottom = 190, right = 564;
+    const left = Math.max(48, number.format(top).length * 7 + 12);
+    const x = index => rows.length === 1 ? (left + right) / 2 : left + index / (rows.length - 1) * (right - left);
+    const y = value => bottom - (value / top) * 166;
+    const months = [];
+    if (grain !== 'month') {
+      for (const [index, row] of rows.entries()) {
+        const month = row.label.slice(0, 7);
+        if (months.at(-1)?.label !== month) months.push({label: month, start: index, end: index});
+        else months.at(-1).end = index;
+      }
+    }
+    const groupMonths = grain !== 'month' && months.length <= 6;
+    const showYears = !groupMonths && grain !== 'month' && rows[0].label.slice(0, 4) !== rows.at(-1).label.slice(0, 4);
+    const colour = colours[['bookings', 'waivers', 'participants', 'workload'].indexOf(measure)];
+    const chart = svgElement('svg', {viewBox: `0 0 ${width} ${groupMonths || showYears ? 250 : 230}`, role: 'img',
+      'aria-label': `${container.dataset.chartLabel} by ${grain}. Exact figures below.`});
+    ticks.forEach(value => {
+      const lineY = y(value);
+      chart.append(svgElement('line', {x1: left, y1: lineY, x2: right, y2: lineY, stroke: value ? '#ffffff24' : '#ffffff58'}));
+      chart.append(svgElement('text', {x: left - 8, y: lineY + 4, 'text-anchor': 'end', 'font-size': 12,
+        class: 'report-y-tick'}, number.format(value)));
     });
-    const points = rows.map((row, index) => [rows.length === 1 ? 305 : 45 + index / (rows.length - 1) * 520, 185 - row.value / max * 150]);
+    if (groupMonths) {
+      for (const month of months) {
+        if (month.start > 0) {
+          const boundary = (x(month.start - 1) + x(month.start)) / 2;
+          chart.append(svgElement('line', {x1: boundary, x2: boundary, y1: 24, y2: bottom + 5, stroke: '#ffffff24'}));
+        }
+        chart.append(svgElement('text', {x: (x(month.start) + x(month.end)) / 2, y: 237, 'text-anchor': 'middle',
+          'font-size': 12, class: 'report-month-label'}, dateFormats.month.format(dateOf(month.label))));
+      }
+    }
+    const points = rows.map((row, index) => [x(index), y(row.value)]);
     const coordinates = points.map(point => point.join(',')).join(' ');
-    const gradientId = `report-area-${container.dataset.lineChart}`;
+    const gradientId = `report-area-${measure}`;
     const gradient = svgElement('linearGradient', {id: gradientId, x2: '0%', y2: '100%'});
     gradient.append(svgElement('stop', {offset: '0%', 'stop-color': colour, 'stop-opacity': .55}),
       svgElement('stop', {offset: '100%', 'stop-color': colour, 'stop-opacity': .08}));
@@ -138,24 +197,77 @@
     defs.append(gradient);
     chart.append(defs);
     if (points.length > 1) chart.append(svgElement('polygon', {
-      points: `${points[0][0]},185 ${coordinates} ${points.at(-1)[0]},185`, fill: `url(#${gradientId})`}));
+      points: `${points[0][0]},${bottom} ${coordinates} ${points.at(-1)[0]},${bottom}`, fill: `url(#${gradientId})`}));
     chart.append(svgElement('polyline', {points: coordinates, fill: 'none', stroke: colour, 'stroke-width': 3, 'stroke-linejoin': 'round'}));
-    rows.forEach((row, index) => {
-      const [x, y] = points[index];
-      const point = svgElement('circle', {cx: x, cy: y, r: 4, fill: colour});
-      point.append(svgElement('title', {}, `${row.label}: ${row.value}${container.dataset.chartUnit}`)); chart.append(point);
-      if (index === 0 || index === rows.length - 1 || (rows.length <= 12 && index % Math.ceil(rows.length / 6) === 0)) {
-        chart.append(svgElement('text', {x, y: 215, 'text-anchor': 'middle', 'font-size': 12}, row.label));
-      }
-    });
-    container.append(chart);
-  });
+    if (rows.length <= 120) {
+      rows.forEach((row, index) => {
+        const [cx, cy] = points[index];
+        const point = svgElement('circle', {cx, cy, r: rows.length > 45 ? 2 : 3.5, fill: colour});
+        point.append(svgElement('title', {}, `${dateLabel(row, grain)}: ${number.format(row.value)}${container.dataset.chartUnit}`));
+        chart.append(point);
+      });
+    }
+    const labelCount = Math.min(rows.length, groupMonths ? 15 : 10);
+    for (let slot = 0; slot < labelCount; slot += 1) {
+      const index = labelCount === 1 ? 0 : Math.round(slot * (rows.length - 1) / (labelCount - 1));
+      const row = rows[index];
+      const date = dateOf(row.label);
+      const label = grain === 'month' ? dateFormats.month.format(date)
+        : groupMonths ? date.getUTCDate() : dateFormats.shortDate.format(date);
+      const tick = svgElement('text', {x: x(index), y: 213, 'text-anchor': 'middle', 'font-size': 11, class: 'report-x-tick'}, label);
+      if (showYears) tick.append(svgElement('tspan', {x: x(index), dy: 15}, date.getUTCFullYear()));
+      tick.append(svgElement('title', {}, dateLabel(row, grain)));
+      chart.append(tick);
+    }
+    container.replaceChildren(chart);
+  }
+
   const measure = document.getElementById('report-trend-measure');
-  if (measure) {
-    const showTrend = () => document.querySelectorAll('[data-trend-panel]').forEach(panel => {
-      panel.hidden = panel.dataset.trendPanel !== measure.value;
-    });
+  const breakdown = document.getElementById('report-trend-breakdown');
+  if (measure && breakdown) {
+    const panels = [...document.querySelectorAll('[data-trend-panel]')];
+    const monthCount = data.bookings.length;
+    if (data.breakdowns?.week) breakdown.value = monthCount === 1 ? 'day' : monthCount <= 4 ? 'week' : 'month';
+    const trendRows = key => data.breakdowns?.[breakdown.value]?.[key] || data[key];
+    function showFigures(panel) {
+      const list = panel.querySelector('[data-trend-figures]');
+      if (!list.closest('details').open) return;
+      const rows = trendRows(panel.dataset.trendPanel);
+      const max = maximum(rows);
+      const number = numberFormat(panel.dataset.trendPanel);
+      const unit = panel.querySelector('[data-line-chart]').dataset.chartUnit;
+      const output = document.createDocumentFragment();
+      for (const row of rows) {
+        const item = document.createElement('div');
+        item.className = 'report-bar-row';
+        const label = document.createElement('span');
+        label.textContent = dateLabel(row, breakdown.value);
+        const track = document.createElement('div');
+        track.className = 'report-bar-track';
+        const bar = document.createElement('div');
+        bar.style.width = `${max ? row.value / max * 100 : 0}%`;
+        track.append(bar);
+        const value = document.createElement('strong');
+        value.textContent = number.format(row.value) + unit;
+        item.append(label, track, value);
+        output.append(item);
+      }
+      list.replaceChildren(output);
+    }
+    function showTrend() {
+      const grain = breakdown.value;
+      for (const panel of panels) {
+        panel.hidden = panel.dataset.trendPanel !== measure.value;
+        if (panel.hidden) continue;
+        const note = panel.querySelector('[data-trend-note]');
+        note.textContent = `${note.dataset.trendNote} each ${grain}.`;
+        drawTrend(panel.querySelector('[data-line-chart]'), trendRows(measure.value), grain);
+        showFigures(panel);
+      }
+    }
+    for (const panel of panels) panel.querySelector('details').addEventListener('toggle', () => showFigures(panel));
     measure.addEventListener('change', showTrend);
+    breakdown.addEventListener('change', showTrend);
     showTrend();
   }
 })();

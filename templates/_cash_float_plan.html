@@ -1,1 +1,21 @@
-<section class="panel sheet-wide" data-float-plan><h2>Put the float back</h2><p>Restore the same mix of notes and coins as the opening float. A missing denomination needs change or a top-up; a larger note does not automatically replace smaller coins.</p><p data-float-message aria-live="polite">Count the opening float and closing till to calculate the plan.</p><div class="table-wrap" data-float-table><table class="float-plan-table"><thead><tr><th>Currency</th><th>Opening quantity</th><th>Counted at close</th><th>Return to float</th><th>Top-up needed</th><th>Remaining</th></tr></thead><tbody>{% for pence,label in cashup_denominations %}<tr data-float-pence="{{ pence }}"><th>{{ '&pound;'|safe ~ (pence//100) if pence>=100 else label }}</th>{% for key in ['target','available','keep','short','surplus'] %}<td data-float-{{ key }}>0</td>{% endfor %}</tr>{% endfor %}</tbody></table></div><p>The plan does not move money or change till/safe counts. Count closing cash at the same point as your recorded movements, and record any later transfer once. Cash already transferred to the safe is not available in this closing till plan.</p></section>
+<section class="panel sheet-wide" data-float-plan>
+  <h2>Put the float back</h2>
+  <p>Count the till and safe together before restoring the opening float.</p>
+  <p data-float-message aria-live="polite">Count the opening float and closing till to calculate the plan.</p>
+  <p data-float-safe-message aria-live="polite" hidden>Count the closing safe by denomination to see what will be left after transfers.</p>
+  <div class="table-wrap" data-float-table hidden>
+    <table class="float-plan-table">
+      <thead><tr><th scope="col">Note or coin</th><th scope="col">Opening float</th><th scope="col">Counted in till</th><th scope="col">Keep in till</th><th scope="col">Top-up needed</th><th scope="col">Till surplus to safe</th><th scope="col">Left in safe after transfers</th></tr></thead>
+      <tbody>
+      {% for pence,label in cashup_denominations %}
+        <tr data-float-pence="{{ pence }}">
+          <th scope="row">{{ '&pound;'|safe ~ (pence//100) if pence>=100 else label }}</th>
+          {% for key in ['target','available','keep','short','surplus'] %}<td data-float-{{ key }}>0</td>{% endfor %}
+          <td><span data-float-safe-after>&mdash;</span> <small data-float-safe-short></small></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p>Move till surplus into the safe. Use matching notes and coins from the safe for top-ups. Record each transfer once when you make it.</p>
+</section>

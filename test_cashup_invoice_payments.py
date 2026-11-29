@@ -48,6 +48,13 @@ class CashupInvoicePaymentsTest(unittest.TestCase):
             action='open', opening_till='50', opening_safe='100', till_checked='yes', safe_checked='yes', checked_by='Manager'))
 
     def test_mixed_bank_card_full_payment_posts_once_and_closes_without_counts(self):
+        opening_page = self.admin.get(self.path + '?embed=1').data
+        self.assertIn(b'data-cashup-invoice>', opening_page)
+        self.assertIn(b'name="cash_handled" value="no"', opening_page)
+        invalid = self.admin.post(self.route, data=self.data(embed='1'), follow_redirects=True)
+        self.assertIn(b'data-cashup-invoice open>', invalid.data)
+        self.assertIn(b'Full payment requires', invalid.data)
+        self.assertIsNone(self.latest())
         data = self.data(invoice_new_bank='60', invoice_new_card='40')
         self.assertEqual(self.admin.post(self.route, data=data).status_code, 302)
         self.assertEqual(Entry.query.count(), 2)

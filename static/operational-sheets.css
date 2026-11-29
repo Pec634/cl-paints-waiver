@@ -46,18 +46,42 @@
  [data-operational-sheet] .sheet-form-layout, [data-operational-sheet] .sheet-fields { grid-template-columns: minmax(0,1fr); }
  [data-operational-sheet] .sheet-form-layout > .panel { padding: 16px; }
 }
-/* Keep saved counts available beside the current cash-up. */
-.cashup-workspace { display:grid; grid-template-columns:minmax(0, 1fr) 320px; gap:20px; align-items:start; }
-.cashup-current { min-width:0; }
-.cashup-reference { position:sticky; top:0; min-width:0; margin:0; }
-.cashup-reference-list { max-height:65vh; overflow:auto; overscroll-behavior:contain; padding-right:8px; }
+.cashup-sheet { max-width: 900px; margin-inline: auto; }
+.cashup-header { margin-block: 12px 20px; }
+.cashup-header h1 { margin: 0; font-size: 1.5rem; }
+.cashup-header > p { margin: 8px 0 12px; }
+.cashup-header a { color: #244e87; text-decoration: underline; }
+.cashup-next { padding: 14px 16px; border: 1px solid #cbdaf0; border-radius: 12px; background: #edf4ff; }
+.cashup-next[data-cashup-step="closed"] { border-color: #b8dcca; background: #eef8f2; }
+.cashup-next p { margin: 4px 0 0; }
+.cashup-disclosure, .cashup-options { min-width: 0; }
+.cashup-disclosure > summary, .cashup-options > summary, .cashup-form .denomination-counter > summary { cursor: pointer; font-weight: 700; }
+.cashup-disclosure > summary + *, .cashup-options > summary + * { margin-top: 12px; }
+.cashup-disclosure > [data-invoice-reconciliation], .cashup-disclosure > .pos-ledger-summary { padding: 0; border: 0; margin-bottom: 0; }
+.cashup-disclosure > [data-invoice-reconciliation] h2, .cashup-disclosure > .pos-ledger-summary h2 { margin: 0; font-size: 1.1rem; }
+.cashup-form { margin-bottom: 16px; }
+.cashup-form h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.cashup-sheet .sheet-closing-stage { display: block; border: 0; padding: 0; }
+.cashup-sheet .sheet-closing-stage > legend { padding: 0; margin-bottom: 10px; }
+.cashup-sheet .sheet-closing-stage > .panel { margin-bottom: 12px; }
+.cashup-options { padding: 12px 0; border-top: 1px solid #dde3ec; }
+.cashup-sheet .client-form label { margin-bottom: 12px; }
+.cashup-sheet .client-form input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+.cashup-sheet .client-action-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.cashup-confirmation { margin-top: 16px; }
+.cashup-confirmation > p:last-child { margin-bottom: 0; }
+.cashup-balance-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cashup-balance-cards > div { background: #f6f8fc; padding: 12px; border-radius: 10px; }
+.cashup-balance-cards dd { margin: 4px 0 0; font-size: 1.25rem; font-weight: 700; }
+.cashup-comparison { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.cashup-comparison th, .cashup-comparison td { padding: 10px 8px; text-align: left; border-bottom: 1px solid #dde3ec; }
+.cashup-variance { font-weight: 700; color: #9a3412; }
+.cashup-reference-list { max-height: 360px; overflow: auto; overscroll-behavior: contain; }
 .cashup-check-amounts { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
 .cashup-check-amounts dd { margin:0; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
-.cashup-reference h3 { font-size:1rem; }
-.cashup-steps { padding:12px; background:#edf3fb; border-radius:10px; }
-.cashup-current .sheet-form-layout, .cashup-current .sheet-closing-stage { grid-template-columns:minmax(0,1fr); }
-@media(max-width:850px) {
- .cashup-workspace { grid-template-columns:minmax(0,1fr); }
- .cashup-reference { position:static; grid-row:1; }
- .cashup-reference-list { max-height:260px; }
+@media(max-width:650px) {
+  .cashup-sheet .panel { padding: 14px; }
+  .cashup-sheet .cashup-disclosure > [data-invoice-reconciliation],
+  .cashup-sheet .cashup-disclosure > .pos-ledger-summary { padding: 0; }
+  .cashup-comparison th, .cashup-comparison td { padding: 8px 4px; }
 }

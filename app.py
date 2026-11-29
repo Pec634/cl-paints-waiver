@@ -945,12 +945,41 @@ def admin_event_account_qr(event_id):
 def admin_event_moodboard_print(event_id):
     event = db.get_or_404(Event, event_id)
     layout = request.args.get('layout')
-    sign_only = layout == 'sign'
-    groups = []
-    if not sign_only:
-        groups = event_design_groups(EventMoodboardImage, event_id, get_moodboard_prices(), include_ids=True)
+    if layout == 'sign':
+        allowed = app.extensions['pos_access'].allowed
+        sources = [
+            ('moodboard', 'Moodboard', 'admin_event_moodboard_qr'),
+            ('waiver', 'Event waiver', 'admin_event_waiver_qr'),
+            ('account', 'Sign up / sign in', 'admin_event_account_qr'),
+        ]
+        loyalty_setup_url = None
+        if allowed('loyalty.qr') and app.extensions['kiosk_public_event'](event):
+            if db.session.get(loyalty_models[0], event.id):
+                sources.append(('loyalty', 'Loyalty check-in', 'loyalty.qr'))
+            elif allowed('loyalty.event_admin'):
+                loyalty_setup_url = url_for('loyalty.event_admin', event_id=event.id)
+        qr_codes = [dict(key=key, label=label, url=url_for(endpoint, event_id=event.id))
+                    for key, label, endpoint in sources if allowed(endpoint)]
+        return render_template('admin_moodboard_printable.html', event=event, sign_only=True,
+                               qr_codes=qr_codes, loyalty_setup_url=loyalty_setup_url)
+
+    groups = event_design_groups(EventMoodboardImage, event_id, get_moodboard_prices(), include_ids=True)
     template = 'admin_moodboard_photo_print.html' if layout == 'photos' else 'admin_moodboard_printable.html'
-    return render_template(template, event=event, sign_only=sign_only, groups=groups)
+    return render_template(template, event=event, sign_only=False, groups=groups)
+
+
+def moodboard_library_result(*, messages=(), error=None, status=200, **data):
+    if request.headers.get("Accept") == "application/json":
+        if error is not None:
+            return jsonify(success=False, error=error), status
+        return jsonify(success=True, messages=[
+            {"category": category, "message": message} for category, message in messages
+        ], **data)
+    for category, message in messages:
+        flash(message, category)
+    if error is not None and ("error", error) not in messages:
+        flash(error, "error")
+    return redirect(url_for("admin_moodboard"))
 
 
 @app.post("/admin/moodboard/upload")
@@ -964,7 +993,8 @@ def admin_moodboard_upload():
         design_type = "large"
     config = cloudinary.config()
     use_cloudinary = bool(config.cloud_name and config.api_key and config.api_secret)
-    uploaded = duplicates = skipped = 0
+    uploaded_images = []
+    duplicates = skipped = 0
     legacy_local = {hashlib.sha256(content).hexdigest() for (content,) in db.session.query(MoodboardImageFile.content)
         .join(MoodboardImage).filter(MoodboardImage.content_digest.is_(None)).yield_per(10)}
 
@@ -1008,14 +1038,29 @@ def admin_moodboard_upload():
         else:
             db.session.add(MoodboardImageFile(image_id=image.id, token=token, content=content, mime=mime))
         db.session.commit()
-        uploaded += 1
-    if uploaded:
-        flash(f"Uploaded {uploaded} image(s) to the Moodboard Library.", "success")
+        uploaded_images.append(image)
+    messages = []
+    if uploaded_images:
+        messages.append(("success", f"Uploaded {len(uploaded_images)} image(s) to the Moodboard Library."))
     if duplicates:
-        flash(f"Skipped {duplicates} duplicate image(s) already in the library.", "info")
+        messages.append(("info", f"Skipped {duplicates} duplicate image(s) already in the library."))
     if skipped:
-        flash(f"{skipped} image(s) could not be uploaded. Use valid JPG, PNG or WebP files up to 10 MB.", "error")
-    return redirect(url_for("admin_moodboard"))
+        message = f"{skipped} image(s) could not be uploaded. Use valid JPG, PNG or WebP files up to 10 MB."
+        if not uploaded_images and not duplicates:
+            return moodboard_library_result(error=message, status=400)
+        messages.append(("error", message))
+    if not messages:
+        return moodboard_library_result(error="Choose an image to upload.", status=400)
+    cards = []
+    if uploaded_images and request.headers.get("Accept") == "application/json":
+        prices = get_moodboard_prices()
+        for image in reversed(uploaded_images):
+            cards.append({
+                "id": image.id,
+                "design_type": image.design_type,
+                "html": render_template("_moodboard_library_card.html", image=image, prices=prices),
+            })
+    return moodboard_library_result(messages=messages, cards=cards)
 
 
 @app.get("/moodboard/images/<token>")
@@ -1032,20 +1077,35 @@ def admin_moodboard_rename(image_id):
     image = db.session.get(MoodboardImage, image_id)
 
     if image is None:
-        return redirect(url_for("admin_moodboard"))
+        return moodboard_library_result(error="This image is no longer in the library.", status=404)
 
-    title = request.form.get("title", "").strip()
-    design_type = request.form.get("design_type", "").strip().lower()
+    title = request.form.get("title")
+    design_type = request.form.get("design_type")
 
-    if title:
+    if title is not None:
+        title = title.strip()
+        if not title or len(title) > 200:
+            return moodboard_library_result(error="Enter a title of 1 to 200 characters.", status=400)
+
+    if design_type is not None:
+        design_type = design_type.strip().lower()
+        if design_type not in ("large", "small"):
+            return moodboard_library_result(error="Choose a design category.", status=400)
+
+    if title is None and design_type is None:
+        return moodboard_library_result(error="Enter a title or choose a design category.", status=400)
+
+    if title is not None:
         image.title = title
-
-    if design_type in ("large", "small"):
+    if design_type is not None:
         image.design_type = design_type
 
     db.session.commit()
 
-    return redirect(url_for("admin_moodboard"))
+    return moodboard_library_result(
+        messages=(("success", "Image changes saved."),),
+        image={"id": image.id, "title": image.title, "design_type": image.design_type},
+    )
 
 
 @app.post("/admin/moodboard/<int:image_id>/delete")
@@ -1054,7 +1114,7 @@ def admin_moodboard_delete(image_id):
     image = db.session.get(MoodboardImage, image_id)
 
     if image is None:
-        return redirect(url_for("admin_moodboard"))
+        return moodboard_library_result(error="This image is no longer in the library.", status=404)
 
     # Remove this image from any events first
     EventMoodboardImage.query.filter_by(
@@ -1066,8 +1126,10 @@ def admin_moodboard_delete(image_id):
             cloudinary.uploader.destroy(image.storage_id, resource_type="image")
         except (CloudinaryError, ValueError):
             db.session.rollback()
-            flash("The image could not be removed from Cloudinary. Check the storage configuration and try again.", "error")
-            return redirect(url_for("admin_moodboard"))
+            return moodboard_library_result(
+                error="The image could not be removed from Cloudinary. Check the storage configuration and try again.",
+                status=502,
+            )
     else:
         image_file = db.session.get(MoodboardImageFile, image.id)
         if image_file:
@@ -1077,13 +1139,13 @@ def admin_moodboard_delete(image_id):
     db.session.delete(image)
     db.session.commit()
 
-    return redirect(url_for("admin_moodboard"))
+    return moodboard_library_result(messages=(("success", "Image deleted."),), deleted_id=image_id)
 
 @app.get("/admin/moodboard")
 @admin_required
 def admin_moodboard():
     images = MoodboardImage.query.order_by(
-        MoodboardImage.created_at.desc()
+        MoodboardImage.created_at.desc(), MoodboardImage.id.desc()
     ).all()
 
     return render_template(

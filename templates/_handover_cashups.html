@@ -1,4 +1,39 @@
-<section class="panel sheet-wide" data-handover-cashups data-pending="{{ cashups_pending }}"><h2>Event-day cash-up</h2>
-{% if bookings %}<p>This date has {{ bookings|length }} confirmed event day(s). Complete each event's payment reconciliation and any required cash checks before completing this handover. Draft handovers can be saved at any time.</p><p data-cashup-status>{{ cashups_pending }} cash-up(s) still need closing.</p><button type="button" class="btn" data-refresh-cashup-status>Check cash-up status</button><p role="status" data-cashup-refresh-message></p>
-{% for item in bookings %}<details class="client-record" data-event-cashup><summary>{{ item.booking.public_reference }} &middot; {{ item.event.event_type }} &middot; {{ item.event.start_time }}&ndash;{{ item.event.finish_time }} &middot; <span data-event-cashup-state data-booking="{{ item.booking.id }}" data-day="{{ item.index }}">{{ item.cashup.phase if item.cashup else 'Not started' }}</span></summary><p>{{ item.event.event_address }}</p><iframe data-cashup-frame data-src="{{ url_for('admin_booking_cashup',booking_id=item.booking.id,day=item.index,embed=1) }}" title="Cash-up for {{ item.booking.public_reference }}, {{ item.event.date }}" style="width:100%;height:800px;border:1px solid #dde3ec;border-radius:12px"></iframe><noscript><a href="{{ url_for('admin_booking_cashup',booking_id=item.booking.id,day=item.index) }}">Open event cash-up</a></noscript></details>{% endfor %}
-{% else %}<p>No confirmed events on this date. Cash-up is not required to complete this daily handover.</p>{% endif %}</section>
+{% set phases = {
+    'Not started': ('Not started', 'Start cash-up'),
+    'Open': ('Opening checks saved', 'Continue cash-up'),
+    'Draft': ('In progress', 'Continue cash-up'),
+    'Closed': ('Complete', 'View cash-up')
+} %}
+<section class="panel sheet-wide" data-handover-cashups data-pending="{{ cashups_pending }}" data-phases='{{ phases|tojson }}'>
+  <h2>Event-day cash-up</h2>
+  {% if bookings %}
+  <p>Check payments for each event and count the till and safe if cash was handled. Finish every event cash-up before completing the handover. You can save a handover draft at any time.</p>
+  <div class="handover-cashup-overview">
+    <p id="handover-cashup-status" data-cashup-status role="status"><strong>{% if cashups_pending %}{{ cashups_pending }} event cash-up{{ 's' if cashups_pending != 1 else '' }} left to complete.{% else %}All event cash-ups are complete.{% endif %}</strong></p>
+    <button type="button" class="btn small" data-refresh-cashup-status>Refresh status</button>
+  </div>
+  <p role="status" data-cashup-refresh-message hidden></p>
+  {% for item in bookings %}
+  {% set phase = item.cashup.phase if item.cashup else 'Not started' %}
+  <details class="client-record handover-cashup" data-event-cashup>
+    <summary>
+      <span class="handover-cashup-event">
+        <strong>{{ item.event.event_type }} &middot; {{ item.booking.public_reference }}{% if item.index %} &middot; Day {{ item.index+1 }}{% endif %}</strong>
+        <span class="handover-cashup-meta">{{ item.event.start_time }}&ndash;{{ item.event.finish_time }}{% if item.event.event_address %} &middot; {{ item.event.event_address }}{% endif %}</span>
+      </span>
+      <span class="handover-cashup-controls">
+        <span class="handover-cashup-state" data-event-cashup-state data-phase="{{ phase }}" data-booking="{{ item.booking.id }}" data-day="{{ item.index }}">{{ phases[phase][0] }}</span>
+        <span class="handover-cashup-action">
+          <span data-event-cashup-action>{{ phases[phase][1] }}</span>
+          <span class="handover-cashup-hide">Hide cash-up</span>
+        </span>
+      </span>
+    </summary>
+    <iframe data-cashup-frame data-src="{{ url_for('admin_booking_cashup', booking_id=item.booking.id, day=item.index, embed=1) }}" title="Cash-up for {{ item.booking.public_reference }}, {{ item.event.date }}"></iframe>
+    <noscript><a href="{{ url_for('admin_booking_cashup', booking_id=item.booking.id, day=item.index) }}">Open event cash-up</a></noscript>
+  </details>
+  {% endfor %}
+  {% else %}
+  <p>No confirmed events on this date. Cash-up is not required to complete this daily handover.</p>
+  {% endif %}
+</section>

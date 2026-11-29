@@ -25,8 +25,11 @@
     const button = document.createElement('button');
     button.type = 'button'; button.textContent = label.textContent;
     button.addEventListener('click', () => {
+      for (let ancestor = section.parentElement; ancestor !== sheet; ancestor = ancestor.parentElement) {
+        if (ancestor.tagName === 'DETAILS') ancestor.open = true;
+      }
       section.scrollIntoView({block:'start', behavior:'instant'});
-      const target = section.querySelector('input:not([type="hidden"]), textarea, select');
+      const target = section.querySelector('input:not([type="hidden"]):enabled, textarea:enabled, select:enabled');
       target?.focus({preventScroll:true});
     });
     navigation.append(button);

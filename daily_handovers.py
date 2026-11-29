@@ -70,6 +70,9 @@ def register(app, db, Handover, Booking, schedule, admin_required, Cashup):
         error = None
         pos_ledger = app.extensions.get('pos_ledger')
         pos_summary = pos_ledger.summary(selected) if pos_ledger else None
+        pos_reconciliation = app.extensions.get('pos_reconciliation_closed')
+        matched = pos_reconciliation(selected, pos_summary) if pos_reconciliation and pos_summary else None
+        till_reconciliation_pending = bool(pos_reconciliation and pos_summary and pos_summary['transactions'] and not matched)
         if request.method == 'POST':
             if not secrets.compare_digest(token, request.form.get('csrf_token', '')):
                 abort(400)
@@ -137,8 +140,7 @@ def register(app, db, Handover, Booking, schedule, admin_required, Cashup):
                 if latest and latest.status == 'Complete' and action != 'complete':
                     raise ValueError('Save changes to a completed handover as a completed correction.')
                 if action == 'complete':
-                    reconciliation = app.extensions.get('pos_reconciliation_closed')
-                    if reconciliation and pos_summary and pos_summary['transactions'] and not reconciliation(selected,pos_summary):
+                    if till_reconciliation_pending:
                         raise ValueError('Close or update the till day-end reconciliation before completing this handover.')
                     if cashups_pending:
                         raise ValueError('Close the cash-up for every event on this date before completing the handover. You can save a draft meanwhile.')
@@ -151,8 +153,6 @@ def register(app, db, Handover, Booking, schedule, admin_required, Cashup):
                     phase=item['cashup'].phase if item['cashup'] else 'Not started') for item in bookings]
                 if pos_summary is not None:
                     values['pos_ledger'] = pos_summary
-                    reconcile = app.extensions.get('pos_reconciliation_closed')
-                    matched = reconcile(selected,pos_summary) if reconcile else None
                     values['pos_reconciliation_id'] = matched.id if matched else None
                 row = Handover(handover_date=selected, revision=latest.revision+1 if latest else 1,
                     status='Complete' if action == 'complete' else 'Draft', data_json=json.dumps(values),
@@ -172,6 +172,7 @@ def register(app, db, Handover, Booking, schedule, admin_required, Cashup):
         recent = Handover.query.filter(Handover.id.in_(recent_ids)).order_by(Handover.handover_date.desc()).limit(30).all()
         response = app.make_response(render_template('admin_daily_handovers.html', selected=selected, today=today,
             latest=latest, values=values, history=history, recent=recent, bookings=bookings,
-            attendance_options=ATTENDANCE, client_csrf=token, error=error, cashups_pending=cashups_pending, pos_summary=pos_summary))
+            attendance_options=ATTENDANCE, client_csrf=token, error=error, cashups_pending=cashups_pending,
+            pos_summary=pos_summary, till_reconciliation_pending=till_reconciliation_pending))
         response.headers['Cache-Control'] = 'private, no-store'
         return response, 400 if error else 200

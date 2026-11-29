@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -72,6 +73,64 @@ class EventMoodboardTest(unittest.TestCase):
         self.assertIn((root + '/print').encode(), events.data)
         self.assertIn(f'/moodboard/event/{self.event.id}'.encode(), events.data)
 
+    def sign_context(self):
+        path = f'/admin/events/{self.event.id}/moodboard/print?layout=sign'
+        with patch.object(main, 'render_template', wraps=main.render_template) as render:
+            self.assertEqual(self.client.get(path).status_code, 200)
+        return render.call_args.kwargs
+
+    def test_standalone_sign_offers_its_event_codes_and_loyalty_setup(self):
+        with self.client.session_transaction() as state:
+            state['admin_authenticated'] = True
+        code_model = main.loyalty_models[0]
+        main.db.session.add(code_model(event_id=self.other.id, token='other-loyalty-code'))
+        main.db.session.commit()
+        context = self.sign_context()
+        self.assertEqual([item['key'] for item in context['qr_codes']], ['moodboard', 'waiver', 'account'])
+        prefix = f'/admin/events/{self.event.id}'
+        self.assertEqual(context['loyalty_setup_url'], prefix + '/loyalty')
+
+        main.db.session.add(code_model(event_id=self.event.id, token='current-loyalty-code'))
+        main.db.session.commit()
+        context = self.sign_context()
+        self.assertEqual([item['key'] for item in context['qr_codes']], ['moodboard', 'waiver', 'account', 'loyalty'])
+        self.assertIsNone(context['loyalty_setup_url'])
+        import qrcode
+        with patch('qrcode.make', wraps=qrcode.make) as make:
+            for item, target in zip(context['qr_codes'], (
+                    f'/moodboard/event/{self.event.id}', f'/waiver/event/{self.event.id}',
+                    '/client/login', '/client/loyalty/scan/current-loyalty-code')):
+                with self.subTest(code=item['key']):
+                    self.assertTrue(item['url'].startswith(prefix + '/'))
+                    self.assertEqual(self.client.get(item['url']).mimetype, 'image/svg+xml')
+                    self.assertTrue(make.call_args.args[0].endswith(target))
+
+        private = self.fixture.booking('private-sign@example.com', status='Accepted', publicity_type='Private')
+        self.event.booking_id = private.id
+        self.event.booking_day_number = 1
+        main.db.session.commit()
+        context = self.sign_context()
+        self.assertEqual([item['key'] for item in context['qr_codes']], ['moodboard', 'waiver', 'account'])
+        self.assertIsNone(context['loyalty_setup_url'])
+
+    def test_standalone_sign_lists_only_qrs_staff_can_load(self):
+        staff = main.pos_staff_models[0](username='sign-editor', name='Sign editor',
+            role='cashier', password_hash='unused', permissions_json='["moodboards"]')
+        code = main.loyalty_models[0](event_id=self.event.id, token='current-loyalty-code')
+        main.db.session.add_all([staff, code])
+        main.db.session.commit()
+        with self.client.session_transaction() as state:
+            now = datetime.utcnow().timestamp()
+            state.update(pos_staff_id=staff.id, pos_signed_in_at=now, pos_last_activity=now)
+        context = self.sign_context()
+        self.assertEqual([item['key'] for item in context['qr_codes']], ['moodboard', 'account'])
+        self.assertIsNone(context['loyalty_setup_url'])
+        for item in context['qr_codes']:
+            self.assertEqual(self.client.get(item['url']).mimetype, 'image/svg+xml')
+        prefix = f'/admin/events/{self.event.id}'
+        self.assertEqual(self.client.get(prefix + '/waiver/qr').status_code, 403)
+        self.assertEqual(self.client.get(prefix + '/loyalty/qr').status_code, 403)
+
     def test_print_sheets_group_only_saved_active_event_designs(self):
         butterfly = main.MoodboardImage.query.filter_by(title='Butterfly').one()
         butterfly.design_type = 'large'
@@ -120,6 +179,80 @@ class EventMoodboardTest(unittest.TestCase):
         self.assertEqual(self.client.post(f'/admin/moodboard/{image_id}/delete').status_code, 302)
         self.assertIsNone(main.db.session.get(main.MoodboardImageFile, image_id))
         self.assertEqual(self.client.get(image_url).status_code, 404)
+
+    def test_library_json_rename_moves_category_and_delete_removes_event_links(self):
+        image = main.MoodboardImage.query.filter_by(title='Butterfly').one()
+        image_id = image.id
+        rename = f'/admin/moodboard/{image_id}/rename'
+        delete = f'/admin/moodboard/{image_id}/delete'
+        headers = {'Accept': 'application/json'}
+        self.assertEqual(self.client.post(rename, headers=headers).status_code, 401)
+        with self.client.session_transaction() as session:
+            session['admin_authenticated'] = True
+        self.client.get('/admin/moodboard')
+        token = self.fixture.csrf()
+        invalid = self.client.post(rename, headers=headers, data={
+            'csrf_token': token, 'title': '  ', 'design_type': 'small',
+        })
+        self.assertEqual(invalid.status_code, 400)
+        self.assertFalse(invalid.json['success'])
+        self.assertTrue(invalid.json['error'])
+        self.assertEqual((image.title, image.design_type), ('Butterfly', 'large'))
+
+        saved = self.client.post(rename, headers=headers, data={
+            'csrf_token': token, 'title': ' Butterfly & flowers ', 'design_type': 'small',
+        })
+        self.assertEqual(saved.status_code, 200)
+        self.assertTrue(saved.json['success'])
+        self.assertEqual(saved.json['image'], {'id': image_id, 'title': 'Butterfly & flowers', 'design_type': 'small'})
+        self.assertIn(b'Butterfly &amp; flowers', self.client.get(f'/moodboard/event/{self.event.id}').data)
+
+        removed = self.client.post(delete, headers=headers, data={'csrf_token': token})
+        self.assertEqual(removed.status_code, 200)
+        self.assertTrue(removed.json['success'])
+        self.assertEqual(removed.json['deleted_id'], image_id)
+        self.assertIsNone(main.db.session.get(main.MoodboardImage, image_id))
+        self.assertIsNone(main.EventMoodboardImage.query.filter_by(image_id=image_id).first())
+        missing = self.client.post(delete, headers=headers, data={'csrf_token': token})
+        self.assertEqual(missing.status_code, 404)
+        self.assertFalse(missing.json['success'])
+
+    def test_library_json_upload_returns_new_cards_and_partial_results(self):
+        buffer = BytesIO()
+        Image.new('RGB', (16, 16), 'pink').save(buffer, format='PNG')
+        content = buffer.getvalue()
+        with self.client.session_transaction() as session:
+            session['admin_authenticated'] = True
+        self.client.get('/admin/moodboard')
+        token = self.fixture.csrf()
+        config = SimpleNamespace(cloud_name=None, api_key=None, api_secret=None)
+        headers = {'Accept': 'application/json'}
+        with patch.object(main.cloudinary, 'config', return_value=config):
+            response = self.client.post('/admin/moodboard/upload', headers=headers, data={
+                'csrf_token': token,
+                'images': [(BytesIO(content), 'Rose.png'), (BytesIO(content), 'Copy.png'), (BytesIO(b'invalid'), 'Broken.png')],
+                'design_type': 'small',
+            })
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.json['success'])
+            self.assertEqual({item['category'] for item in response.json['messages']}, {'success', 'info', 'error'})
+            card, = response.json['cards']
+            image = main.MoodboardImage.query.filter_by(title='Rose').one()
+            self.assertEqual((card['id'], card['design_type']), (image.id, 'small'))
+            self.assertIn('aria-label="Preview Rose"', card['html'])
+            for name, expected_status in [('Copy.png', 200), ('Broken.png', 400)]:
+                with self.subTest(name=name):
+                    result = self.client.post('/admin/moodboard/upload', headers=headers, data={
+                        'csrf_token': token,
+                        'images': [(BytesIO(content if name == 'Copy.png' else b'invalid'), name)],
+                    })
+                    self.assertEqual(result.status_code, expected_status)
+                    if expected_status == 200:
+                        self.assertTrue(result.json['success'])
+                        self.assertEqual(result.json['cards'], [])
+                    else:
+                        self.assertFalse(result.json['success'])
+                        self.assertTrue(result.json['error'])
 
     def test_editable_prices_and_waiver_labels(self):
         path = '/admin/moodboard/prices'

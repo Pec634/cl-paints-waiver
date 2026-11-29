@@ -7,7 +7,7 @@
   feedback.setAttribute('role', 'alert');
   feedback.setAttribute('tabindex', '-1');
   feedback.hidden = true;
-  form.prepend(feedback);
+  form.querySelector('[data-cashup-checks]').prepend(feedback);
   // Report validation beside the save action, including fields out of view.
   // Keep the normal POST and its submitter so the server receives action=open.
   form.noValidate = true;
@@ -23,14 +23,23 @@
       const label = field.labels?.[0];
       return label ? label.textContent.trim().replace(/\s+/g, ' ') : field.name;
     });
-    feedback.textContent = 'Opening / closing checks have not been saved. Check: ' + names.join('; ') + '. ' + invalid[0].validationMessage;
+    feedback.textContent = 'Before saving, check ' + names.join('; ') + '. ' + invalid[0].validationMessage;
     feedback.hidden = false;
-    invalid[0].closest('details')?.setAttribute('open', '');
+    for (const field of invalid) {
+      for (let ancestor = field.parentElement; ancestor !== form; ancestor = ancestor.parentElement) {
+        if (ancestor.tagName === 'DETAILS') ancestor.open = true;
+      }
+    }
     feedback.scrollIntoView({block: 'center'});
     feedback.focus({preventScroll: true});
   });
   if (!preview) return;
+  const opening = form.querySelector('[data-saved-opening]').dataset;
+  const openingTill = Math.round(Number(opening.till) * 100);
+  const openingSafe = Math.round(Number(opening.safe) * 100);
   const currency = new Intl.NumberFormat('en-GB', {style: 'currency', currency: 'GBP'});
+  const message = preview.querySelector('[data-cashup-message]');
+  const outputs = form.querySelectorAll('[data-cashup-value]');
   const amount = name => {
     const input = form.elements.namedItem(name);
     const match = /^(\d+)(?:\.(\d{0,2}))?$/.exec(input?.value || '');
@@ -43,20 +52,34 @@
       const net = netCash + amount('card_sales') - amount('card_refunds') + Number(form.dataset.posCard || 0) - Number(form.dataset.posCardRefunds || 0);
       const shared = amount('share_till') + amount('share_safe') + amount('share_bank');
       const shareDue = Math.round(Math.max(0, net) * amount('share_percent') / 10000);
-      const till = amount('opening_till') + netCash - Number(form.dataset.posOpening || 0) + amount('safe_to_till') - amount('till_to_safe') - amount('share_till') + amount('till_other_in') - amount('till_other_out') + Number(form.dataset.invoiceTill || 0);
-      const safe = amount('opening_safe') + amount('till_to_safe') - amount('safe_to_till') - amount('share_safe') + amount('safe_other_in') - amount('safe_other_out') + Number(form.dataset.invoiceSafe || 0);
+      const till = openingTill + netCash - Number(form.dataset.posOpening || 0) + amount('safe_to_till') - amount('till_to_safe') - amount('share_till') + amount('till_other_in') - amount('till_other_out') + Number(form.dataset.invoiceTill || 0);
+      const safe = openingSafe + amount('till_to_safe') - amount('safe_to_till') - amount('share_safe') + amount('safe_other_in') - amount('safe_other_out') + Number(form.dataset.invoiceSafe || 0);
+      const countedTill = amount('closing_till'), countedSafe = amount('closing_safe');
       const values = {net, shared, share_due: shareDue, share_remaining: shareDue - shared,
         retained: net - shared, expected_till: till, expected_safe: safe,
-        till_variance: amount('closing_till') - till, safe_variance: amount('closing_safe') - safe};
-      preview.querySelectorAll('[data-cashup-value]').forEach(output => {
-        output.textContent = currency.format(values[output.dataset.cashupValue] / 100);
+        counted_till: countedTill, counted_safe: countedSafe, till_variance: countedTill - till, safe_variance: countedSafe - safe};
+      outputs.forEach(output => {
+        const key = output.dataset.cashupValue;
+        const value = values[key];
+        const difference = key.endsWith('_variance') && value !== 0;
+        output.textContent = difference
+          ? currency.format(Math.abs(value) / 100) + (value < 0 ? ' short' : ' over')
+          : currency.format(value / 100);
+        output.classList.toggle('cashup-variance', difference);
       });
-      preview.querySelector('[data-cashup-message]').textContent = 'Unsaved preview. Save a draft or close the cash-up to record these figures.';
+      const summary = values.till_variance || values.safe_variance
+        ? 'Explain any remaining difference in the notes before completing the cash-up.'
+        : 'The entered counts match the expected balances.';
+      if (message.textContent !== summary) message.textContent = summary;
     } catch {
-      preview.querySelectorAll('[data-cashup-value]').forEach(output => { output.textContent = '\u2014'; });
-      preview.querySelector('[data-cashup-message]').textContent = 'Enter valid amounts to preview the reconciliation.';
+      outputs.forEach(output => {
+        output.textContent = '\u2014';
+        output.classList.remove('cashup-variance');
+      });
+      message.textContent = 'Enter valid amounts to compare the till and safe balances.';
     }
   };
   form.addEventListener('input', update);
+  form.addEventListener('change', update);
   update();
 })();

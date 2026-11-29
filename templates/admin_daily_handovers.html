@@ -12,7 +12,6 @@
 <button class="btn primary" type="button" data-open-sheet hidden>Open handover sheet</button><p>Closing the sheet keeps your edits here. Save before leaving this page.</p><section data-operational-sheet data-sheet-title="Daily handover &middot; {{ selected.strftime('%d %B %Y') }}"><form method="get" class="client-action-row"><label>Choose a date<input type="date" name="date" value="{{ selected.isoformat() }}" required></label><button class="btn">Open sheet</button><a class="btn" href="{{ url_for('admin_daily_handovers') }}">Today</a><a class="btn" href="{{ url_for('event_day_dashboard',date=selected.isoformat()) }}">Event-day tools</a></form>
 <section class="panel"><h2>{{ selected.strftime('%A %d %B %Y') }}</h2>{% if latest %}<p><strong>{{ latest.status }}</strong> &middot; Revision {{ latest.revision }} &middot; Saved {{ latest.recorded_at.strftime('%d/%m/%Y %H:%M') }} UTC</p>{% else %}<p>No handover saved for this date.</p>{% endif %}</section>
 {% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}
-{% include '_pos_ledger_summary.html' %}
 <form method="post" class="client-form sheet-form-layout" data-warn-unsaved data-handover-form>
 <input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="handover_date" value="{{ selected.isoformat() }}"><input type="hidden" name="version" value="{{ latest.id if latest else '' }}">
 <section class="panel sheet-wide"><h2>Manager &amp; business today</h2><label>Manager name<input name="manager_name" maxlength="200" value="{{ values.manager_name }}" autocomplete="name" required></label><label>Business conducting today<textarea name="business_today" rows="4" maxlength="4000" placeholder="Events, venues, opening hours, priorities and planned work">{{ values.business_today }}</textarea></label></section>
@@ -20,7 +19,27 @@
 <section class="panel"><h2>AM handover</h2><label>AM manager<input name="am_manager" maxlength="200" value="{{ values.get('am_manager','') }}" placeholder="Uses manager name above if blank"></label><label>AM details<textarea name="am_notes" rows="6" maxlength="6000" placeholder="Opening checks, setup, equipment, stock, bookings, priorities and information for the next shift">{{ values.am_notes }}</textarea></label></section>
 <section class="panel"><h2>PM handover</h2><label>PM manager<input name="pm_manager" maxlength="200" value="{{ values.get('pm_manager','') }}" placeholder="Uses manager name above if blank"></label><label>PM details<textarea name="pm_notes" rows="6" maxlength="6000" placeholder="How the day went, closing checks, outstanding tasks and information for the next manager">{{ values.pm_notes }}</textarea></label></section>
 <section class="panel sheet-wide"><h2>Incidents &amp; actions taken</h2><label>Incident check<select name="incident_status"><option value="">Not checked yet</option><option value="none" {% if values.incident_status=='none' %}selected{% endif %}>No incidents to report</option><option value="recorded" {% if values.incident_status=='recorded' %}selected{% endif %}>Incidents recorded below</option></select></label><label>Incident details and action taken<textarea name="incidents" rows="5" maxlength="6000" placeholder="Time, incident, people involved, action taken and any report reference">{{ values.incidents }}</textarea></label><label>Follow-up for the next shift / day<textarea name="follow_up" rows="4" maxlength="4000">{{ values.follow_up }}</textarea></label></section>
-{% include '_handover_cashups.html' %}<section class="panel sheet-wide"><h2>Save handover</h2>{% if latest and latest.status=='Complete' %}<label>Correction reason<textarea name="correction_reason" rows="2" maxlength="1000" required>{{ values.correction_reason }}</textarea></label><button class="btn primary" name="action" value="complete">Save completed correction</button>{% else %}<button class="btn" name="action" value="draft">Save draft</button><button class="btn primary" name="action" value="complete">Complete daily handover</button><p>Save AM notes as a draft, then return for PM. Completion requires business details, both handover sections and an incident check.</p>{% endif %}</section>
+{% include '_handover_cashups.html' %}
+{% if pos_summary %}
+<details class="panel sheet-wide cashup-disclosure"><summary>Linked till sales and refunds</summary>
+  {% include '_pos_ledger_summary.html' %}
+</details>
+{% endif %}
+<section class="panel sheet-wide">
+  <h2>Save handover</h2>
+  {% if till_reconciliation_pending %}
+  <p class="booking-admin-notice">Finish the day-end till reconciliation before completing this handover.</p>
+  {% if pos_manager %}<p><a class="btn" href="{{ url_for('pos_reconcile',date=selected.isoformat()) }}" target="_blank" rel="noopener">Open day-end till reconciliation</a></p>{% endif %}
+  {% endif %}
+  {% if latest and latest.status=='Complete' %}
+  <label>Correction reason<textarea name="correction_reason" rows="2" maxlength="1000" required>{{ values.correction_reason }}</textarea></label>
+  <button class="btn primary" name="action" value="complete">Save completed correction</button>
+  {% else %}
+  <button class="btn" name="action" value="draft">Save draft</button>
+  <button class="btn primary" name="action" value="complete"{% if bookings %} aria-describedby="handover-cashup-status"{% endif %}>Complete daily handover</button>
+  <p>Save a draft for the next shift. To complete the sheet, finish the business, AM and PM notes, incident check and event cash-ups.</p>
+  {% endif %}
+</section>
 </form>
 {% if latest %}<p><a class="btn" href="{{ url_for('admin_daily_handovers',date=selected.isoformat(),print=1) }}">Print / save PDF of saved handover</a></p>{% if latest.details.get('acknowledged_at') %}<p>Received by {{ latest.details.acknowledged_by }} at {{ latest.details.acknowledged_at }} (UK time).</p>{% elif latest.status=='Complete' %}<form method="post" class="panel client-form"><h2>Receiving manager acknowledgement</h2><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="handover_date" value="{{ selected.isoformat() }}"><input type="hidden" name="version" value="{{ latest.id }}"><label>Received and read by<input name="acknowledged_by" maxlength="200" required></label><button class="btn" name="action" value="acknowledge">Acknowledge saved handover</button><p>Acknowledges this saved revision. Later content corrections require acknowledgement again.</p></form>{% endif %}{% endif %}<template id="handover-staff-template">{{ staffing_row() }}</template>
 <section class="panel"><h2>Confirmed bookings for this day</h2>{% for row in bookings %}<article class="client-record"><strong>{{ row.booking.public_reference }} &middot; {{ row.event.event_type }}</strong><p>{{ row.event.start_time }}&ndash;{{ row.event.finish_time }} &middot; {{ row.event.event_address }}</p><a class="btn" href="{{ url_for('admin_booking_activity',booking_id=row.booking.id) }}">Booking details</a><a class="btn" href="{{ url_for('admin_booking_cashup',booking_id=row.booking.id,day=row.index) }}">Cash-up &amp; sharing</a></article>{% else %}<p>No confirmed bookings for this date. Other business activities can be recorded above.</p>{% endfor %}</section>

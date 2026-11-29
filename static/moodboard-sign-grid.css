@@ -1,0 +1,136 @@
+.sign-qr-options {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.sign-qr-options legend { padding: 0 5px; font-weight: 700; }
+.sign-qr-options p:last-child { margin-bottom: 0; }
+#sign-qr-placement-status:empty { margin: 0; }
+
+.sign[data-combined-qr] {
+  --qr-mark-size: 24cqw;
+  --qr-caption-size: 2.45cqw;
+  --qr-row-caption: 6cqw;
+  --qr-heading-size: 5.8cqw;
+  --qr-message-size: 3.6cqw;
+  --qr-instructions-size: 2.6cqw;
+  --qr-footer-size: 2.2cqw;
+  gap: clamp(4px, .7vw, 10px);
+}
+.sign[data-combined-qr][data-qr-size="small"] { --qr-mark-size: 18cqw; }
+.sign[data-combined-qr][data-qr-size="large"] { --qr-mark-size: 29cqw; }
+.sign[data-combined-qr][data-orientation="landscape"] {
+  --qr-mark-size: 13cqw;
+  --qr-caption-size: 1.8cqw;
+  --qr-row-caption: 4.5cqw;
+  --qr-heading-size: 4.6cqw;
+  --qr-message-size: 3.05cqw;
+  --qr-instructions-size: 2.2cqw;
+  --qr-footer-size: 1.8cqw;
+}
+.sign[data-combined-qr][data-orientation="landscape"][data-qr-size="small"] { --qr-mark-size: 11cqw; }
+.sign[data-combined-qr][data-orientation="landscape"][data-qr-size="large"] { --qr-mark-size: 15cqw; }
+.sign[data-combined-qr] h2 { font-size: var(--qr-heading-size); }
+.sign[data-combined-qr][data-heading-size="small"] h2 { font-size: calc(var(--qr-heading-size) * .8); }
+.sign[data-combined-qr][data-heading-size="large"] h2 { font-size: calc(var(--qr-heading-size) * 1.2); }
+.sign[data-combined-qr] .sign-reward { font-size: var(--qr-message-size); }
+.sign[data-combined-qr] .sign-instructions { font-size: var(--qr-instructions-size); }
+.sign[data-combined-qr] .sign-footer { font-size: var(--qr-footer-size); }
+.sign[data-combined-qr][data-orientation="landscape"] .sign-logo { width: 7cqw; }
+
+.sign-qr-board {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(calc(var(--qr-mark-size) + var(--qr-row-caption)), max-content));
+  flex-shrink: 0;
+  width: 100%;
+  gap: 1.3cqw;
+}
+.sign[data-qr-layout="brick"] .sign-qr-board { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.sign-qr-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  grid-column: var(--slot-column) / span 2;
+  grid-row: var(--slot-row);
+}
+.sign[data-qr-layout="brick"] .sign-qr-slot[data-sign-qr-row="2"] { grid-column-start: calc(var(--slot-column) + 1); }
+.sign-qr-tile {
+  display: grid;
+  justify-items: center;
+  gap: .5cqw;
+  width: 100%;
+  margin: 0;
+}
+.sign-qr-image {
+  box-sizing: border-box;
+  display: block;
+  width: min(100%, var(--qr-mark-size));
+  aspect-ratio: 1;
+  padding: min(1cqw, 3mm);
+  background: #fff;
+  object-fit: contain;
+}
+.sign-qr-tile figcaption {
+  width: 100%;
+  font-size: var(--qr-caption-size);
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+@media screen {
+  .sign-qr-slot-control {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    padding: 0;
+    border: 1px dashed #8694aa;
+    border-radius: 6px;
+    color: #566581;
+    background: #f1f5fa66;
+    font: inherit;
+    cursor: pointer;
+  }
+  .sign-qr-slot[data-occupied] .sign-qr-slot-control {
+    border-style: solid;
+    border-color: #c4cfdf;
+    background: transparent;
+    cursor: grab;
+  }
+  .sign-qr-slot[data-occupied] .sign-qr-slot-control > span { display: none; }
+  .sign-qr-slot-control:hover,
+  .sign-qr-slot-control:focus-visible,
+  .sign-qr-slot-control[aria-pressed="true"],
+  .sign-qr-slot[data-drop-target] .sign-qr-slot-control {
+    outline: 2px solid #a3175d;
+    outline-offset: -2px;
+  }
+  .sign-qr-slot-control[aria-pressed="true"],
+  .sign-qr-slot[data-drop-target] .sign-qr-slot-control { background: #f2278417; }
+}
+
+@media print {
+  body:has([data-combined-qr]) > :not(.printable-admin),
+  .printable-admin:has([data-combined-qr]) > main > :not(.editor-layout) { display: none !important; }
+  .printable-admin:has([data-combined-qr]) > main { min-height: 0 !important; }
+  /* Keep the printable sign out of the editor's paginated flow. */
+  .sign[data-combined-qr] {
+    position: fixed;
+    width: 100% !important;
+    height: 296mm;
+    min-height: 0 !important;
+    gap: 1.25mm;
+    padding: 9mm;
+  }
+  .sign[data-combined-qr][data-orientation="landscape"] { height: 209mm; padding: 6mm 9mm; }
+  .sign[data-combined-qr][data-paper="A5"] { height: 209mm; }
+  .sign[data-combined-qr][data-paper="A5"][data-orientation="landscape"] { height: 147mm; }
+  .sign[data-combined-qr][data-theme="brand"] { border-top-width: 2mm; border-bottom-width: 2mm; }
+  .sign-qr-slot-control { display: none !important; }
+}

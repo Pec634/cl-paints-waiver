@@ -40,12 +40,17 @@ class BookingCashupTest(unittest.TestCase):
             assert(stage && stage.disabled, 'Closing section should explain its opening-check prerequisite');
             assert(form.elements.closing_till && form.elements.closing_safe, 'Both closing amounts must be present from the first view');
             assert(stage.textContent.includes('Closing till & safe checks'), 'Closing checks need a clear heading');
-            assert([...document.querySelectorAll('.operational-sheet-navigation button')].some(button=>button.textContent.includes('Closing till')), 'Closing checks should have a section shortcut');
+            assert(document.querySelector('[data-cashup-step]').dataset.cashupStep === 'opening', 'Show opening as the next action');
+            const closingLink = [...document.querySelectorAll('.operational-sheet-navigation button')].find(button=>button.textContent.includes('Closing till'));
+            assert(closingLink && !stage.closest('details').open, 'Keep unavailable closing inputs behind a shortcut');
+            closingLink.click();
+            assert(stage.closest('details').open && stage.disabled, 'Shortcut reveals the closing preview with disabled fields');
             assert(form.querySelector('[name="action"][value="open"]'), 'Opening save must remain available');
         ''')
         self.opening()
         self.browser(self.admin.get(self.path).data, '''
             const form=document.querySelector('[data-cashup-form]');
+            assert(document.querySelector('[data-cashup-step]').dataset.cashupStep === 'closing', 'Show closing after the opening save');
             assert(!form.querySelector('.sheet-closing-stage').disabled, 'Saved opening must enable closing entry');
             assert(!form.elements.closing_till.matches(':disabled') && !form.elements.closing_safe.matches(':disabled'), 'Both closing amounts must be enabled');
             assert(form.querySelector('[name="action"][value="close"]'), 'Closing save must be available');
@@ -169,6 +174,29 @@ class BookingCashupTest(unittest.TestCase):
         self.assertEqual(closed.values['share_bank'], '40.00')
         self.assertEqual(main.BookingCashup.query.count(), 4)
 
+    def test_closing_revisions_keep_saved_opening_amounts_and_denominations(self):
+        self.assertEqual(self.opening(count_opening_till='yes', denom_opening_till_100='50',
+            count_opening_safe='yes', denom_opening_safe_5000='2').status_code, 302)
+        original = self.latest().values
+        submitted = dict(embed='1', opening_till='90', opening_safe='150',
+            count_opening_till='yes', denom_opening_till_100='90',
+            count_opening_safe='yes', denom_opening_safe_5000='3')
+        for action in ('draft', 'close', 'correct'):
+            with self.subTest(action=action):
+                page = self.admin.get(self.path + '?embed=1')
+                self.assertIn(b'Opening checks are saved and locked.', page.data)
+                for field in submitted.keys() - {'embed'}:
+                    self.assertNotIn(f'name="{field}"'.encode(), page.data)
+                response = self.closing(action=action, correction_reason='Receipt reference updated', **submitted)
+                self.assertEqual(response.status_code, 302)
+                saved = self.latest().values
+                for field in ('opening_till', 'opening_safe'):
+                    self.assertEqual(saved[field], original[field])
+                    self.assertEqual(saved['denominations'][field], original['denominations'][field])
+        complete = self.admin.get(self.path + '?embed=1').data
+        self.assertIn(b'data-cashup-step="closed"', complete)
+        self.assertIn(b'data-cashup-correction><summary>Correct closing checks', complete)
+
     def test_each_event_day_has_separate_counts_and_cannot_close_before_finish(self):
         future = (datetime.now(ZoneInfo('Europe/London')).date() + timedelta(days=2)).isoformat()
         events = json.loads(self.booking.event_schedule)['events']
@@ -192,7 +220,10 @@ class BookingCashupTest(unittest.TestCase):
             const form = document.querySelector('[data-cashup-form]');
             const set = (name, value) => { const input=form.elements.namedItem(name); input.value=value; input.dispatchEvent(new Event('input', {bubbles:true})); };
             const output = name => document.querySelector('[data-cashup-value="'+name+'"]').textContent;
-            assert(form.elements.opening_till.readOnly, 'Opening check must remain preserved');
+            const opening=form.querySelector('[data-saved-opening]');
+            assert(opening && !opening.querySelector('input'), 'Saved opening checks must have no editable fields');
+            assert(opening.textContent.includes('50.00') && opening.textContent.includes('100.00'), 'Saved opening balances must remain visible');
+            assert(form.querySelector('[data-float-message]').textContent.includes('saved as a total'), 'Explain when the locked opening has no notes and coin count');
             set('cash_sales','200'); set('card_sales','300'); set('cash_refunds','10'); set('card_refunds','20');
             set('till_to_safe','100'); set('share_till','30'); set('share_safe','24'); set('share_bank','40');
             set('closing_till','110'); set('closing_safe','176');
@@ -203,7 +234,8 @@ class BookingCashupTest(unittest.TestCase):
             assert(output('expected_safe').endsWith('176.00'), 'Safe transfer calculation');
             assert(output('till_variance').endsWith('0.00') && output('safe_variance').endsWith('0.00'), 'Counts must reconcile');
             set('closing_till','109');
-            assert(output('till_variance').includes('-') && output('till_variance').endsWith('1.00'), 'Cash shortage must be visible');
+            assert(output('counted_till').endsWith('109.00') && output('till_variance').endsWith('1.00 short'), 'Show the counted balance and shortage side by side');
+            assert(form.querySelector('[data-cashup-message]').textContent.includes('notes'), 'Prompt for an explanation when cash differs');
             dialog.querySelector('[data-close-sheet]').click();
             assert(!dialog.open, 'Cash-up close must dismiss the popup');
             document.querySelector('[data-open-sheet]').click();
@@ -255,7 +287,8 @@ class BookingCashupTest(unittest.TestCase):
                                      opening_till='999').status_code, 302)
         self.assertEqual(Decimal(self.latest().values['opening_till']), Decimal('50'))
         self.assertEqual(self.closing(count_closing_till='yes', denom_closing_till_100='40',
-            denom_closing_till_1000='7', closing_till='999').status_code, 302)
+            denom_closing_till_1000='7', closing_till='999', count_closing_safe='yes',
+            denom_closing_safe_100='6', denom_closing_safe_1000='17').status_code, 302)
         saved = self.latest()
         self.assertEqual(Decimal(saved.values['closing_till']), Decimal('110'))
         plan = float_return(saved.values)
@@ -264,9 +297,14 @@ class BookingCashupTest(unittest.TestCase):
         self.assertEqual(plan['surplus'], Decimal('70'))
         pound = next(row for row in plan['rows'] if row['pence']==100)
         self.assertEqual((pound['target'],pound['keep'],pound['short'],pound['surplus']), (50,40,10,0))
+        self.assertEqual((pound['safe_after'], pound['safe_short']), (0, 4))
+        ten_pound = next(row for row in plan['rows'] if row['pence'] == 1000)
+        self.assertEqual((ten_pound['safe_after'], ten_pound['safe_short']), (24, 0))
         report = self.admin.get(self.path+'?print=1')
         self.assertEqual(report.status_code, 200)
         self.assertIn(b'Return to float', report.data)
+        self.assertIn(b'Left in safe after transfers', report.data)
+        self.assertIn(b'4 still needed for float', report.data)
         self.assertIn(b'40.00', report.data)
         self.assertEqual(main.tool_models[1].query.count(), 0)
 
@@ -364,8 +402,9 @@ class BookingCashupTest(unittest.TestCase):
     @unittest.skipUnless(browser_helpers.EDGE.is_file(), 'Microsoft Edge is not installed')
     def test_browser_note_coin_totals_and_float_return_guidance(self):
         self.opening(count_opening_till='yes', denom_opening_till_100='50')
-        self.browser(self.admin.get(self.path).data, '''
+        self.browser(self.admin.get(self.path+'?embed=1').data, '''
             const form = document.querySelector('[data-cashup-form]');
+            assert(document.documentElement.scrollWidth <= innerWidth + 1, 'Embedded cash-up must fit on a phone');
             const set = (name,value) => { const input=form.elements.namedItem(name); input.value=value; input.dispatchEvent(new Event('input',{bubbles:true})); };
             set('denom_closing_till_100','40'); set('denom_closing_till_1000','7');
             assert(form.elements.closing_till.value === '110.00', 'Coin counts must calculate till total');
@@ -373,11 +412,29 @@ class BookingCashupTest(unittest.TestCase):
             const pound = form.querySelector('[data-float-pence="100"]');
             assert(pound.querySelector('[data-float-keep]').textContent==='40', 'Available pound coins return to float');
             assert(pound.querySelector('[data-float-short]').textContent==='10', 'Missing pound coins need top-up');
-            assert(form.querySelector('[data-float-pence="1000"] [data-float-surplus]').textContent==='7', 'Ten-pound notes are surplus rather than invented coin change');
+            const tenPound = form.querySelector('[data-float-pence="1000"]');
+            assert(tenPound.querySelector('[data-float-surplus]').textContent==='7', 'Ten-pound notes are surplus rather than invented coin change');
             assert(form.querySelector('[data-float-message]').textContent.includes('70.00'), 'Surplus cash total should display');
+            const safeMessage = form.querySelector('[data-float-safe-message]');
+            const poundsInSafe = pound.querySelector('[data-float-safe-after]');
+            const poundShortage = pound.querySelector('[data-float-safe-short]');
+            assert(!safeMessage.hidden && poundsInSafe.textContent==='\u2014', 'Manual safe totals cannot determine quantities');
+            const safeToggle = form.elements.namedItem('count_closing_safe');
+            safeToggle.checked = true; safeToggle.dispatchEvent(new Event('change',{bubbles:true}));
+            set('denom_closing_safe_100','6'); set('denom_closing_safe_1000','17');
+            assert(safeMessage.hidden && poundsInSafe.textContent==='0' && poundShortage.textContent.includes('4'), 'Show when the safe runs out of coins for top-up');
+            assert(tenPound.querySelector('[data-float-safe-after]').textContent==='24', 'Add surplus notes to the counted safe balance');
+            set('denom_closing_safe_100','16');
+            assert(poundsInSafe.textContent==='6' && poundShortage.textContent==='', 'Subtract top-up coins from the counted safe balance');
             assert(form.elements.till_to_safe.value==='0.00', 'Return advice must not create a cash movement');
+            assert(form.elements.safe_to_till.value==='0.00', 'Top-up advice must not create a cash movement');
             const toggle=form.querySelector('[name="count_closing_till"]'); toggle.checked=false; toggle.dispatchEvent(new Event('change',{bubbles:true}));
             assert(!form.elements.closing_till.readOnly, 'Legacy manual totals must remain available');
+        ''', width=390)
+        self.assertEqual(self.closing(action='draft').status_code, 302)
+        self.browser(self.admin.get(self.path+'?embed=1').data, '''
+            const form = document.querySelector('[data-cashup-form]');
+            assert(!form.elements.count_closing_till.checked && form.elements.closing_till.value === '110.00', 'A saved manual count should survive reopening a draft');
         ''')
 
 

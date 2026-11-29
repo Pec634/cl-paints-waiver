@@ -1,6 +1,5 @@
-<aside class="panel cashup-reference" aria-label="Previous till and safe checks">
-<h2>Previous till &amp; safe checks</h2>
-<p>Latest saved check for each other event. Opening amounts are float, not takings. Draft closing amounts are not confirmed.</p>
+<div class="cashup-reference">
+<p>Latest saved counts for other events.</p>
 <div class="cashup-reference-list">
 {% for record in previous_checks %}
 <article class="client-record">
@@ -18,4 +17,4 @@
 </article>
 {% else %}<p>No previous till or safe checks recorded for other events.</p>{% endfor %}
 </div>
-</aside>
+</div>

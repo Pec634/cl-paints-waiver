@@ -1,14 +1,26 @@
 (() => {
   if (parent === window) return;
   let timer;
-  let dirty=false;
+  const editedForms = new Set();
   const send = () => {
     clearTimeout(timer);
-    timer=setTimeout(() => parent.postMessage({type:'handover-cashup',height:Math.ceil(document.documentElement.scrollHeight),dirty},location.origin),100);
+    timer=setTimeout(() => parent.postMessage({
+      type: 'handover-cashup',
+      height: Math.ceil(document.body.getBoundingClientRect().height),
+      dirty: editedForms.size > 0
+    }, location.origin), 100);
   };
   new ResizeObserver(send).observe(document.body);
-  const form=document.querySelector('[data-cashup-form]');
-  form?.addEventListener('input',() => { dirty=true; send(); });
-  form?.addEventListener('submit',() => { dirty=false; send(); });
+  for (const form of document.querySelectorAll('form[data-warn-unsaved]')) {
+    form.addEventListener('input', () => {
+      editedForms.add(form);
+      send();
+    });
+    form.addEventListener('submit', event => {
+      if (event.defaultPrevented) return;
+      editedForms.delete(form);
+      send();
+    });
+  }
   send();
 })();

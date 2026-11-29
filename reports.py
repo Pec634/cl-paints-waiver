@@ -106,6 +106,30 @@ def chart_rows(counter, keys=None):
     return [{'label': key, 'value': value, 'width': round(value / maximum * 100, 2) if maximum else 0} for key, value in items]
 
 
+def trend_series(daily_totals, start, end):
+    days = [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
+    week_starts = {day: max(start, day - timedelta(days=day.weekday())) for day in days}
+    week_ends = {week: day for day, week in week_starts.items()}
+    months = month_keys(start, end)
+    monthly_rows = {}
+    breakdowns = {'day': {}, 'week': {}}
+    for measure, totals in daily_totals.items():
+        monthly = Counter()
+        weekly = Counter()
+        for day, value in totals.items():
+            monthly[day.strftime('%Y-%m')] += value
+            weekly[week_starts[day]] += value
+        monthly_rows[measure] = chart_rows({month: round(value, 2) for month, value in monthly.items()}, months)
+        breakdowns['day'][measure] = [
+            {'label': day.isoformat(), 'value': round(totals[day], 2)} for day in days
+        ]
+        breakdowns['week'][measure] = [
+            {'label': week.isoformat(), 'end': last_day.isoformat(), 'value': round(weekly[week], 2)}
+            for week, last_day in week_ends.items()
+        ]
+    return monthly_rows, breakdowns
+
+
 def lookup_outcode(outcode):
     # Never send names, street addresses, emails or full postcodes to the provider.
     with urlopen('https://api.postcodes.io/outcodes/' + outcode, timeout=5) as response:
@@ -200,10 +224,9 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
         if not show_attendance:
             waivers = []
             participants = []
-        keys = month_keys(start, end)
-        booking_trend = Counter(b.submitted_at.strftime('%Y-%m') for b in bookings)
-        waiver_trend = Counter(w.signed_date.strftime('%Y-%m') for w in waivers)
-        participant_trend = Counter(p.waiver.signed_date.strftime('%Y-%m') for p in participants)
+        booking_trend = Counter(b.submitted_at.date() for b in bookings)
+        waiver_trend = Counter(w.signed_date.date() for w in waivers)
+        participant_trend = Counter(p.waiver.signed_date.date() for p in participants)
         outcomes = Counter(b.status for b in bookings)
         event_types, event_categories = Counter(), Counter()
         for booking in bookings:
@@ -224,7 +247,11 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
                 except (KeyError, TypeError, ValueError):
                     continue
                 if start <= day <= end and finish > begin:
-                    workload[day.strftime('%Y-%m')] += round((finish - begin).total_seconds() / 3600, 2)
+                    workload[day] += round((finish - begin).total_seconds() / 3600, 2)
+        monthly_trends, trend_breakdowns = trend_series({
+            'bookings': booking_trend, 'waivers': waiver_trend, 'participants': participant_trend,
+            'workload': workload,
+        }, start, end)
         from rewards import fetch_all
         referrals = fetch_all('SELECT * FROM referrals')
         cohort = [r for r in referrals if start.isoformat() <= r['original_event_date'] <= end.isoformat()]
@@ -278,11 +305,12 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
                     booking_count=len(bookings), waiver_count=len(waivers), participant_count=len(participants),
                     average_age=round(sum(ages) / len(ages), 1) if ages else None,
                     age_sample=len(ages), estimated_value=f'{estimated_value:.2f}',
-                    booking_trend=chart_rows(booking_trend, keys), waiver_trend=chart_rows(waiver_trend, keys),
-                    participant_trend=chart_rows(participant_trend, keys), outcomes=chart_rows(outcomes),
+                    booking_trend=monthly_trends['bookings'], waiver_trend=monthly_trends['waivers'],
+                    participant_trend=monthly_trends['participants'], trend_breakdowns=trend_breakdowns,
+                    outcomes=chart_rows(outcomes),
                     event_types=chart_rows(event_types), event_categories=chart_rows(event_categories),
                     ages=chart_rows(bands, list(bands)),
-                    workload=chart_rows(workload, keys), referral_flow=referral_flow,
+                    workload=monthly_trends['workload'], referral_flow=referral_flow,
                     areas=areas, markers=[area for area in areas if area['latitude'] is not None],
                     missing_addresses=len(missing_bookings), unmapped_areas=sum(area['latitude'] is None for area in areas),
                     unique_clients=len(latest_clients), repeat_clients=repeat_clients,

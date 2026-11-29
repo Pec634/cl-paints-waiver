@@ -1,0 +1,21 @@
+<article class="moodboard-admin-card" data-library-card data-image-id="{{ image.id }}" data-created-at="{{ image.created_at.isoformat(timespec='microseconds') }}">
+    <button type="button" class="design-preview-button" data-preview-src="{{ image.image_url }}"
+            data-preview-label="{{ image.title }}" aria-label="Preview {{ image.title }}">
+        <img src="{{ image.image_url }}" alt="{{ image.title }}" loading="lazy">
+    </button>
+
+    <form method="post" action="{{ url_for('admin_moodboard_rename', image_id=image.id) }}" data-library-action="rename">
+        <input type="text" name="title" aria-label="Image title" value="{{ image.title }}" maxlength="200" required>
+        <select name="design_type" aria-label="Design category" required>
+            <option value="large"{% if image.design_type == 'large' %} selected{% endif %}>Large &mdash; &pound;{{ prices.large }}</option>
+            <option value="small"{% if image.design_type == 'small' %} selected{% endif %}>Small &mdash; &pound;{{ prices.small }}</option>
+        </select>
+        <button class="btn small" type="submit">Save Changes</button>
+    </form>
+
+    <form method="post" action="{{ url_for('admin_moodboard_delete', image_id=image.id) }}" data-library-action="delete"
+          onsubmit="return confirm('Delete this image from the Moodboard Library? It will also be removed from any events using it.');">
+        <button class="btn small" type="submit">Delete</button>
+    </form>
+    <div class="moodboard-library-feedback" data-library-feedback role="status"></div>
+</article>

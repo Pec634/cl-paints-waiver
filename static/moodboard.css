@@ -16,4 +16,6 @@
 .design-preview{max-width:min(90vw,800px);max-height:90vh;padding:18px;border:0;border-radius:12px;color:#10213f}
 .design-preview::backdrop{background:#000a}.design-preview img{display:block;max-width:100%;max-height:65vh;object-fit:contain;margin:auto}
 .design-preview button{min-height:44px;padding:8px 16px;cursor:pointer}
+.moodboard-library-feedback p{margin:.5rem 0 0;font-size:.9rem}
+[data-moodboard-library] [aria-busy="true"] button:disabled{cursor:wait}
 @media(max-width:600px){.moodboard-page{padding:16px 12px}.moodboard-sticky-basket{padding:12px;padding-bottom:max(12px,env(safe-area-inset-bottom))}.moodboard-sticky-basket>p:first-of-type{display:none}.moodboard-sticky-basket .btn{width:100%}}

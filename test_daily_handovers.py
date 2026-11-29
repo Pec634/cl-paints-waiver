@@ -250,6 +250,8 @@ class DailyHandoversTest(unittest.TestCase):
         self.browser(self.admin.get(self.path+'?date='+selected).data, '''
             const form=document.querySelector('[data-handover-form]');
             const section=form.querySelector('[data-handover-cashups]');
+            assert(section.querySelector('[data-cashup-status]').textContent.includes('1 event cash-up left'), 'Show remaining cash-up work');
+            assert(section.querySelector('[data-event-cashup-action]').textContent === 'Start cash-up', 'Make the first action visible');
             const frame=section.querySelector('[data-cashup-frame]');
             assert(frame && frame.dataset.src.includes('embed=1'),'Event cash-up must be incorporated into the handover');
             assert(!frame.hasAttribute('src'),'Cash-up should load only when opened');

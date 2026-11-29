@@ -39,6 +39,7 @@ def register(app, db, Cashup, Booking, Entry, schedule, admin_required):
             abort(409, 'Reload the confirmed event before reconciling its payment.')
         if request.form.get('version', '') != (str(latest.id) if latest else ''):
             abort(409, 'The sheet changed. Reload before reconciling payment.')
+        return_to = {'embed': 1} if request.form.get('embed') == '1' else {}
         try:
             if latest and (latest.phase == 'Closed' or latest.values.get('invoice_reconciled')):
                 raise ValueError('This event payment reconciliation is already saved. Use Payments for later ledger corrections; do not record the same receipt again.')
@@ -145,5 +146,5 @@ def register(app, db, Cashup, Booking, Entry, schedule, admin_required):
         except (ValueError, KeyError, IntegrityError) as exc:
             db.session.rollback()
             flash(str(exc) if not isinstance(exc, IntegrityError) else 'This receipt or sheet was already saved. Reload before retrying.', 'error')
-        return redirect(url_for('admin_booking_cashup', booking_id=booking.id, day=index,
-            **({'embed': 1} if request.form.get('embed') == '1' else {})))
+            return_to['invoice'] = 1
+        return redirect(url_for('admin_booking_cashup', booking_id=booking.id, day=index, **return_to))
