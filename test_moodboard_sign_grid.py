@@ -53,6 +53,12 @@ class MoodboardSignGridTest(unittest.TestCase):
         )
 
     def test_add_move_swap_and_save_a_brick_layout(self):
+        original_text = {
+            'heading': 'My saved heading. ' * 9 + 'End',
+            'reward': 'My saved message. ' * 12 + 'End',
+            'instructions': 'Step-by-step instructions. ' * 10 + 'End',
+            'footer': 'My saved footer. ' * 10 + 'End',
+        }
         self.browser(self.sign_markup(), '''
             const board = document.querySelector('[data-sign-qr-board]');
             const slots = [...board.querySelectorAll('[data-sign-qr-slot]')];
@@ -64,7 +70,11 @@ class MoodboardSignGridTest(unittest.TestCase):
             assert(choices.filter(choice => choice.checked).map(choice => choice.value).join() === 'moodboard',
                    'A previous sign should start with its usual Moodboard QR');
             assert(codeIn(slots[1]) === 'moodboard', 'The original QR starts in the centre');
-            assert(form.elements.heading.value === 'My saved heading', 'Keep text from an older saved sign');
+            const originalText = JSON.parse(localStorage.getItem(window.signStorageKey));
+            for (const [name, text] of Object.entries(originalText)) {
+                assert(form.elements[name].maxLength === -1 && form.elements[name].value === text, 'Restore full text: ' + name);
+                assert(document.querySelector('[data-sign-text="' + name + '"]').textContent === text, 'Preview full text: ' + name);
+            }
 
             document.getElementById('sign-add-all').click();
             assert(choices.every(choice => choice.checked), 'Add all available codes in one step');
@@ -99,8 +109,10 @@ class MoodboardSignGridTest(unittest.TestCase):
             const saved = JSON.parse(localStorage.getItem(window.signStorageKey));
             assert(saved.qrLayout === 'brick' && saved.qrSlots.join() === slots.map(codeIn).join(),
                    'Save the layout and every block position');
-            assert(saved.heading === 'My saved heading', 'Save content alongside the QR layout');
-        ''', width=390, setup=self.browser_setup({'heading': 'My saved heading'}))
+            for (const [name, text] of Object.entries(originalText)) {
+                assert(saved[name] === text, 'Save full text alongside the QR layout: ' + name);
+            }
+        ''', width=390, setup=self.browser_setup(original_text))
 
     def test_restore_selected_codes_and_block_print_for_failed_selection(self):
         saved = {

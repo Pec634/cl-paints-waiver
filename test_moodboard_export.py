@@ -15,6 +15,11 @@ class MoodboardExportTest(unittest.TestCase):
         self.fixture.setUp()
         self.client = self.fixture.client
         self.event = self.fixture.event
+        self.public_path = f'/moodboard/event/{self.event.id}'
+        self.admin_path = f'/admin/events/{self.event.id}/moodboard'
+        self.admin = main.app.test_client()
+        with self.admin.session_transaction() as session:
+            session['admin_authenticated'] = True
 
     def tearDown(self):
         self.fixture.tearDown()
@@ -31,7 +36,7 @@ class MoodboardExportTest(unittest.TestCase):
         ])
         main.db.session.add(main.BusinessSetting(key='moodboard_price_small', value='4.25'))
         main.db.session.commit()
-        response = self.client.get(f'/moodboard/event/{self.event.id}/download-data')
+        response = self.admin.get(f'{self.admin_path}/download-data')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers['Cache-Control'], 'no-store')
         data = response.json
@@ -43,28 +48,34 @@ class MoodboardExportTest(unittest.TestCase):
         self.assertEqual([item['label'] for item in small['images']], ['S - 1'])
         self.assertNotIn('other.png', response.get_data(as_text=True))
         self.assertNotIn('hidden.png', response.get_data(as_text=True))
-        self.assertEqual(self.client.get('/moodboard/event/99999/download-data').status_code, 404)
+        self.assertEqual(self.admin.get('/admin/events/99999/moodboard/download-data').status_code, 404)
 
-    def test_archived_public_link_closed_and_admin_export_requires_login(self):
-        path = f'/admin/events/{self.event.id}/moodboard/download-data'
+    def test_public_moodboard_keeps_previews_without_bulk_download(self):
+        page = self.client.get(self.public_path)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'data-preview-src', page.data)
+        self.assertNotIn(b'data-moodboard-download', page.data)
+        self.assertNotIn(b'moodboard-export.js', page.data)
+        self.assertEqual(self.client.get(f'{self.public_path}/download-data').status_code, 404)
+
+    def test_archived_public_gallery_closes_and_admin_export_requires_login(self):
+        path = f'{self.admin_path}/download-data'
         self.assertEqual(self.client.get(path).status_code, 302)
         self.event.status = 'Archived'
         main.db.session.commit()
-        self.assertEqual(self.client.get(f'/moodboard/event/{self.event.id}/download-data').status_code, 410)
-        with self.client.session_transaction() as session:
-            session['admin_authenticated'] = True
-        self.assertEqual(self.client.get(path).status_code, 200)
+        self.assertEqual(self.client.get(self.public_path).status_code, 410)
+        self.assertEqual(self.admin.get(path).status_code, 200)
 
     def test_empty_groups_are_included(self):
         main.EventMoodboardImage.query.filter_by(event_id=self.event.id).delete()
         main.db.session.commit()
-        response = self.client.get(f'/moodboard/event/{self.event.id}/download-data')
+        response = self.admin.get(f'{self.admin_path}/download-data')
         self.assertEqual([group['images'] for group in response.json['groups']], [[], []])
 
     @unittest.skipUnless(browser_helpers.EDGE.is_file(), 'Microsoft Edge is not installed')
     def test_browser_downloads_complete_png(self):
-        page = self.client.get(f'/moodboard/event/{self.event.id}')
-        data = self.client.get(f'/moodboard/event/{self.event.id}/download-data').json
+        page = self.admin.get(self.admin_path)
+        data = self.admin.get(f'{self.admin_path}/download-data').json
         buffer = BytesIO()
         Image.new('RGB', (100, 80), 'pink').save(buffer, format='PNG')
         image_url = 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode()
@@ -101,8 +112,8 @@ class MoodboardExportTest(unittest.TestCase):
 
     @unittest.skipUnless(browser_helpers.EDGE.is_file(), 'Microsoft Edge is not installed')
     def test_browser_reports_failed_images_without_partial_download(self):
-        page = self.client.get(f'/moodboard/event/{self.event.id}')
-        data = self.client.get(f'/moodboard/event/{self.event.id}/download-data').json
+        page = self.admin.get(self.admin_path)
+        data = self.admin.get(f'{self.admin_path}/download-data').json
         for group in data['groups']:
             for item in group['images']:
                 item['url'] = 'data:image/png;base64,broken'

@@ -25,13 +25,6 @@ def register(app, db, Event, Assignment, prices, admin_required):
         response.headers['Cache-Control'] = 'no-store'
         return response
 
-    @app.get('/moodboard/event/<int:event_id>/download-data')
-    def moodboard_download_data(event_id):
-        event = db.get_or_404(Event, event_id)
-        if event.status == 'Archived':
-            return 'This event has finished. Its moodboard link is closed.', 410
-        return payload(event)
-
     @app.get('/admin/events/<int:event_id>/moodboard/download-data')
     @admin_required
     def admin_moodboard_download_data(event_id):

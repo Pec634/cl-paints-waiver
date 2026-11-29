@@ -190,7 +190,9 @@
         if (name === 'logo') field.checked = saved[name] === true;
         else if (choices[name]) {
           if (choices[name].includes(saved[name])) field.value = saved[name];
-        } else if (typeof saved[name] === 'string') field.value = saved[name].slice(0, field.maxLength);
+        } else if (typeof saved[name] === 'string') {
+          field.value = field.maxLength < 0 ? saved[name] : saved[name].slice(0, field.maxLength);
+        }
       }
     }
   } catch (_) { /* Editing and printing remain available. */ }

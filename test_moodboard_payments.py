@@ -20,7 +20,7 @@ class MoodboardPaymentTest(unittest.TestCase):
         main.db.session.add(order);main.db.session.commit();return order
     def test_new_checkout_removed_without_provider_call(self):
         page=self.client.get(f'/moodboard/event/{self.event.id}')
-        self.assertIn(b'View larger',page.data);self.assertIn(b'Download entire moodboard',page.data)
+        self.assertIn(b'View larger', page.data)
         self.assertNotIn(b'Review basket',page.data)
         with patch('moodboard_payments.provider_request') as provider:
             response=self.client.post(f'/moodboard/event/{self.event.id}/pay',data={'quantity_1':1})

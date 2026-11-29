@@ -1,7 +1,7 @@
 ﻿{% extends 'base.html' %}{% block title %}{{ event.name }} Moodboard | CL Paints{% endblock %}
 {% block body %}<link rel="stylesheet" href="{{ url_for('static',filename='moodboard.css') }}">
 <main class="moodboard-page"><header><div class="brand">CL <span>Paints</span></div><h1>{{ event.name }} Moodboard</h1><p>Explore the face-painting designs on display at this event.</p></header>
-{% if images %}{% set moodboard_download_url=url_for('moodboard_download_data',event_id=event.id) %}{% include '_moodboard_download.html' %}
+{% if images %}
 {% for design_type,group_title in [('large','Large Paints'),('small','Small Paints')] %}{% set designs=images|selectattr('design_type','equalto',design_type)|list %}{% if designs %}
 <section class="moodboard-category" aria-labelledby="{{ design_type }}-heading"><h2 id="{{ design_type }}-heading">{{ group_title }} &mdash; &pound;{{ moodboard_prices()[design_type] }}</h2><div class="moodboard-admin-grid">
 {% for image in designs %}{% set label=('S' if design_type == 'small' else 'L') ~ ' - ' ~ loop.index %}<article class="moodboard-admin-card"><a href="{{ image.image_url }}" target="_blank" rel="noopener"><img src="{{ image.image_url }}" alt="{{ image.title }}" loading="lazy" style="width:100%;height:240px;object-fit:contain"></a><p class="design-number">{{ label }}</p><button type="button" class="design-preview-button" data-preview-src="{{ image.image_url }}" data-preview-label="{{ label }}" aria-label="Enlarge {{ label }}">View larger</button></article>{% endfor %}
