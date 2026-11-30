@@ -131,7 +131,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         from webauthn.helpers import bytes_to_base64url
         from webauthn.helpers.exceptions import WebAuthnException
         from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
-                                             ResidentKeyRequirement, UserVerificationRequirement)
+                                             ResidentKeyRequirement, UserVerificationRequirement, COSEAlgorithmIdentifier)
 
         if operation not in ('signin', 'enrol') or phase not in ('start', 'finish'):
             abort(404)
@@ -161,6 +161,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
                 options = generate_registration_options(
                     rp_id=rp_id, rp_name='CL Paints', user_id=handle(identity),
                     user_name=f'CL Paints {role} {identity}',
+                    supported_pub_key_algs=[COSEAlgorithmIdentifier.ECDSA_SHA_256, COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256],
                     exclude_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(key.credential_id)) for key in existing],
                     authenticator_selection=AuthenticatorSelectionCriteria(
                         resident_key=ResidentKeyRequirement.REQUIRED, user_verification=verification))

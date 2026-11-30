@@ -183,7 +183,41 @@ public class MainActivity extends ComponentActivity {
         menu.getMenu().add("Contact / messages").setOnMenuItemClickListener(item -> { load(PortalPolicy.HOME + "contact"); return true; });
         menu.getMenu().add("Account").setOnMenuItemClickListener(item -> { load(PortalPolicy.HOME + "account"); return true; });
         menu.getMenu().add("Open in browser").setOnMenuItemClickListener(item -> { external(currentUrl()); return true; });
+        menu.getMenu().add("App information").setOnMenuItemClickListener(item -> { showAppInformation(); return true; });
         menu.show();
+    }
+    private void showAppInformation() {
+        android.content.pm.PackageInfo provider = WebView.getCurrentWebViewPackage();
+        String certificate = "Unavailable";
+        try {
+            android.content.pm.Signature[] signatures;
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+                signatures = info.signingInfo.getApkContentsSigners();
+            } else {
+                signatures = getPackageManager().getPackageInfo(getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES).signatures;
+            }
+            if (signatures != null && signatures.length > 0) {
+                byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray());
+                StringBuilder fingerprint = new StringBuilder();
+                for (byte value : digest) {
+                    if (fingerprint.length() > 0) fingerprint.append(':');
+                    fingerprint.append(String.format(java.util.Locale.ROOT, "%02X", value & 0xff));
+                }
+                certificate = fingerprint.toString();
+            }
+        } catch (Exception ignored) { /* Diagnostics must never prevent sign-in. */ }
+        String details = "CL Paints " + BuildConfig.VERSION_NAME + "\nPackage: " + getPackageName()
+            + "\nPhone: " + android.os.Build.MODEL + "\nAndroid: " + android.os.Build.VERSION.RELEASE
+            + "\nWebView: " + (provider == null ? "Unavailable" : provider.versionName)
+            + "\nPasskey support: " + WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)
+            + "\nSigning certificate SHA-256: " + certificate;
+        new android.app.AlertDialog.Builder(this).setTitle("App information").setMessage(details)
+            .setPositiveButton("Copy details", (dialog, which) -> {
+                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("CL Paints app information", details));
+                toast("App information copied.");
+            }).setNegativeButton("Close", null).show();
     }
     private void download(String url, String agent, String disposition, String mime) {
         if (!PortalPolicy.trusted(url)) { toast("Open this document in your browser to download it."); return; }

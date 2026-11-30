@@ -25,6 +25,21 @@ class QuietRequests(WSGIRequestHandler):
 
 @unittest.skipUnless(EDGE.is_file() and importlib.util.find_spec('websocket'), 'Edge and test-only websocket-client are required')
 class PasskeyBrowserTest(unittest.TestCase):
+    def test_credential_manager_failure_has_safe_actionable_details(self):
+        from test_native_form_browser import NativeFormBrowserTest
+        markup=b'''<!doctype html><html><head></head><body><div data-passkey-controls>
+        <button hidden data-passkey-action data-operation="enrol" data-start="/start" data-finish="/finish" data-csrf="test">Add a passkey</button><p data-passkey-status role="status"></p></div>
+        <script src="/static/portal-passkeys.js" defer></script></body></html>'''
+        NativeFormBrowserTest.browser(self,markup, '''
+            document.querySelector('[data-passkey-action]').click();
+            await new Promise(resolve=>setTimeout(resolve,0));
+            assert(document.querySelector('[data-passkey-status]').textContent.includes('Android Credential Manager could not finish'),'Manager error needs useful guidance');
+            const details=document.querySelector('[data-passkey-error-details]').textContent;
+            assert(details.includes('NotReadableError')&&details.includes('saving passkey on device'),'Error must identify the failing stage');
+            assert(!details.includes('c2VjcmV0'),'Error details must not contain the challenge');
+            assert(!document.querySelector('[data-passkey-action]').disabled,'User must be able to retry');
+        ''',setup="window.PublicKeyCredential=function(){};Object.defineProperty(navigator,'credentials',{configurable:true,value:{create:async()=>{throw new DOMException('Unknown error communicating with credential manager','NotReadableError');}}});window.fetch=async()=>({ok:true,json:async()=>({options:{challenge:'c2VjcmV0',user:{id:'dXNlcg'}}})});")
+
     def test_all_roles_create_and_sign_in_with_browser_credentials(self):
         import websocket
         fixture=fixtures.PortalPasskeysTest();fixture.setUp()

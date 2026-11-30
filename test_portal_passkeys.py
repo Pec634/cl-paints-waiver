@@ -58,6 +58,7 @@ class PortalPasskeysTest(unittest.TestCase):
         self.assertEqual(start.status_code, 200, start.data)
         options = start.get_json()['options']
         self.assertEqual(options['authenticatorSelection']['userVerification'], 'required')
+        self.assertEqual([parameter['alg'] for parameter in options['pubKeyCredParams']],[-7,-257])
         public = self.private_key.public_key().public_numbers()
         cose = cbor2.dumps({1:2, 3:-7, -1:1, -2:public.x.to_bytes(32,'big'), -3:public.y.to_bytes(32,'big')})
         authenticator = hashlib.sha256(HOST.encode()).digest()+b'\x45'+(0).to_bytes(4,'big')+bytes(16)
