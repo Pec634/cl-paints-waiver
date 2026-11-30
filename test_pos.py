@@ -84,7 +84,7 @@ class PosTest(unittest.TestCase):
         self.assertEqual(sale.status, 'Awaiting verification')
         good = dict(status='SUCCESSFUL', currency='GBP', amount=15,
             foreign_transaction_id=sale.reference, transaction_code='TX123')
-        for changes in [dict(status='FAILED'), dict(currency='EUR'), dict(amount=1), dict(foreign_transaction_id='wrong')]:
+        for changes in [dict(status='PENDING'), dict(currency='EUR'), dict(amount=1), dict(foreign_transaction_id='wrong'), dict(merchant_code='WRONG')]:
             with patch('pos.reader_transaction', return_value={**good, **changes}):
                 self.admin.post(verify, data={'csrf_token':'admin-token'})
             self.assertEqual(sale.status, 'Awaiting verification')
@@ -123,6 +123,28 @@ class PosTest(unittest.TestCase):
         self.assertIn(b'Payment successful',confirmation)
         self.assertIn(b'data-paid-confirmed="true"',confirmation)
         self.assertNotIn(b'data-paid-confirmed',self.admin.get(path).data)
+
+    def test_reader_return_uses_transaction_code_but_verifies_sale_reference(self):
+        self.create('Card')
+        sale = main.PosSale.query.one()
+        path = f'/admin/pos/sales/{sale.id}'
+        self.admin.post(path+'/start', data={'csrf_token': 'admin-token'})
+        self.assertGreater(sale.next_verification_at, datetime.utcnow())
+        payload = {'csrf_token': 'admin-token', 'transaction_code': 'TX123'}
+        headers = {'Accept': 'application/json'}
+        result = dict(status='SUCCESSFUL', currency='GBP', amount='15.00', transaction_code='TX123',
+                      foreign_transaction_id=sale.reference)
+        with patch('pos.reader_transaction', side_effect=[dict(result, foreign_transaction_id='wrong'),
+                dict(result, status='PENDING')]) as provider:
+            response = self.admin.post(path+'/verify', data=payload, headers=headers)
+        self.assertEqual(response.json['status'], 'Awaiting verification')
+        self.assertEqual(provider.call_count, 2)
+        with patch('pos.reader_transaction', return_value=result) as provider:
+            response = self.admin.post(path+'/verify', data=payload, headers=headers)
+        provider.assert_called_once_with('MERCHANT', sale.reference, transaction_code='TX123')
+        self.assertEqual(response.json['status'], 'Paid')
+        self.assertIsNone(sale.next_verification_at)
+        self.assertEqual(self.admin.get(path+'?reader_return=1').location, response.json['next_url'])
 
     def test_history_shows_cash_and_card_and_filters_without_counting_pending_as_paid(self):
         self.create('Cash')

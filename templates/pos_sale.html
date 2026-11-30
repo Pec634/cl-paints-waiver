@@ -15,7 +15,7 @@
     {% elif payment_uri %}<strong>Open the card reader</strong><p>Tap below to start the payment.</p>
     {% elif sale.status == 'Ready' and pos_reader_app %}<strong>Card payment ready</strong><p>The till is ready to open the card reader.</p>
     {% elif sale.status == 'Ready' %}<strong>Open the CL Paints POS Android app</strong><p>Use the Android app to take card payments with your Solo Lite.</p>
-    {% else %}<strong>Checking card payment</strong><p>Check this sale with SumUp before attempting another payment.</p>{% endif %}
+    {% else %}<strong>Checking card payment</strong><p>The till checks SumUp automatically. Confirm the outcome before attempting another payment.</p>{% endif %}
   </section>
   {% for category, message in get_flashed_messages(with_categories=true) %}<p role="alert" class="pos-notice">{{ message }}</p>{% endfor %}
   {% if payment_time_left == 0 %}
@@ -38,7 +38,7 @@
     {% elif sale.status == 'Awaiting verification' %}
       {% if payment_uri %}<p><a class="pos-pay-link" data-reader-launch{% if native_reader_auto %} data-native-auto="true"{% endif %} href="{{ payment_uri }}">Open card reader · &pound;{{ '%.2f'|format(sale.amount) }}</a></p>{% endif %}
       {% if payment_uri and 'SumUpNative/' in request.user_agent.string %}<p>On first use, sign in to SumUp and allow nearby-device permissions to connect your Solo Lite. Reader settings are under More &gt; SumUp card reader.</p>{% endif %}
-      <p>Payment is checked automatically when you return from the reader. A successful payment will show a confirmation before returning to the till. If payment cannot be confirmed, this sale stays unpaid.</p>
+      <p>The till checks SumUp as soon as the reader returns. The server keeps checking pending payments in the background.</p>
       <form data-payment-verify method="post" action="{{ url_for('pos_verify_payment', sale_id=sale.id) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Check payment with SumUp</button></form>
     {% endif %}
   {% if sale.status == 'Awaiting verification' %}<p id="pos-verification-status" role="status"></p>{% endif %}</section>{% include '_pos_refunds.html' %}

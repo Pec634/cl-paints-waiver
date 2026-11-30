@@ -22,6 +22,16 @@ public class PortalPolicyTest {
             assertFalse(url, PortalPolicy.trusted(url));
         }
     }
+    @Test public void tagsReaderReturnsAndKeepsLookupHintsInTheFragment() {
+        String sale = "https://my.clpaints.com/admin/pos/sales/12";
+        String result = sale + "?reader_return=1";
+        assertEquals(result + "#sumup_transaction=ABC-123", PortalPolicy.paymentReturn(sale, "ABC-123"));
+        assertEquals(result, PortalPolicy.paymentReturn(sale, null));
+        assertEquals(result, PortalPolicy.paymentReturn(sale, "ABC&reader_return=0"));
+        assertEquals(PortalPolicy.HOME, PortalPolicy.paymentReturn(sale + "/start", "ABC-123"));
+        assertEquals(PortalPolicy.HOME, PortalPolicy.paymentReturn(sale + "?test=1", "ABC-123"));
+        assertEquals(PortalPolicy.HOME, PortalPolicy.paymentReturn("https://evil.test/admin/pos/sales/12", "ABC-123"));
+    }
     @Test public void blocksArbitraryExternalIntentSchemes() {
         assertFalse(PortalPolicy.external(null));
         assertTrue(PortalPolicy.external("https://checkout.example.com/"));

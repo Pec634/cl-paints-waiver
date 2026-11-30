@@ -21,38 +21,58 @@
   if (start?.dataset.autoStart === 'true') {
     once('clpaints-pos-start-' + sale.dataset.reference, () => start.requestSubmit());
   }
-  let checking = false, attempts = 0, finished = false;
-  const checkPayment = async () => {
-    if (!verify || checking || finished || document.hidden) return;
-    checking = true;
-    if (feedback) feedback.textContent = 'Checking payment with SumUp…';
-    try {
-      const response = await fetch(verify.action, {method:'POST', body:new FormData(verify), headers:{Accept:'application/json'}, credentials:'same-origin'});
-      if (response.redirected || !response.ok) throw new Error('Payment check unavailable');
-      const result = await response.json();
-      if (result.status === 'Paid' && result.next_url) {
-        showPaymentState('paid', 'Payment received', 'SumUp has confirmed this payment.');
-        finished = true;
-        location.replace(result.next_url);
-        return;
-      }
-      if (result.status === 'Failed') {
-        showPaymentState('failed', 'Payment failed', 'Payment was declined or cancelled. This sale has not been paid.');
-        finished = true;
-        if (feedback) feedback.textContent = 'Payment was declined or cancelled. This sale has not been paid.';
-        return;
-      }
-      showPaymentState('pending', 'Card payment unconfirmed', 'Check this sale with SumUp before attempting another payment.');
-    } catch (_) {
-      showPaymentState('pending', 'Payment confirmation unavailable', 'Check your connection. Do not take another payment until this sale has been checked.');
-      if (feedback) feedback.textContent = 'Payment is not confirmed yet. Retrying automatically. Do not take another payment for this sale.';
-    } finally { checking = false; }
-    if (++attempts < 60) window.setTimeout(checkPayment, 2000);
-    else if (feedback) feedback.textContent = 'Payment could not be confirmed. Use “Check payment with SumUp” to retry. Payment status is still unknown; check before taking another payment.';
-  };
   if (verify && !launch) {
+    const transactionCode = new URLSearchParams(location.hash.slice(1)).get('sumup_transaction');
+    let checking = false, finished = false, attempts = 0, retryTimer;
+    const canRetry = () => !document.hidden && navigator.onLine;
+    const resumeCheck = () => {
+      clearTimeout(retryTimer);
+      if (canRetry()) checkPayment();
+    };
+    async function checkPayment() {
+      if (checking || finished) return;
+      checking = true;
+      if (feedback) feedback.textContent = 'Checking payment with SumUp…';
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      try {
+        const body = new FormData(verify);
+        if (transactionCode && /^[A-Za-z0-9_-]{1,100}$/.test(transactionCode)) {
+          body.set('transaction_code', transactionCode);
+        }
+        const response = await fetch(verify.action, {
+          method: 'POST', body, headers: {Accept: 'application/json'},
+          credentials: 'same-origin', signal: controller.signal
+        });
+        if (response.redirected || !response.ok) throw new Error('Payment check unavailable');
+        const result = await response.json();
+        if (result.status === 'Paid' && result.next_url) {
+          finished = true;
+          showPaymentState('paid', 'Payment received', 'SumUp has confirmed this payment.');
+          location.replace(result.next_url);
+        } else if (result.status === 'Failed') {
+          finished = true;
+          showPaymentState('failed', 'Payment failed', 'Payment was declined or cancelled. This sale has not been paid.');
+          if (feedback) feedback.textContent = '';
+        } else {
+          showPaymentState('pending', 'Card payment unconfirmed', 'The till is checking this payment automatically. Confirm its outcome before charging again.');
+          if (feedback) feedback.textContent = '';
+        }
+      } catch (_) {
+        showPaymentState('pending', 'Payment confirmation unavailable', 'The till will retry when it can connect. Confirm this payment before charging again.');
+        if (feedback) feedback.textContent = '';
+      } finally {
+        clearTimeout(timeout);
+        checking = false;
+        attempts++;
+        if (!finished && canRetry()) retryTimer = setTimeout(resumeCheck, attempts < 10 ? 2000 : 15000);
+      }
+    }
+    document.addEventListener('visibilitychange', resumeCheck);
+    window.addEventListener('online', resumeCheck);
+    window.addEventListener('offline', resumeCheck);
+    window.addEventListener('pageshow', event => { if (event.persisted) resumeCheck(); });
     checkPayment();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPayment(); });
   }
   if (sale?.dataset.paidConfirmed === 'true') {
     const deadline = Date.now() + 5000;

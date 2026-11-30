@@ -34,4 +34,17 @@ final class PortalPolicy {
         return uri.getRawQuery() == null && uri.getRawFragment() == null
             && uri.getRawPath().matches("/admin/pos/sales/[0-9]+/start");
     }
+
+    static String paymentReturn(String sale, String transactionCode) {
+        if (!trusted(sale)) return HOME;
+        URI uri = URI.create(sale);
+        if (uri.getRawQuery() != null || uri.getRawFragment() != null
+                || !uri.getRawPath().matches("/admin/pos/sales/[0-9]+")) return HOME;
+        String result = sale + "?reader_return=1";
+        if (transactionCode != null && transactionCode.matches("[A-Za-z0-9_-]{1,100}")) {
+            // The fragment carries a lookup hint to the page without putting it in the HTTP URL.
+            result += "#sumup_transaction=" + transactionCode;
+        }
+        return result;
+    }
 }

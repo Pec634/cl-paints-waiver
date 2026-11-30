@@ -5,13 +5,15 @@ import csv
 from io import StringIO
 import json
 import os
+import re
 import secrets
+from threading import Event, Lock, Thread
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from urllib.error import URLError
 from zoneinfo import ZoneInfo
 
-from flask import abort, flash, redirect, render_template, request, session, url_for, jsonify, Response
+from flask import abort, flash, has_request_context, redirect, render_template, request, session, url_for, jsonify, Response
 from sqlalchemy import and_, or_, func, inspect
 from sqlalchemy.exc import IntegrityError
 from email_validator import validate_email, EmailNotValidError
@@ -40,6 +42,7 @@ def define_model(db):
         merchant = db.Column(db.String(100), nullable=False, default='')
         transaction_code = db.Column(db.String(100), unique=True, nullable=True)
         paid_at = db.Column(db.DateTime, nullable=True)
+        next_verification_at = db.Column(db.DateTime, nullable=True)
         cash_tender = db.Column(db.Numeric(10, 2), nullable=True)
         participant_id = db.Column(db.Integer, db.ForeignKey('participant.id', ondelete='SET NULL'), nullable=True)
         participant_name = db.Column(db.String(255), nullable=True)
@@ -97,11 +100,13 @@ def ensure_schema(db):
         'loyalty_event_id':'INTEGER REFERENCES event(id)', 'loyalty_participants_json':'TEXT', 'loyalty_result_json':'TEXT',
         'trading_event_id':'INTEGER REFERENCES event(id)', 'booking_id':'INTEGER REFERENCES booking(id)',
         'event_index':'INTEGER', 'reserved_stock_json':'TEXT', 'refund_version':'INTEGER NOT NULL DEFAULT 0',
+        'next_verification_at':'TIMESTAMP',
         'staff_id':'INTEGER REFERENCES pos_staff(id)', 'staff_name':'VARCHAR(255)', 'price_override':'BOOLEAN NOT NULL DEFAULT FALSE'}
     with db.engine.begin() as connection:
         for name, definition in additions.items():
             if name not in columns:
                 connection.exec_driver_sql(f'ALTER TABLE pos_sale ADD COLUMN {name} {definition}')
+        connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_pos_sale_payment_verification ON pos_sale (status, method, next_verification_at)')
     if 'loyalty_visit' in inspect(db.engine).get_table_names() and 'pos_sale_id' not in {
             column['name'] for column in inspect(db.engine).get_columns('loyalty_visit')}:
         with db.engine.begin() as connection:
@@ -185,9 +190,10 @@ def define_product_model(db):
     return PosProduct
 
 
-def reader_transaction(merchant, reference):
+def reader_transaction(merchant, reference, *, transaction_code=None):
     path = 'https://api.sumup.com/v2.1/merchants/' + quote(merchant, safe='') + '/transactions?'
-    req = Request(path + urlencode({'foreign_transaction_id': reference}), headers={
+    lookup = {'transaction_code': transaction_code} if transaction_code else {'foreign_transaction_id': reference}
+    req = Request(path + urlencode(lookup), headers={
         'Authorization': 'Bearer ' + os.environ['SUMUP_API_KEY'], 'Accept': 'application/json'})
     try:
         with urlopen(req, timeout=10) as response:
@@ -197,6 +203,17 @@ def reader_transaction(merchant, reference):
         return data
     except (URLError, TimeoutError, ValueError):
         raise ValueError('Payment is not yet verified. Check SumUp before taking another payment.')
+
+
+def reader_payment_time(timestamp):
+    if isinstance(timestamp, str):
+        try:
+            recorded = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
+            if recorded.tzinfo is not None:
+                return recorded.astimezone(timezone.utc).replace(tzinfo=None)
+        except (ValueError, OverflowError):
+            pass
+    return datetime.utcnow()
 
 
 def waiver_status(waiver):
@@ -270,15 +287,62 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 lines.extend([f'Cash received: £{sale.cash_tender:.2f}', f'Change: £{sale.change_due:.2f}'])
             lines.extend(['', 'Thank you for visiting CL Paints.', 'Questions about your receipt? Contact info@clpaints.com with the sale reference.'])
             accepted = send_email and send_email(sale.receipt_email, f'CL Paints receipt — Sale #{sale.id}',
-                '\n'.join(lines), render_template('pos_receipt_email.html', sale=sale, items=items))
+                '\n'.join(lines), app.jinja_env.get_template('pos_receipt_email.html').render(sale=sale, items=items))
         except Exception:
             app.logger.warning('POS receipt sending failed for sale %s', sale.id)
             accepted = False
         sale.receipt_status = 'Sent' if accepted else 'Failed'
         sale.receipt_sent_at = datetime.utcnow() if accepted else None
         db.session.commit()
-        if not accepted:
+        if not accepted and has_request_context():
             flash('Payment is recorded, but the email receipt could not be sent. Retry from the saved sale.', 'error')
+
+    def verify_card_sale(sale, transaction_code=None):
+        if not os.getenv('SUMUP_API_KEY'):
+            raise ValueError('SumUp verification is not configured.')
+        data = None
+        if transaction_code:
+            try:
+                by_code = reader_transaction(sale.merchant, sale.reference, transaction_code=transaction_code)
+                if by_code.get('foreign_transaction_id') == sale.reference and by_code.get('transaction_code') == transaction_code:
+                    data = by_code
+            except ValueError:
+                pass
+        if data is None:
+            data = reader_transaction(sale.merchant, sale.reference)
+        status = data.get('status')
+        provider_code = data.get('transaction_code')
+        if (status not in ('SUCCESSFUL', 'FAILED', 'CANCELLED') or data.get('currency') != 'GBP'
+                or data.get('foreign_transaction_id') != sale.reference
+                or data.get('merchant_code', sale.merchant) != sale.merchant
+                or Decimal(str(data.get('amount'))) != sale.amount
+                or (status == 'SUCCESSFUL' and (not isinstance(provider_code, str) or not 1 <= len(provider_code) <= 100))):
+            raise ValueError('Payment is not confirmed. Check SumUp before taking another payment.')
+
+        # A foreground check and a background retry can observe the same transaction.
+        settled = Sale.query.filter_by(id=sale.id, status='Awaiting verification').update(
+            {'status': 'Paid' if status == 'SUCCESSFUL' else 'Failed', 'next_verification_at': None})
+        if not settled:
+            db.session.rollback()
+            return False
+
+        items = json.loads(sale.items_json)
+        if status == 'SUCCESSFUL':
+            sale.transaction_code = provider_code
+            sale.paid_at = reader_payment_time(data.get('timestamp'))
+            if loyalty:
+                loyalty.award(sale)
+        else:
+            for identity, quantity in json.loads(sale.reserved_stock_json or '{}').items():
+                Product.query.filter_by(id=int(identity)).update(
+                    {Product.stock_quantity: Product.stock_quantity + quantity}, synchronize_session=False)
+            if loyalty:
+                for item in items:
+                    if item.get('reward_participant_id'):
+                        loyalty.release_reward(sale, item['reward_participant_id'])
+        sale.reserved_stock_json = None
+        db.session.commit()
+        return True
 
     def matching_waivers(pattern):
         fields = [Waiver.waiver_reference, Waiver.responsible_email,
@@ -817,6 +881,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     def pos_sale(sale_id):
         sale = db.get_or_404(Sale, sale_id)
         session.setdefault('client_csrf', secrets.token_urlsafe(32))
+        if sale.method == 'Card' and sale.status == 'Paid' and request.args.get('reader_return') == '1':
+            return redirect(url_for('pos_sale', sale_id=sale.id, confirmed=1))
         time_left = payment_time_left(sale)
         if time_left == 0 and sale.status == 'Ready':
             return redirect(url_for('pos_home'))
@@ -840,7 +906,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         # A lost response must never silently create a second card charge.
         cutoff = datetime.utcnow() - timedelta(seconds=30)
         changed = Sale.query.filter_by(id=sale.id, method='Card', status='Ready').filter(
-            Sale.created_at > cutoff).update({'status': 'Awaiting verification'})
+            Sale.created_at > cutoff).update({'status': 'Awaiting verification',
+                'next_verification_at': datetime.utcnow() + timedelta(seconds=15)})
         if changed:
             try:
                 items = json.loads(sale.items_json)
@@ -886,48 +953,74 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             abort(409)
         if sale.status == 'Awaiting verification':
             try:
-                if not os.getenv('SUMUP_API_KEY'):
-                    raise ValueError('SumUp verification is not configured.')
-                data = reader_transaction(sale.merchant, sale.reference)
-                status = data.get('status')
-                reserved_stock = json.loads(sale.reserved_stock_json or '{}')
-                reward_ids = [item['reward_participant_id'] for item in json.loads(sale.items_json)
-                    if item.get('reward_participant_id')]
-                can_release = bool(reserved_stock or reward_ids)
-                if (status not in ('SUCCESSFUL', 'FAILED', 'CANCELLED') or data.get('currency') != 'GBP'
-                        or data.get('foreign_transaction_id') != sale.reference
-                        or Decimal(str(data.get('amount'))) != sale.amount
-                        or (status != 'SUCCESSFUL' and not can_release)
-                        or (status == 'SUCCESSFUL' and (not isinstance(data.get('transaction_code'), str)
-                            or not 1 <= len(data['transaction_code']) <= 100))):
-                    raise ValueError('Payment is not confirmed. Check SumUp before taking another payment.')
-                settled = Sale.query.filter_by(id=sale.id, status='Awaiting verification').update(
-                    {'status': 'Paid' if status == 'SUCCESSFUL' else 'Failed'})
-                if not settled:
-                    db.session.rollback()
-                    return result()
-                if status != 'SUCCESSFUL':
-                    for identity, quantity in reserved_stock.items():
-                        Product.query.filter_by(id=int(identity)).update(
-                            {Product.stock_quantity: Product.stock_quantity + quantity}, synchronize_session=False)
-                    if loyalty:
-                        for person_id in reward_ids:
-                            loyalty.release_reward(sale, person_id)
-                    sale.reserved_stock_json = None
-                    db.session.commit()
-                    flash('SumUp confirmed that payment failed or was cancelled.', 'error')
-                    return result()
-                sale.reserved_stock_json = None
-                sale.transaction_code = data['transaction_code']
-                sale.status = 'Paid'
-                sale.paid_at = datetime.utcnow()
-                if loyalty:
-                    loyalty.award(sale)
-                db.session.commit()
-                flash('Card payment verified with SumUp.', 'success')
+                hint = request.form.get('transaction_code', '')
+                if verify_card_sale(sale, hint if re.fullmatch(r'[A-Za-z0-9_-]{1,100}', hint) else None):
+                    if sale.status == 'Failed':
+                        flash('SumUp confirmed that payment failed or was cancelled.', 'error')
+                        return result()
+                    flash('Card payment verified with SumUp.', 'success')
             except (ValueError, InvalidOperation, IntegrityError) as error:
                 db.session.rollback()
                 if not automatic:
                     flash(str(error) if not isinstance(error, IntegrityError) else 'Transaction already belongs to another sale.', 'error')
         send_receipt(sale)
         return result()
+
+    def verify_pending_cards():
+        if not os.getenv('SUMUP_API_KEY'):
+            return
+        now = datetime.utcnow()
+        pending = Sale.query.filter_by(method='Card', status='Awaiting verification').filter(Sale.merchant != '')
+        due = pending.filter(or_(Sale.next_verification_at.is_(None), Sale.next_verification_at <= now))
+        batch = due.order_by(func.coalesce(Sale.next_verification_at, Sale.created_at), Sale.id).with_entities(Sale.id, Sale.created_at).limit(5).all()
+        for sale_id, created_at in batch:
+            age = now - created_at
+            if age < timedelta(minutes=10):
+                delay = timedelta(seconds=30)
+            elif age < timedelta(days=1):
+                delay = timedelta(minutes=5)
+            else:
+                delay = timedelta(hours=1)
+            # Commit the retry time before the provider call so restarts and other workers can resume safely.
+            claimed = due.filter(Sale.id == sale_id).update(
+                {'next_verification_at': datetime.utcnow() + delay}, synchronize_session=False)
+            db.session.commit()
+            if not claimed:
+                continue
+            sale = db.session.get(Sale, sale_id)
+            if sale.status != 'Awaiting verification':
+                continue
+            try:
+                if verify_card_sale(sale) and sale.status == 'Paid':
+                    send_receipt(sale)
+            except (ValueError, InvalidOperation):
+                db.session.rollback()
+            except IntegrityError:
+                db.session.rollback()
+                app.logger.warning('SumUp transaction could not be posted to POS sale %s', sale_id)
+
+    app.extensions['pos_verify_pending_cards'] = verify_pending_cards
+    worker_lock = Lock()
+    worker_started = False
+    worker_stop = Event()
+    app.extensions['pos_verification_stop'] = worker_stop
+
+    def verification_worker():
+        while not worker_stop.is_set():
+            try:
+                with app.app_context():
+                    verify_pending_cards()
+            except Exception:
+                app.logger.exception('POS card verification pass failed')
+            if worker_stop.wait(10):
+                return
+
+    @app.before_request
+    def start_pos_verification_worker():
+        nonlocal worker_started
+        if worker_started or app.testing or not os.getenv('SUMUP_API_KEY') or db.engine.url.database in (None, '', ':memory:'):
+            return
+        with worker_lock:
+            if not worker_started:
+                Thread(target=verification_worker, name='pos-card-verification', daemon=True).start()
+                worker_started = True

@@ -341,10 +341,13 @@ public class MainActivity extends ComponentActivity {
     private void handlePaymentReturn(Intent intent) {
         Uri uri = intent == null ? null : intent.getData();
         if (uri != null && "clpaintspos".equals(uri.getScheme()) && "sumup-callback".equals(uri.getHost())) {
-            // Callback fields are untrusted. Only the server can confirm payment.
-            String sale = getSharedPreferences("payments", MODE_PRIVATE).getString("lastSale", PortalPolicy.HOME);
-            load(sale); toast("Checking the payment with SumUp.");
+            returnFromPayment(null);
+            toast("Checking the payment with SumUp.");
         }
+    }
+    private void returnFromPayment(String transactionCode) {
+        String sale = getSharedPreferences("payments", MODE_PRIVATE).getString("lastSale", PortalPolicy.HOME);
+        load(PortalPolicy.paymentReturn(sale, transactionCode));
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent); setIntent(intent); handlePaymentReturn(intent);
@@ -382,9 +385,8 @@ public class MainActivity extends ComponentActivity {
         }
         if (request == SUMUP_CHECKOUT) {
             pendingPayment = null;
-            String sale = getSharedPreferences("payments", MODE_PRIVATE).getString("lastSale", PortalPolicy.HOME);
-            load(sale);
-            // SDK results are advisory. The authenticated server verifies the exact transaction.
+            // The authenticated server verifies the SDK's transaction code against the saved sale.
+            returnFromPayment(data == null ? null : data.getStringExtra(SumUpAPI.Response.TX_CODE));
             int code = data == null ? -1 : data.getIntExtra(SumUpAPI.Response.RESULT_CODE, -1);
             if (code == SumUpAPI.Response.ResultCode.ERROR_PERMISSION_DENIED
                     || code == SumUpAPI.Response.ResultCode.ERROR_CARD_READER_SETTINGS_OFF) {

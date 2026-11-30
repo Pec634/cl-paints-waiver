@@ -46,9 +46,53 @@ class PosBrowserTest(unittest.TestCase):
         self.fixture.admin.post(path+'/start',data={'csrf_token':'admin-token'}, headers=ANDROID_TILL)
         helper(self,self.fixture.admin.get(path).data, '''
             await new Promise(resolve=>setTimeout(resolve,0));
-            assert(window.verifyCalls===1,'Payment must be verified automatically');
+            assert(window.verifyCalls===1,'Payment must be verified automatically even on a hidden reader return');
             assert(location.hash==='#verified-payment','Verified payment must open the confirmation');
-        ''',setup="window.verifyCalls=0;window.fetch=async(url,options)=>{window.verifyCalls++;if(options.method!=='POST'||options.headers.Accept!=='application/json')throw Error('Unsafe payment check');return {ok:true,redirected:false,json:async()=>({status:'Paid',next_url:'#verified-payment'})};};")
+        ''',setup="""
+            Object.defineProperty(document,'hidden',{value:true});
+            location.hash='#sumup_transaction=TX_TEST_123';
+            window.verifyCalls=0;
+            window.fetch=async(url,options)=>{
+                window.verifyCalls++;
+                if(options.method!=='POST'||options.credentials!=='same-origin'||options.headers.Accept!=='application/json'
+                    ||options.body.get('csrf_token')!=='admin-token'||options.body.get('transaction_code')!=='TX_TEST_123') {
+                    throw Error('Incorrect payment verification request');
+                }
+                return {ok:true,redirected:false,json:async()=>({status:'Paid',next_url:'#verified-payment'})};
+            };
+        """)
+
+    def test_card_verification_retries_after_reconnect_without_overlap(self):
+        self.fixture.create('Card')
+        sale = fixtures.main.PosSale.query.one()
+        path = f'/admin/pos/sales/{sale.id}'
+        self.fixture.admin.post(path+'/start', data={'csrf_token':'admin-token'}, headers=ANDROID_TILL)
+        browser_helpers.NativeFormBrowserTest.browser(self, self.fixture.admin.get(path).data, '''
+            assert(window.paymentChecks.length===1,'A pending sale must check immediately');
+            window.dispatchEvent(new Event('online'));
+            document.dispatchEvent(new Event('visibilitychange'));
+            assert(window.paymentChecks.length===1,'Verification requests must not overlap');
+
+            window.tillOnline=false;
+            window.dispatchEvent(new Event('offline'));
+            window.paymentChecks[0]({ok:false,redirected:false});
+            await new Promise(resolve=>setTimeout(resolve,0));
+            assert(document.getElementById('pos-payment-state').textContent.includes('retry'),'Retry status missing');
+            assert(document.querySelector('[data-payment-verify] button'),'Manual check is missing');
+
+            window.tillOnline=true;
+            window.dispatchEvent(new Event('online'));
+            assert(window.paymentChecks.length===2,'Reconnection must check immediately');
+            window.paymentChecks[1]({ok:true,redirected:false,json:async()=>({status:'Failed'})});
+            await new Promise(resolve=>setTimeout(resolve,0));
+            window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+            assert(window.paymentChecks.length===2,'A finished payment should not be checked again');
+        ''', setup="""
+            window.tillOnline=true;
+            Object.defineProperty(navigator,'onLine',{get:()=>window.tillOnline});
+            window.paymentChecks=[];
+            window.fetch=(url,options)=>new Promise(resolve=>window.paymentChecks.push(resolve));
+        """)
 
     def test_prepared_card_page_hands_off_in_android_with_manual_fallback(self):
         admin = self.fixture.admin

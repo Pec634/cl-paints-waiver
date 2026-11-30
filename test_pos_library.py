@@ -1434,6 +1434,37 @@ class PosLibraryTest(unittest.TestCase):
         self.assertIsNone(sale.cash_tender)
         self.assertIsNone(sale.change_due)
 
+    def test_pending_cards_are_verified_in_the_background_without_opening_history(self):
+        recorded_at = datetime(2026, 7, 5, 14, 30)
+        items = json.dumps([dict(name='Painting', quantity=1, price='7.50')])
+        successful = self.Sale(reference='POS-success', method='Card', status='Awaiting verification',
+            amount=Decimal('7.50'), items_json=items, created_at=recorded_at, merchant='MERCHANT',
+            receipt_email='customer@example.com', receipt_status='Requested')
+        cancelled = self.Sale(reference='POS-cancelled', method='Card', status='Awaiting verification',
+            amount=Decimal('7.50'), items_json=items, created_at=recorded_at, merchant='MERCHANT',
+            reserved_stock_json='{}')
+        unresolved = self.Sale(reference='POS-unknown', method='Card', status='Awaiting verification',
+            amount=Decimal('7.50'), items_json=items, created_at=recorded_at, merchant='MERCHANT')
+        self.db.session.add_all([successful, cancelled, unresolved])
+        self.db.session.commit()
+        self.mail.return_value = True
+        approved = dict(status='SUCCESSFUL', currency='GBP', amount='7.50', transaction_code='TX123',
+            foreign_transaction_id=successful.reference, timestamp='2026-07-05T15:30:00+01:00')
+        declined = dict(approved, status='CANCELLED', foreign_transaction_id=cancelled.reference)
+        verification = self.app.extensions['pos_verify_pending_cards']
+        with patch.dict(os.environ, SUMUP_API_KEY='test'), patch('pos.reader_transaction',
+                side_effect=[approved, declined, ValueError('No matching transaction')]) as provider:
+            verification()
+            verification()
+        self.assertEqual(provider.call_count, 3)
+        self.assertEqual(successful.status, 'Paid')
+        self.assertEqual(successful.paid_at, recorded_at)
+        self.assertEqual(successful.receipt_status, 'Sent')
+        self.mail.assert_called_once()
+        self.assertEqual(cancelled.status, 'Failed')
+        self.assertEqual(unresolved.status, 'Awaiting verification')
+        self.assertGreater(unresolved.next_verification_at, datetime.utcnow())
+
     def test_waiver_participant_history_and_snapshot(self):
         waiver = self.Waiver(waiver_reference='WAIVER-123', responsible_first_name='Taylor', responsible_last_name='Green',
             responsible_email='taylor@example.com', expiry_date=datetime.utcnow()+timedelta(days=30))

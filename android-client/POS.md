@@ -217,7 +217,9 @@ Deploy the server update before using the new APK. After the till prepares a sal
 the Android app opens SumUp from the trusted payment page. Earlier POS APKs can
 use the **Open card reader** link on that page.
 
-After checkout, payment is checked automatically with SumUp. A verified success
+After checkout, the till checks payment with SumUp immediately. The server also
+retries pending card payments while the site is running, including after the till
+closes. Older pending payments are checked less frequently. A verified success
 shows **Payment successful** and the amount paid for five seconds before returning
 to the till for the next customer. Opening an older paid sale from history does not
 start this countdown. Pending or failed payments never show a successful confirmation
