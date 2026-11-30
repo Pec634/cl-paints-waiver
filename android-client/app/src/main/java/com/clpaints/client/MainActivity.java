@@ -190,7 +190,10 @@ public class MainActivity extends ComponentActivity {
     }
     private void handlePasskeyReturn(Intent intent) {
         String destination = intent == null || intent.getData() == null ? null : PortalPolicy.passkeyReturn(intent.getData().toString());
-        if (destination != null) load(destination);
+        if (destination != null) {
+            intent.setData(null); // Do not replay a one-use callback after activity recreation.
+            load(destination);
+        }
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent); setIntent(intent); handlePasskeyReturn(intent);
