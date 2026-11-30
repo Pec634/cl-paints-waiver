@@ -60,6 +60,25 @@ use app-owned external storage and are removed when the app is uninstalled.
 
 ## Before Google Play publication
 
+### Build the client release candidate
+
+In GitHub Actions, run **Android client release candidate** to produce a
+client-only test APK and an unsigned release Android App Bundle. The workflow
+runs client unit tests and release lint before publishing the build artifacts.
+
+With JDK 17 and Android SDK 36 installed, build the same artifacts locally:
+
+```text
+.\gradlew.bat --configure-on-demand :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:bundleRelease
+```
+
+The release bundle is written to `app/build/outputs/bundle/release/app-release.aab`.
+The release uses `com.clpaints.client` and targets Android 16 (API 36).
+Use the test APK for direct installation. For Play Console, sign the release
+bundle with the production upload key and start with the internal testing track.
+
+### Prepare the store submission
+
 This is the first installable client version, not a completed store submission.
 Complete device testing and resolve findings before inviting clients. Native
 push notifications are not implemented: the portal's browser push integration

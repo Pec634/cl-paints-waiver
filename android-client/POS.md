@@ -34,13 +34,27 @@ records. The existing client app remains a separate application.
   lines as needed. Unit prices are read-only. Managers enter a custom item's
   price when adding it. If a saved item's details change during a sale, remove
   that line and add the item again from the library before checkout.
-- On phones and smaller tablets, the till uses full-width Items, Waivers, History
-  and Basket views with fixed bottom navigation, basket count and total. Linking
+- Item tiles use larger touch targets. On desktop, the library has the browsing
+  area to itself, beside the basket. Waiver lookup is at the top of the basket;
+  typing a name, email or reference opens results above the other till panels.
+  Matches show names, linked email, waiver reference, consent status and participant
+  selection. Choose a valid waiver to link it. Click outside, Close or Escape to
+  dismiss results; Arrow Down moves from the search field to a result.
+- On phones and smaller tablets, the till uses full-width Items, History
+  and Basket views with fixed bottom navigation, basket count and total. The
+  Waivers shortcut opens the search field within the basket. Linking
   a waiver returns to Items; searches, the basket and checkout identity survive
   switching views. Larger screens retain the side-by-side workspace.
 - Basket lines have plus/minus quantity controls and item tiles show the quantity
   already added. Event, loyalty and email receipt options expand in the basket;
-  their summary shows the current selection. Cash shortcuts set the tender to
+  the **Till event** bar above the basket links the till to one event for both cash-up
+  and loyalty. A sole open event today is linked automatically; with multiple events,
+  choose once and the browser session remembers it across sales. A closed event or
+  a new day resets the link. Participant checkboxes appear only for a linked waiver and an
+  eligible open public event. Choosing a private event or daily till clears loyalty
+  recipients while retaining the cash-up selection. Held baskets use the till's current
+  event instead of changing it. The server derives loyalty eligibility again on submission.
+  The summary shows the current selection. Cash shortcuts set the tender to
   the exact total, GBP5, GBP10 or GBP20 and calculate change without completing
   the sale. Staff and day-end links are in the till header's Tools menu.
 - Cash received recording, recent sales, and sale details with an optional waiver link.
@@ -71,12 +85,27 @@ records. The existing client app remains a separate application.
   transaction reference, waiver reference, email or names. Client profiles and
   waiver details link to the matching till history. Customer names at sale are
   retained even when the linked waiver is subsequently edited or archived.
+  The default view includes both cash and verified card sales, with payment labels
+  and Cash/Card/Loyalty filters. Card attempts awaiting verification appear in a
+  separate recovery list and are not included in completed-sale totals. Opening
+  a pending sale starts an automatic payment check. Cash is recorded in CL Paints;
+  it is not automatically uploaded as a SumUp cash transaction. Managers can use
+  **Export cash sales CSV** for reconciliation, or record cash separately in the
+  SumUp Business app using its cash payment option.
 - Direct Solo Lite reader payments inside the Android POS, persistent pending sales
   and server verification. The separate SumUp app is not required by this APK.
 
 The app needs an internet connection. Use the **Newly completed** filter to
 see POS waivers from the last 24 hours. Results update while the search is open.
 The Participants page updates its list and counts in place.
+
+### Cash accounting exports
+
+Managers can open **Sale history → Cash accounting export**, choose a UK date or date range, review transactions and prepare a batch. Only paid cash sales and completed cash refunds are included. Sales use the sale amount, not the cash tender or change. Refunds are separate negative transactions on the refund date, so a refund after an earlier export appears in a later batch without changing the old file. Card sales are excluded to avoid importing card income already recorded by SumUp.
+
+The standard CSV columns are Date, Description, Amount, Currency and Reference. Column headings and date formats are configurable and reused from the latest active batch. Currency and Reference can be omitted; source references remain in Description. SumUp's public guide confirms transaction CSV imports but does not specify the template schema. This default file is not yet certified against the user's SumUp account: obtain the **Transactions → Import transactions** template (not the product/item import template) and match its format before use. No automatic upload or tax categorisation is performed.
+
+Prepared batches reserve each source transaction with a database uniqueness constraint. Re-download a batch to retrieve the same saved file; only mark **Imported** after SumUp confirms success. This is a manager-recorded status, not a confirmation received from SumUp. Do not upload the same batch twice. An unused prepared batch can be cancelled to release its transactions for a replacement; an imported batch cannot be cancelled. Cancelling does not undo any external import. The app creates its export tracking tables at startup.
 Till sales remain separate from booking payments and invoices.
 Confirmed sales and refunds now feed daily handovers
 and cash balances. Choose the trading event at checkout to allocate transactions
@@ -167,8 +196,8 @@ The debug APK uses `com.clpaints.pos.preview`; release uses `com.clpaints.pos`.
 Register the matching ID and update the server setting before switching builds.
 Only the affiliate key is passed to the device; the API key stays on the server.
 
-Install the updated POS APK over the existing preview. Start a card sale, tap
-**Prepare SumUp payment**, then **Activate card reader and take ...**. On first
+Install the updated POS APK over the existing preview. Tap **Pay with Solo Lite**
+once on the till: the sale is prepared and the reader opens automatically. On first
 use the embedded SumUp SDK asks you to sign in; use the intended CL Paints
 merchant's account. Allow the SDK's Bluetooth / nearby-device and location
 permissions when requested, turn on Bluetooth and select the Solo Lite. The
@@ -186,13 +215,21 @@ managed user for the intended merchant if the account has multiple merchants.
 The SDK handles login credentials, not the portal. No API secret is in the APK.
 
 The HTTPS preparation page still provides the legacy Payment Switch URI for
-older APKs. The updated APK intercepts that URI only after a user tap on a
-trusted prepared-sale page, validates it, and invokes native checkout instead.
+older APKs. The updated APK intercepts that URI only from a trusted prepared-sale
+page, validates it, and invokes native checkout automatically after the till's payment tap.
 Deploy the server update before using the new APK: the payment request now
 includes the intended merchant code. The server environment variable names
 and preview application ID are unchanged.
 
-After checkout tap **Check payment with SumUp**. An SDK result or callback alone
+After checkout, payment is checked automatically with SumUp. A verified success
+shows **Payment successful** and the amount paid for five seconds before returning
+to the till for the next customer. Opening an older paid sale from history does not
+start this countdown. Pending or failed payments never show a successful confirmation
+or automatically return to a fresh sale. A manual **Check payment with SumUp** button
+remains available if automatic verification cannot complete. Reader payments already
+in progress no longer trigger the unstarted-sale timeout.
+
+An SDK result or callback alone
 never marks a sale paid: the server checks the merchant-scoped transaction's
 reference, successful status, currency and exact amount. A payment launches only
 once from the sale; Android also remembers launched references. When interrupted,

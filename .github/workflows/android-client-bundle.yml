@@ -1,0 +1,35 @@
+name: Android client release candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android 36 SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test, lint and build client packages
+        working-directory: android-client
+        run: bash gradlew --no-daemon --configure-on-demand :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CL-Paints-client-test-APK
+          path: android-client/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CL-Paints-client-unsigned-release-AAB
+          path: android-client/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error

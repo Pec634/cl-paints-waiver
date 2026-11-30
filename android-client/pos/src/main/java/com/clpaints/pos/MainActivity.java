@@ -48,7 +48,7 @@ public class MainActivity extends ComponentActivity {
     private static final int SUMUP_LOGIN = 201;
     private static final int SUMUP_CHECKOUT = 202;
     private static final int SUMUP_READER = 203;
-    private static final int PINK = Color.rgb(197, 29, 104);
+    private static final int PINK = Color.rgb(245, 47, 131);
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -59,7 +59,7 @@ public class MainActivity extends ComponentActivity {
         }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(255, 249, 245));
+        root.setBackgroundColor(Color.rgb(246, 249, 253));
         if (android.os.Build.VERSION.SDK_INT >= 30) {
           root.setOnApplyWindowInsetsListener((view, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
@@ -128,7 +128,10 @@ public class MainActivity extends ComponentActivity {
                 // Embedded HTTPS verification/payment frames are not top-level navigation.
                 if (!req.isForMainFrame()) return !"https".equalsIgnoreCase(req.getUrl().getScheme());
                 if ("sumupmerchant".equals(req.getUrl().getScheme())) {
-                    if (req.hasGesture() && PortalPolicy.paymentPage(view.getUrl())) launchPayment(req.getUrl());
+                    // The till's single payment tap prepares this trusted page,
+                    // which automatically opens the reader. The page restriction
+                    // and persisted transaction reference still prevent recharges.
+                    if (PortalPolicy.paymentPage(view.getUrl())) launchPayment(req.getUrl());
                     return true;
                 }
                 if (PortalPolicy.trusted(url)) return false;
@@ -277,6 +280,7 @@ public class MainActivity extends ComponentActivity {
             .currency(SumUpPayment.Currency.GBP)
             .title(uri.getQueryParameter("title"))
             .foreignTransactionId(reference)
+            .skipSuccessScreen()
             .configureRetryPolicy(2000, 60000, true)
             .build();
         // Persist the attempt before invoking checkout. An interruption must never auto-charge again.
@@ -292,7 +296,7 @@ public class MainActivity extends ComponentActivity {
         if (uri != null && "clpaintspos".equals(uri.getScheme()) && "sumup-callback".equals(uri.getHost())) {
             // Callback fields are untrusted. Only the server can confirm payment.
             String sale = getSharedPreferences("payments", MODE_PRIVATE).getString("lastSale", PortalPolicy.HOME);
-            load(sale); toast("Check the payment with SumUp to confirm the sale.");
+            load(sale); toast("Checking the payment with SumUp.");
         }
     }
     @Override protected void onNewIntent(Intent intent) {
@@ -330,7 +334,7 @@ public class MainActivity extends ComponentActivity {
             String sale = getSharedPreferences("payments", MODE_PRIVATE).getString("lastSale", PortalPolicy.HOME);
             load(sale);
             // SDK results are advisory. The authenticated server verifies the exact transaction.
-            toast("Reader payment finished. Tap Check payment with SumUp to confirm the sale before taking another payment.");
+            toast("Reader payment finished. Checking payment with SumUp.");
             return;
         }
         if (request == PICK_FILE && fileCallback != null) {

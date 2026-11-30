@@ -2,6 +2,39 @@
   'use strict';
   const get = id => document.getElementById(id);
   let items = [], waiver = null;
+  let removedLine = null, undoTimer;
+  const clearUndo = () => { removedLine = null; clearTimeout(undoTimer); get('pos-undo-removal').hidden = true; };
+  get('pos-undo-button').onclick = () => {
+    if (!removedLine) return;
+    const line = removedLine.item;
+    const existing = items.find(item => item.name === line.name && item.pence === line.pence && item.product_id === line.product_id);
+    if ((existing && existing.quantity + line.quantity > 999) || (!existing && items.length >= 50)) {
+      get('pos-error').textContent = 'Cannot undo: the basket has reached its quantity or line limit.'; return;
+    }
+    if (existing) existing.quantity += line.quantity;
+    else items.splice(Math.min(removedLine.index, items.length), 0, line);
+    clearUndo(); render();
+  };
+  let connectionLost = !navigator.onLine, checkingConnection = false;
+  const connection = get('pos-connection');
+  const showConnection = (state, message) => { connection.dataset.state = state; connection.textContent = message; };
+  async function checkConnection() {
+    if (checkingConnection || document.hidden) return;
+    if (!navigator.onLine) { connectionLost = true; showConnection('offline', 'Offline — reconnect before taking payment.'); return; }
+    checkingConnection = true;
+    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(connection.dataset.checkUrl, {credentials:'same-origin', cache:'no-store', signal:controller.signal, headers:{Accept:'application/json','X-Portal-Refresh':'1'}});
+      if (!response.ok || response.redirected || (await response.json()).connected !== true) throw Error('Unavailable');
+      connectionLost = false; showConnection('online', 'Connected to till server');
+    } catch (_) { connectionLost = true; showConnection('offline', 'Till server unavailable — check your connection or sign in again before payment.'); }
+    finally { checkingConnection = false; clearTimeout(timeout); }
+  }
+  window.addEventListener('offline', () => { connectionLost = true; showConnection('offline', 'Offline — reconnect before taking payment.'); });
+  window.addEventListener('online', checkConnection);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkConnection(); });
+  setTimeout(checkConnection, 1000);
+  setInterval(checkConnection, 15000);
   const storageKey = 'clpaints-pos-draft';
   const receipt = get('pos-cash-receipt');
   try {
@@ -50,6 +83,14 @@
   } catch (_) { /* A blocked storage area must not prevent checkout. */ }
   const save = () => { try { sessionStorage.setItem(storageKey, JSON.stringify({items,saleToken:get('pos-checkout').elements.sale_token.value})); } catch (_) {} };
   const money = pence => `£${(pence / 100).toFixed(2)}`;
+  const checkoutSummary = document.createElement('div'); checkoutSummary.className = 'pos-checkout-summary';
+  const paymentActions = document.querySelector('.pos-payment-actions');
+  get('pos-total-customer').before(checkoutSummary);
+  paymentActions.querySelectorAll('button').forEach(button => button.setAttribute('form', 'pos-checkout'));
+  checkoutSummary.append(get('pos-total-customer'), get('pos-total'));
+  if(!paymentActions.closest('.pos-mobile-payment-dock'))checkoutSummary.append(paymentActions);
+  const quantityWarning = document.createElement('p');quantityWarning.id='pos-participant-quantity-warning';quantityWarning.setAttribute('role','status');quantityWarning.hidden=true;
+  checkoutSummary.prepend(quantityWarning);
   const parsePrice = value => /^\d+(\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 99999 ? Math.round(Number(value) * 100) : null;
   function updateSaleOptions() {
     const selectedEvent = get('pos-trading-event');
@@ -58,7 +99,51 @@
     if (waiver) summary.push(`${recipients} loyalty recipient${recipients === 1 ? '' : 's'}`);
     summary.push(get('pos-receipt-requested').checked ? 'Email receipt requested' : 'No email receipt');
     get('pos-options-summary').textContent = summary.join(' · ');
+    const selectedPeople = [...document.querySelectorAll('input[name=loyalty_participant_id]:checked:not(:disabled)')]
+      .map(field => field.closest('label')?.textContent.trim()).filter(Boolean);
+    const painted = waiver?.paintedPeople || [];
+    get('pos-total-customer').textContent = waiver ? `${waiver.label} · ${painted.length ? 'Being painted: ' + painted.map(person=>person.name).join(', ') : selectedPeople.length ? 'Selected: ' + selectedPeople.join(', ') : waiver.participantName || 'Whole waiver / account'}` : 'No waiver linked';
+    const paintingQuantity = items.filter(item=>products.some(button=>Number(button.dataset.productId)===item.product_id && button.dataset.loyaltyReward==='true')).reduce((sum,item)=>sum+item.quantity,0);
+    const count = painted.length || selectedPeople.length;
+    quantityWarning.hidden = !count || !items.length || paintingQuantity===count;
+    quantityWarning.textContent = `Check painting quantity: ${count} participant${count===1?'':'s'} selected and ${paintingQuantity} face paints in the basket. Only items marked as face paint / loyalty eligible are counted. Other purchases can be paid for as usual.`;
+    let paintedFields = get('pos-painted-fields');
+    if(!paintedFields){paintedFields=document.createElement('span');paintedFields.id='pos-painted-fields';get('pos-checkout').append(paintedFields);}
+    paintedFields.replaceChildren();
+    painted.forEach(person=>{const field=document.createElement('input');field.type='hidden';field.name='painted_participant_id';field.value=person.id;paintedFields.append(field);});
   }
+  function updateEventSelection(){
+    const event=get('pos-trading-event');
+    const eligible=event?.selectedOptions[0]?.dataset.loyaltyEligible==='true';
+    const loyaltyEvent=get('pos-loyalty-event');
+    if(loyaltyEvent)loyaltyEvent.value=eligible?event.value:'';
+    const fields=get('pos-loyalty-fields');
+    if(fields)fields.hidden=!waiver||!eligible;
+    document.querySelectorAll('input[name=loyalty_participant_id]').forEach(checkbox=>{
+      checkbox.disabled=!eligible;
+      if(!eligible)checkbox.checked=false;
+    });
+    if(event)event.required=!!document.querySelector('input[name=loyalty_participant_id]:checked:not(:disabled)');
+    updateSaleOptions();
+  }
+  get('pos-trading-event')?.addEventListener('change',updateEventSelection);
+  let tillEventSave=Promise.resolve(),savingTillEvent=false,pendingTillEventSaves=0;
+  get('pos-trading-event')?.addEventListener('change',()=>{
+    const field=get('pos-trading-event'),selected=field.value;
+    savingTillEvent=true;
+    pendingTillEventSaves++;
+    get('pos-till-event-status').textContent='Linking till to event…';
+    tillEventSave=tillEventSave.then(async()=>{
+      const body=new FormData();body.set('csrf_token',get('pos-checkout').elements.csrf_token.value);body.set('pos_event_id',selected);
+      try{
+        const response=await fetch(field.dataset.saveUrl,{method:'POST',body,credentials:'same-origin',headers:{Accept:'application/json'}});
+        if(!response.ok||response.redirected)throw Error('Not saved');
+        if(!(await response.json()).saved)throw Error('Not saved');
+        if(field.value===selected)get('pos-till-event-status').textContent=selected?'Till linked. New sales will use this event.':'Till set to daily sales without an event.';
+      }catch(_){if(field.value===selected)get('pos-till-event-status').textContent='Could not remember this selection yet. It will be saved when a sale is completed.';}
+      finally{pendingTillEventSaves--;savingTillEvent=pendingTillEventSaves>0;}
+    });
+  });
   function updateReceipt() {
     const requested = get('pos-receipt-requested').checked;
     get('pos-receipt-fields').hidden = !requested;
@@ -76,7 +161,7 @@
     if (!fields) return;
     fields.hidden = !waiver;
     if (waiver) get('pos-sale-options').open = true;
-    if (!list) return;
+    if (!list) {updateEventSelection();return;}
     list.replaceChildren();
     people.forEach(person => {
       const label = document.createElement('label'); label.className = 'pos-loyalty-person';
@@ -86,7 +171,7 @@
       label.append(checkbox, document.createTextNode(`${person.textContent} · ${person.dataset.points || 0}/3 points${Number(person.dataset.points) >= 3 ? ' · Free paint ready' : ''}`));
       list.append(label);
     });
-    updateSaleOptions();
+    updateEventSelection();
   }
   function rewardDiscount() {
     const person = waiver?.people?.find(person => String(person.id) === waiver.participantId);
@@ -137,7 +222,12 @@
       heading.append(name, lineTotal);
       const remove = document.createElement('button');
       remove.type = 'button'; remove.textContent = 'Remove'; remove.setAttribute('aria-label', `Remove ${item.name}`);
-      remove.onclick = () => { items.splice(index, 1); render(); };
+      remove.onclick = () => {
+        clearUndo(); removedLine = {item:{...item}, index}; items.splice(index, 1); render();
+        get('pos-undo-message').textContent = `${item.name} removed.`;
+        get('pos-undo-removal').hidden = false;
+        undoTimer = setTimeout(clearUndo, 8000);
+      };
       heading.append(remove); row.append(heading);
       const fields = document.createElement('div'); fields.className = 'pos-fields';
       const quantityLabel = document.createElement('label'); quantityLabel.textContent = 'Quantity';
@@ -662,7 +752,13 @@
     variationColourStatus.textContent = 'Choose a variation to change its colour.';
     showVariations(editing);
   });
+  const tileFeedbackTimers = new WeakMap();
   products.forEach(button => button.addEventListener('click', () => {
+    clearTimeout(tileFeedbackTimers.get(button));
+    button.classList.remove('pos-tile-tapped');
+    void button.offsetWidth;
+    button.classList.add('pos-tile-tapped');
+    tileFeedbackTimers.set(button, setTimeout(() => button.classList.remove('pos-tile-tapped'), 1000));
     const pence = parsePrice(button.dataset.productPrice);
     if (pence === null) return;
     const item = {name: button.dataset.productName, quantity: 1, pence, product_id: Number(button.dataset.productId)};
@@ -803,24 +899,82 @@
   }, 5000);
   get('pos-shortcuts-only')?.addEventListener('change',filterProducts);
   const waiverResults = get('pos-waiver-results');
+  const waiverDropdown = get('pos-waiver-dropdown');
+  let suppressWaiverFocus=false;
+  if(waiverDropdown && typeof waiverDropdown.showPopover!=='function')get('pos-popup').append(waiverDropdown);
+  function positionWaiverDropdown(){
+    if(!waiverDropdown || waiverDropdown.hidden)return;
+    const box=get('pos-query').getBoundingClientRect();
+    if(!box.width || !box.height){closeWaiverDropdown();return;}
+    const viewport=window.visualViewport;
+    const viewWidth=viewport?.width||innerWidth,viewBottom=(viewport?.offsetTop||0)+(viewport?.height||innerHeight);
+    const width=Math.min(viewWidth-24,Math.max(box.width,480));
+    waiverDropdown.style.width=`${width}px`;
+    waiverDropdown.style.left=`${Math.max(12,Math.min(box.left,viewWidth-width-12))}px`;
+    const below=viewBottom-box.bottom-16,above=box.top-(viewport?.offsetTop||0)-16;
+    const useAbove=below<200&&above>below;
+    waiverDropdown.style.maxHeight=`${Math.max(100,Math.min(460,useAbove?above:below))}px`;
+    waiverDropdown.style.top=useAbove?'auto':`${box.bottom+6}px`;
+    waiverDropdown.style.bottom=useAbove?`${innerHeight-box.top+6}px`:'auto';
+  }
+  function openWaiverDropdown(){
+    if(!waiverDropdown)return;
+    waiverDropdown.hidden=false;
+    if(typeof waiverDropdown.showPopover==='function'&&!waiverDropdown.matches(':popover-open'))waiverDropdown.showPopover();
+    get('pos-query').setAttribute('aria-expanded','true');
+    positionWaiverDropdown();
+  }
+  function closeWaiverDropdown(refocus=false){
+    if(!waiverDropdown)return;
+    if(typeof waiverDropdown.hidePopover==='function'&&waiverDropdown.matches(':popover-open'))waiverDropdown.hidePopover();
+    waiverDropdown.hidden=true;get('pos-query').setAttribute('aria-expanded','false');
+    if(refocus){suppressWaiverFocus=true;get('pos-query').focus();suppressWaiverFocus=false;}
+  }
+  get('pos-waiver-dropdown-close')?.addEventListener('click',()=>closeWaiverDropdown(true));
+  document.addEventListener('pointerdown',event=>{
+    if(waiverDropdown&&!waiverDropdown.hidden&&!waiverDropdown.contains(event.target)&&!get('pos-search').contains(event.target))closeWaiverDropdown();
+  });
+  document.addEventListener('focusin',event=>{
+    if(waiverDropdown&&!waiverDropdown.hidden&&!waiverDropdown.contains(event.target)&&!get('pos-search').contains(event.target))closeWaiverDropdown();
+  });
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&waiverDropdown&&!waiverDropdown.hidden){event.preventDefault();event.stopPropagation();closeWaiverDropdown(true);}
+  },true);
+  window.addEventListener('resize',positionWaiverDropdown);
+  window.addEventListener('scroll',positionWaiverDropdown,true);
+  window.visualViewport?.addEventListener('resize',positionWaiverDropdown);
+  get('pos-popup').addEventListener('close',()=>closeWaiverDropdown());
+  get('pos-waiver-fold').addEventListener('toggle',()=>{if(!get('pos-waiver-fold').open)closeWaiverDropdown();});
   waiverResults.addEventListener('click', event => {
     const button = event.target.closest('button[data-waiver-id]');
     if (!button || !waiverResults.contains(button)) return;
     const participant = button.closest('.pos-waiver')?.querySelector('.pos-participant');
+    const paintedPeople = [...button.closest('.pos-waiver').querySelectorAll('.pos-paint-person:checked')].map(field=>({id:field.value,name:field.dataset.personName}));
     waiver = {id:button.dataset.waiverId, label:button.dataset.waiverLabel,
+      paintedPeople,
       participantId:participant?.value || '', participantName:participant?.value ? participant.selectedOptions[0].textContent : '',
       people:participant ? [...participant.options].filter(option=>option.value).map(option=>({id:option.value,name:option.textContent,points:option.dataset.points || '0'})) : []}; render();
     updateLoyalty(participant ? [...participant.options].filter(option => option.value) : [], participant?.value || '');
+    if(paintedPeople.length){
+      document.querySelectorAll('input[name=loyalty_participant_id]').forEach(field=>{field.checked=!field.disabled && paintedPeople.some(person=>person.id===field.value) && Number(waiver.people.find(person=>person.id===field.value)?.points || 0)<3;});
+      updateSaleOptions();
+    }
     const receiptEmail = get('pos-receipt-email');
     if (!receiptEmail.value || receiptEmail.value === receiptEmail.dataset.prefilled) {
       receiptEmail.value = button.dataset.waiverEmail || '';
       receiptEmail.dataset.prefilled = receiptEmail.value;
     }
-    get('pos-waiver-fold').open = false;
+    closeWaiverDropdown();
+    get('pos-waiver-fold').open = true;
     get('pos-waiver-summary').focus();
     document.dispatchEvent(new Event('pos-waiver-linked'));
   });
   waiverResults.addEventListener('change', event => {
+    if(event.target.matches('.pos-paint-person')){
+      const row=event.target.closest('.pos-waiver'), selected=[...row.querySelectorAll('.pos-paint-person:checked')], choice=row.querySelector('.pos-participant');
+      if(choice)choice.value=selected.length===1?selected[0].value:'';
+      return;
+    }
     const select = event.target.closest('.pos-participant');
     if (!select) return;
     const button = select.closest('.pos-waiver').querySelector('[data-waiver-id]');
@@ -828,14 +982,17 @@
   });
   const searchForm = get('pos-search'), searchInput = get('pos-query');
   const searchStatus = get('pos-waiver-search-status'), recentWaivers = get('pos-recent-waivers');
+  const searchAllWaivers = get('pos-search-all-waivers');
   let searchTimer, searchController, lastWaiverHtml, searchVersion = 0;
   async function searchWaivers(version, background = false) {
     const query = searchInput.value.trim();
+    searchAllWaivers.hidden = !recentWaivers.checked;
     if (!query && !recentWaivers.checked) {
       lastWaiverHtml = null;
       waiverResults.replaceChildren();
       searchStatus.textContent = 'Start typing a name, email or waiver reference.';
       waiverResults.removeAttribute('aria-busy');
+      closeWaiverDropdown();
       return;
     }
     searchController = new AbortController();
@@ -852,12 +1009,12 @@
       const data = await response.json();
       if (version !== searchVersion) return;
       if (typeof data.html !== 'string' || !Number.isInteger(data.count)) throw new Error('Invalid search response');
-      if (data.html !== lastWaiverHtml && (!background || !waiverResults.contains(document.activeElement))) {
+      if (data.html !== lastWaiverHtml && (!background || (!waiverResults.contains(document.activeElement) && !waiverResults.querySelector('.pos-paint-person:checked')))) {
         lastWaiverHtml = data.html;
         waiverResults.innerHTML = data.html;
         if (!background) waiverResults.scrollTop = 0;
       }
-      searchStatus.textContent = `${data.count === 30 ? 'Showing the latest ' : ''}${data.count} matching waiver${data.count === 1 ? '' : 's'}.`;
+      searchStatus.textContent = `${data.count === 30 ? 'Showing the latest ' : ''}${data.count} matching waiver${data.count === 1 ? '' : 's'}${recentWaivers.checked ? ' completed in the last 24 hours. Older waivers are hidden.' : ' across all completion dates.'}`;
     } catch (error) {
       if (version !== searchVersion || error.name === 'AbortError' || background) return;
       lastWaiverHtml = null;
@@ -868,6 +1025,7 @@
     }
   }
   function queueWaiverSearch(immediate = false) {
+    if(searchInput.value.trim()||recentWaivers.checked)openWaiverDropdown();
     clearTimeout(searchTimer);
     searchController?.abort();
     const version = ++searchVersion;
@@ -875,12 +1033,21 @@
     else searchTimer = setTimeout(() => searchWaivers(version), 200);
   }
   recentWaivers.addEventListener('change', () => queueWaiverSearch(true));
+  searchAllWaivers.addEventListener('click', () => { recentWaivers.checked = false; queueWaiverSearch(true); });
   setInterval(() => {
-    if (!document.hidden && get('pos-waiver-fold').open && (recentWaivers.checked || searchInput.value.trim()) &&
+    if (!document.hidden && !waiverDropdown?.hidden && get('pos-waiver-fold').open && (recentWaivers.checked || searchInput.value.trim()) &&
         !waiverResults.hasAttribute('aria-busy')) searchWaivers(++searchVersion, true);
   }, 3000);
-  searchInput.addEventListener('input', event => { if (!event.isComposing) queueWaiverSearch(); });
-  searchInput.addEventListener('compositionend', () => queueWaiverSearch());
+  searchInput.addEventListener('input', event => { recentWaivers.checked = false; if (!event.isComposing) queueWaiverSearch(); });
+  searchInput.addEventListener('compositionend', () => { recentWaivers.checked = false; queueWaiverSearch(); });
+  searchInput.addEventListener('focus',()=>{if(!suppressWaiverFocus&&(searchInput.value.trim()||recentWaivers.checked))openWaiverDropdown();});
+  searchInput.addEventListener('keydown',event=>{
+    if(event.key==='ArrowDown'){
+      openWaiverDropdown();
+      const first=waiverResults.querySelector('button[data-waiver-id]')||waiverResults.querySelector('a');
+      if(first){event.preventDefault();first.focus();}
+    }
+  });
   searchForm.addEventListener('submit', event => { event.preventDefault(); queueWaiverSearch(true); });
   const showWaivers = () => {
     get('pos-waiver-fold').open = true;
@@ -898,6 +1065,7 @@
     showWaivers();
   };
   get('pos-clear-basket').onclick = () => {
+    clearUndo();
     items = [];
     get('pos-error').textContent = '';
     render();
@@ -965,16 +1133,18 @@
             resume.disabled=true;
             try {
               const data=await api(base+'/'+basket.id+'/resume',{}), saved=data.payload;
+              clearUndo();
               items=saved.items.map(item=>({name:item.name,quantity:item.quantity,pence:Math.round(Number(item.price)*100),...(item.product_id ? {product_id:item.product_id} : {}), variation:item.variation}));
               waiver=saved.waiver || null;
               get('pos-checkout').elements.sale_token.value=data.sale_token;
               get('pos-receipt-requested').checked=!!saved.receipt_requested;
               get('pos-receipt-email').value=saved.receipt_email || '';
-              if (get('pos-trading-event')) get('pos-trading-event').value=saved.trading_event_id || '';
-              if (get('pos-loyalty-event')) get('pos-loyalty-event').value=saved.loyalty_event_id || '';
+              // The till's current event applies when resuming a held basket.
+              updateEventSelection();
               const people=(saved.loyalty_people || []);
               updateLoyalty(people.map(person=>({value:String(person.id),textContent:person.name,dataset:{points:String(person.points || 0)}})),waiver?.participantId || '');
               document.querySelectorAll('input[name=loyalty_participant_id]').forEach(field=>{field.checked=people.some(person=>String(person.id)===field.value && person.checked);});
+              updateEventSelection();
               updateReceipt();render();
               document.dispatchEvent(new Event('pos-basket-open'));
               get('pos-waiver-fold').open=!waiver;
@@ -998,7 +1168,7 @@
           receipt_email:get('pos-receipt-email').value,receipt_requested:get('pos-receipt-requested').checked,
           trading_event_id:get('pos-trading-event')?.value || '',loyalty_event_id:get('pos-loyalty-event')?.value || '',
           loyalty_people:(waiver?.people || []).map(person=>({...person,checked:[...document.querySelectorAll('input[name=loyalty_participant_id]')].some(field=>field.value===String(person.id)&&field.checked)}))});
-        items=[];waiver=null;closeCash();updateLoyalty();get('pos-receipt-requested').checked=false;get('pos-receipt-email').value='';updateReceipt();
+        clearUndo();items=[];waiver=null;closeCash();updateLoyalty();get('pos-receipt-requested').checked=false;get('pos-receipt-email').value='';updateReceipt();
         get('pos-checkout').elements.sale_token.value=data.next_sale_token;
         get('pos-hold-label').value='';render();get('pos-waiver-fold').open=true;
         feedback.textContent='Basket held. Ready for the next customer.';await refresh();
@@ -1010,7 +1180,9 @@
     if (get('pos-sale-options').contains(event.target)) get('pos-sale-options').open = true;
   }, true);
   get('pos-checkout').addEventListener('submit', event => {
-    const eventField = get('pos-loyalty-event');
+    if (connectionLost || !navigator.onLine) { event.preventDefault(); get('pos-error').textContent = 'Reconnect to the till server before taking payment. Checking connection again…'; checkConnection(); return; }
+    if(savingTillEvent){event.preventDefault();get('pos-error').textContent='Please wait while the till event is saved, then try payment again.';return;}
+    const eventField = get('pos-trading-event');
     if (eventField) {
       eventField.required = !!document.querySelector('input[name=loyalty_participant_id]:checked');
       if (!eventField.checkValidity()) {
@@ -1033,8 +1205,10 @@
       if (get('pos-cash-panel').hidden || get('pos-cash-confirm').disabled) { event.preventDefault(); return; }
     }
     // Remove the draft only when a sale page is reached, so failed submissions can recover.
+    clearUndo();
     try { sessionStorage.setItem('clpaints-pos-submitted', get('pos-checkout').elements.sale_token.value); } catch (_) {}
   });
   updateReceipt();
+  updateEventSelection();
   render();
 })();

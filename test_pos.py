@@ -95,6 +95,62 @@ class PosTest(unittest.TestCase):
         self.assertEqual(sale.status, 'Paid')
         self.assertEqual(sale.transaction_code, 'TX123')
 
+    def test_one_tap_card_flow_and_verified_confirmation(self):
+        response=self.create('Card')
+        self.assertIn('start_reader=1',response.location)
+        sale=main.PosSale.query.one();path=f'/admin/pos/sales/{sale.id}'
+        self.assertIn(b'data-auto-start="true"',self.admin.get(response.location).data)
+        start=self.admin.post(path+'/start',data={'csrf_token':'admin-token'})
+        self.assertIn(b'data-reader-launch',start.data)
+        self.assertIn(b'skip-screen-success=true',start.data)
+        self.assertNotIn(b'data-payment-time-left',start.data)
+        pending=self.admin.get(path+'?confirmed=1').data
+        self.assertNotIn(b'Payment successful',pending)
+        self.assertNotIn(b'data-reader-launch',pending)
+        with patch('pos.reader_transaction',side_effect=ValueError('Still pending')):
+            response=self.admin.post(path+'/verify',data={'csrf_token':'admin-token'},headers={'Accept':'application/json'})
+        self.assertEqual(response.json['status'],'Awaiting verification')
+        self.assertIsNone(response.json['next_url'])
+        good=dict(status='SUCCESSFUL',currency='GBP',amount=15,foreign_transaction_id=sale.reference,transaction_code='AUTO-TX')
+        with patch('pos.reader_transaction',return_value=good) as provider:
+            response=self.admin.post(path+'/verify',data={'csrf_token':'admin-token'},headers={'Accept':'application/json'})
+            self.admin.post(path+'/verify',data={'csrf_token':'admin-token'},headers={'Accept':'application/json'})
+        provider.assert_called_once()
+        self.assertEqual(response.json['status'],'Paid')
+        self.assertIn('confirmed=1',response.json['next_url'])
+        confirmation=self.admin.get(response.json['next_url']).data
+        self.assertIn(b'Payment successful',confirmation)
+        self.assertIn(b'data-paid-confirmed="true"',confirmation)
+        self.assertNotIn(b'data-paid-confirmed',self.admin.get(path).data)
+
+    def test_history_shows_cash_and_card_and_filters_without_counting_pending_as_paid(self):
+        self.create('Cash')
+        cash=main.PosSale.query.one()
+        self.create('Card',sale_token='b'*24)
+        card=main.PosSale.query.filter_by(method='Card').one()
+        card.status='Paid';card.transaction_code='HISTORY-CARD';main.db.session.commit()
+        self.create('Card',sale_token='c'*24)
+        pending=main.PosSale.query.filter_by(status='Ready').one()
+        pending.status='Awaiting verification';main.db.session.commit()
+        page=self.admin.get('/admin/pos').get_data(as_text=True)
+        self.assertIn('data-payment-method="Cash"',page)
+        self.assertIn('data-payment-method="Card"',page)
+        self.assertIn('All payments (cash and card)',page)
+        self.assertIn('Card payments waiting for confirmation',page)
+        self.assertIn(f'Sale #{pending.id} &middot;',page)
+        paid_list=page.split('aria-label="Sale history records">',1)[1].split('</ul>',1)[0]
+        self.assertIn(f'Sale #{cash.id}',paid_list)
+        self.assertIn(f'Sale #{card.id}',paid_list)
+        self.assertNotIn(f'Sale #{pending.id}',paid_list)
+        cash_only=self.admin.get('/admin/pos?history_method=Cash').data
+        self.assertIn(b'data-payment-method="Cash"',cash_only)
+        self.assertNotIn(b'data-payment-method="Card"',cash_only)
+        self.assertNotIn(b'Card payments waiting for confirmation',cash_only)
+        card_only=self.admin.get('/admin/pos?history_method=Card').data
+        self.assertIn(b'data-payment-method="Card"',card_only)
+        self.assertNotIn(b'data-payment-method="Cash"',card_only)
+        self.assertIn(b'Card payments waiting for confirmation',card_only)
+
     def test_missing_configuration_does_not_create_card_sale(self):
         with patch.dict(os.environ, SUMUP_POS_AFFILIATE_KEY=''):
             self.create('Card')

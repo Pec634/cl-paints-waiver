@@ -4,11 +4,13 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='pos.css') }}">
 <div class="admin">{% include '_pos_sidebar.html' %}<main id="portal-main" class="pos-main" data-pos-manager="{{ 'true' if pos_manager else 'false' }}">
   {% include '_pos_popup_start.html' %}
-  <h1>Sale #{{ sale.id }}</h1><p id="pos-sale-reference" data-reference="{{ sale.reference }}"{% if payment_time_left %} data-payment-time-left="{{ payment_time_left }}" data-till-url="{{ url_for('pos_home', timed_out=sale.id) }}"{% endif %}>{{ sale.reference }}</p>
+  <h1>Sale #{{ sale.id }}</h1><p id="pos-sale-reference" data-reference="{{ sale.reference }}" data-sale-url="{{ url_for('pos_sale', sale_id=sale.id) }}"{% if sale.status == 'Paid' and request.args.get('confirmed') == '1' %} data-paid-confirmed="true" data-next-till-url="{{ url_for('pos_home') }}"{% endif %}{% if payment_time_left %} data-payment-time-left="{{ payment_time_left }}" data-till-url="{{ url_for('pos_home', timed_out=sale.id) }}"{% endif %}>{{ sale.reference }}</p>
+  {% if sale.status == 'Paid' and request.args.get('confirmed') == '1' %}<section class="pos-payment-success" role="status"><div class="pos-success-icon" aria-hidden="true">&#10003;</div><h2>Payment successful</h2><p class="pos-total">&pound;{{ '%.2f'|format(sale.amount) }} paid</p><p>Your sale is confirmed. Returning to the till in <strong id="pos-return-countdown">5</strong> seconds.</p><a class="pos-pay-link" href="{{ url_for('pos_home') }}">Next sale</a></section>{% endif %}
+  <section id="pos-payment-state" class="pos-payment-state" role="status" data-state="{{ 'paid' if sale.status == 'Paid' else 'failed' if sale.status == 'Failed' else 'pending' }}"><strong>{{ 'Payment received' if sale.status == 'Paid' else 'Payment failed' if sale.status == 'Failed' else 'Waiting for card payment' }}</strong><p>{{ 'This sale is recorded as paid.' if sale.status == 'Paid' else 'This sale has not been paid.' if sale.status == 'Failed' else 'Payment has not been confirmed. Check this sale before attempting another payment.' }}</p></section>
   {% for category, message in get_flashed_messages(with_categories=true) %}<p role="alert" class="pos-notice">{{ message }}</p>{% endfor %}
   {% if payment_time_left == 0 %}
   <section class="panel"><h2>Checkout timed out</h2><p>If the payment went through on the reader, check it with SumUp to record the completed sale.</p>
-    <form method="post" action="{{ url_for('pos_verify_payment', sale_id=sale.id) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Check payment with SumUp</button></form>
+    <form data-payment-verify method="post" action="{{ url_for('pos_verify_payment', sale_id=sale.id) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Check payment with SumUp</button></form>
   </section>
   {% else %}
   <section class="panel"><h2>{{ sale.status }}</h2><p>{{ sale.method }}</p><p>Sale recorded: {{ sale.created_at|pos_timestamp }}</p>{% if sale.paid_at %}<p>Payment recorded: {{ sale.paid_at|pos_timestamp }}</p>{% endif %}
@@ -16,19 +18,20 @@
     <p>Served by: {{ sale.staff_name or 'Not recorded (older sale)' }}{% if sale.price_override %} &middot; Manager price / custom item entry{% endif %}</p><p class="pos-total">Total £{{ '%.2f'|format(sale.amount) }}</p>
     {% if sale.cash_tender is not none %}<p>Cash received: £{{ '%.2f'|format(sale.cash_tender) }}</p><p class="pos-change">Change: £{{ '%.2f'|format(sale.change_due) }}</p>{% endif %}
     {% if sale.customer_label %}<p>Account at sale: {{ sale.customer_label }}</p>{% endif %}{% if sale.participant_name %}<p>Participant: {{ sale.participant_name }}</p>{% endif %}
+    {% if sale.selected_participants %}<p>Being painted: {% for person in sale.selected_participants %}{{ person.name }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     {% include '_pos_receipt_status.html' %}
     {% include '_pos_loyalty_status.html' %}
     {% if waiver %}<p>Linked waiver: <a href="{{ url_for('pos_waiver_detail' if session.get('pos_staff_id') else 'admin_waiver_detail', waiver_id=waiver.id) }}">{{ waiver.waiver_reference }}</a></p>{% endif %}
     {% if sale.status == 'Paid' %}<p>Payment recorded{% if sale.transaction_code %} · SumUp {{ sale.transaction_code }}{% endif %}.</p>
     {% elif sale.status == 'Ready' %}<p>Open this sale in the CL Paints POS Android app before starting card payment.</p>
-      <form method="post" action="{{ url_for('pos_start_payment', sale_id=sale.id) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Prepare SumUp payment</button></form>
+      <form data-reader-start{% if request.args.get('start_reader') == '1' %} data-auto-start="true"{% endif %} method="post" action="{{ url_for('pos_start_payment', sale_id=sale.id) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Activate card reader</button></form>
     {% elif sale.status == 'Awaiting verification' %}
-      {% if payment_uri %}<p><a class="pos-pay-link" href="{{ payment_uri }}">{% if 'SumUpNative/1' in request.user_agent.string %}Activate card reader and take{% else %}Open SumUp and take{% endif %} £{{ '%.2f'|format(sale.amount) }}</a></p>{% endif %}
+      {% if payment_uri %}<p><a class="pos-pay-link" data-reader-launch href="{{ payment_uri }}">{% if 'SumUpNative/1' in request.user_agent.string %}Activate card reader and take{% else %}Open SumUp and take{% endif %} £{{ '%.2f'|format(sale.amount) }}</a></p>{% endif %}
       {% if 'SumUpNative/1' in request.user_agent.string %}<p>The reader opens inside the POS app. On first use, sign in to the configured SumUp merchant and allow Bluetooth / nearby-device permissions to connect your Solo Lite. Reader settings are under More &gt; SumUp card reader.</p>{% endif %}
-      <p>After the reader payment, check the payment below. If cancelled, declined or interrupted, confirm its status in SumUp before creating another sale. This sale stays unpaid until verified.</p>
-      <form method="post" action="{{ url_for('pos_verify_payment', sale_id=sale.id) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Check payment with SumUp</button></form>
+      <p>Payment is checked automatically when you return from the reader. A successful payment will show a confirmation before returning to the till. If payment cannot be confirmed, this sale stays unpaid.</p>
+      <form data-payment-verify method="post" action="{{ url_for('pos_verify_payment', sale_id=sale.id) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Check payment with SumUp</button></form>
     {% endif %}
-  </section>{% include '_pos_refunds.html' %}
+  {% if sale.status == 'Awaiting verification' %}<p id="pos-verification-status" role="status">Waiting for the reader payment.</p>{% endif %}</section>{% include '_pos_refunds.html' %}
   {% endif %}<p><a href="{{ url_for('pos_home') }}">Back to till / new sale</a></p>
   </div></dialog>
 </main></div><script src="{{ url_for('static', filename='pos-popup.js') }}" defer></script><script src="{{ url_for('static', filename='pos-sale.js') }}" defer></script>

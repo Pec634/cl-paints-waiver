@@ -12,7 +12,7 @@ from urllib.error import URLError
 from zoneinfo import ZoneInfo
 
 from flask import abort, flash, redirect, render_template, request, session, url_for, jsonify, Response
-from sqlalchemy import or_, inspect
+from sqlalchemy import and_, or_, func, inspect
 from sqlalchemy.exc import IntegrityError
 from email_validator import validate_email, EmailNotValidError
 
@@ -43,6 +43,7 @@ def define_model(db):
         cash_tender = db.Column(db.Numeric(10, 2), nullable=True)
         participant_id = db.Column(db.Integer, db.ForeignKey('participant.id', ondelete='SET NULL'), nullable=True)
         participant_name = db.Column(db.String(255), nullable=True)
+        selected_participants_json = db.Column(db.Text, nullable=True)
         customer_label = db.Column(db.Text, nullable=True)
         customer_search = db.Column(db.Text, nullable=True)
         receipt_email = db.Column(db.String(320), nullable=True)
@@ -70,8 +71,14 @@ def define_model(db):
             return json.loads(self.loyalty_result_json or '[]')
 
         @property
+        def selected_participants(self):
+            return json.loads(self.selected_participants_json or '[]')
+
+        @property
         def change_due(self):
             return self.cash_tender - self.amount if self.cash_tender is not None else None
+    from pos_cash_exports import define_models as define_cash_exports
+    PosSale.CashExport, PosSale.CashExportLine = define_cash_exports(db)
     return PosSale
 
 
@@ -85,7 +92,7 @@ def ensure_schema(db):
             connection.exec_driver_sql('ALTER TABLE pos_sale ALTER COLUMN status TYPE VARCHAR(32)')
     additions = {'cash_tender': 'NUMERIC(10, 2)',
         'participant_id': 'INTEGER REFERENCES participant(id) ON DELETE SET NULL',
-        'participant_name': 'VARCHAR(255)', 'customer_label': 'TEXT', 'customer_search': 'TEXT',
+        'participant_name': 'VARCHAR(255)', 'selected_participants_json': 'TEXT', 'customer_label': 'TEXT', 'customer_search': 'TEXT',
         'receipt_email': 'VARCHAR(320)', 'receipt_status': 'VARCHAR(20)', 'receipt_sent_at': 'TIMESTAMP',
         'loyalty_event_id':'INTEGER REFERENCES event(id)', 'loyalty_participants_json':'TEXT', 'loyalty_result_json':'TEXT',
         'trading_event_id':'INTEGER REFERENCES event(id)', 'booking_id':'INTEGER REFERENCES booking(id)',
@@ -234,6 +241,8 @@ def parse_items(raw):
 
 
 def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_email=None, loyalty=None):
+    from pos_cash_exports import register as register_cash_exports
+    register_cash_exports(app, db, Sale, admin_required)
     app.add_template_filter(format_sale_time, 'pos_timestamp')
     ledger = app.extensions.get('pos_ledger')
     access = app.extensions.get('pos_access')
@@ -278,22 +287,49 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         return or_(*(field.ilike(pattern, escape='\\') for field in fields),
             Waiver.participants.any(person_name.ilike(pattern, escape='\\')))
 
+    def matching_waiver_names(query):
+        # Keep every token on the same person; allow repeated spaces and surname first.
+        tokens = query.split()
+        def name_matches(first, last):
+            return and_(*(or_(func.coalesce(first, '').ilike(search_pattern(token), escape='\\'),
+                             func.coalesce(last, '').ilike(search_pattern(token), escape='\\'))
+                          for token in tokens))
+        return or_(name_matches(Waiver.responsible_first_name, Waiver.responsible_last_name),
+                   Waiver.participants.any(name_matches(Participant.first_name, Participant.last_name)))
+
     def search_pattern(value):
         return '%' + value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
 
     def waiver_search_context():
-        query = request.args.get('q', '').strip()[:150]
+        query = ' '.join(request.args.get('q', '').split())[:150]
         recent = request.args.get('recent') == '1'
         records = Waiver.query.filter(Waiver.is_archived.is_(False), Waiver.status != 'Superseded')
         if query:
-            records = records.filter(matching_waivers(search_pattern(query)))
+            records = records.filter(or_(matching_waivers(search_pattern(query)), matching_waiver_names(query)))
         if recent:
-            records = records.filter(Waiver.signed_date >= datetime.now() - timedelta(hours=24))
+            records = records.filter(Waiver.signed_date >= datetime.utcnow() - timedelta(hours=24))
         matches = records.order_by(Waiver.signed_date.desc(), Waiver.id.desc()).limit(30).all() if query or recent else []
         waiver_people = {waiver.id:(loyalty.people(waiver) if loyalty else list(waiver.participants)) for waiver in matches}
         people = [person for records in waiver_people.values() for person in records]
+        def name_matches(first, last):
+            name = f'{first or ""} {last or ""}'.casefold()
+            return bool(query) and all(token.casefold() in name for token in query.split())
+        renewal_events = ledger.events() if ledger else (loyalty.events() if loyalty else [])
+        selected_event = str((session.get('pos_till_event') or {}).get('id') or '')
+        renewal_event = next((event for event in renewal_events if str(event.id) == selected_event), None)
+        if not renewal_event and len(renewal_events) == 1:
+            renewal_event = renewal_events[0]
+        renewal_url = url_for('waiver_event', event_id=renewal_event.id) if renewal_event and 'waiver_event' in app.view_functions else None
         return dict(q=query, recent=recent, matches=matches, waiver_people=waiver_people,
+            name_matches=name_matches, renewal_url=renewal_url,
             loyalty_balances=loyalty.balances(people) if loyalty else {}, waiver_status=waiver_status)
+
+    @app.get('/admin/pos/connection')
+    @admin_required
+    def pos_connection():
+        response = jsonify(connected=True)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @app.get('/admin/pos/waivers')
     @admin_required
@@ -311,10 +347,10 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     def sale_destination(sale):
         if sale.method in ('Cash', 'Loyalty'):
             return redirect(url_for('pos_home', completed=sale.id, _anchor='pos-cash-receipt'))
-        return redirect(url_for('pos_sale', sale_id=sale.id))
+        return redirect(url_for('pos_sale', sale_id=sale.id, start_reader=1 if sale.status == 'Ready' else None))
 
     def payment_time_left(sale):
-        if sale.status not in ('Ready', 'Awaiting verification'):
+        if sale.status != 'Ready':
             return None
         return max(0, int((sale.created_at + timedelta(seconds=30) - datetime.utcnow()).total_seconds() * 1000))
 
@@ -343,7 +379,12 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         session.setdefault('client_csrf', secrets.token_urlsafe(32))
         search_context = waiver_search_context()
         sale_query = request.args.get('sale_q', '').strip()[:150]
-        history = Sale.query.filter_by(status='Paid')
+        history = Sale.query
+        history_method = request.args.get('history_method', '')
+        if history_method not in ('Cash', 'Card', 'Loyalty'):
+            history_method = ''
+        if history_method:
+            history = history.filter_by(method=history_method)
         if sale_query:
             pattern = search_pattern(sale_query)
             criteria = [Sale.reference.ilike(pattern, escape='\\'),
@@ -356,7 +397,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         history_waiver = request.args.get('history_waiver', type=int)
         if history_waiver:
             history = history.filter_by(waiver_id=history_waiver)
-        sales_page = history.order_by(Sale.id.desc()).paginate(page=max(1, request.args.get('sales_page', 1, type=int)), per_page=25, error_out=False)
+        pending_cards = history.filter_by(method='Card', status='Awaiting verification').order_by(Sale.id.desc()).limit(25).all()
+        sales_page = history.filter_by(status='Paid').order_by(Sale.id.desc()).paginate(page=max(1, request.args.get('sales_page', 1, type=int)), per_page=25, error_out=False)
         completed = db.session.get(Sale, request.args.get('completed', type=int)) if request.args.get('completed', type=int) else None
         if completed and (completed.method not in ('Cash', 'Loyalty') or completed.status != 'Paid'):
             completed = None
@@ -365,10 +407,21 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if timed_out and (timed_out.status != 'Awaiting verification' or payment_time_left(timed_out) != 0):
             timed_out = None
         tile_layout = db.session.get(Product.Layout, 1)
+        public_events = loyalty.events() if loyalty else []
+        till_events = ledger.events() if ledger else public_events
+        day = datetime.now(ZoneInfo('Europe/London')).date().isoformat()
+        linked = session.get('pos_till_event', {})
+        valid_ids = {str(event.id) for event in till_events}
+        if linked.get('day') != day or (linked.get('id') and linked['id'] not in valid_ids):
+            linked = dict(day=day, id=str(till_events[0].id) if len(till_events)==1 else '', manual=False)
+            session['pos_till_event'] = linked
+        elif not linked.get('manual') and not linked.get('id') and len(till_events)==1:
+            linked = dict(day=day,id=str(till_events[0].id),manual=False)
+            session['pos_till_event']=linked
         return render_template('admin_pos.html', **search_context,
             tile_columns=tile_layout.columns if tile_layout else 2,
-            loyalty_events=loyalty.events() if loyalty else [], loyalty_enabled=bool(loyalty),
-            trading_events=ledger.events() if ledger else [],
+            loyalty_events=public_events, loyalty_enabled=bool(loyalty),
+            trading_events=till_events, till_event_id=linked['id'],
             pending_loyalty_reviews=ledger.Refund.query.filter_by(loyalty_review_status='Needs review').order_by(ledger.Refund.id.desc()).limit(50).all() if ledger else [],
             products=Product.query.order_by(Product.tile_position.is_(None), Product.tile_position,
                 Product.name, Product.id).all(),
@@ -377,7 +430,18 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             configured=configured(),card_settings=card_settings(),
             library_open=request.args.get('manage') == '1', sale_token=secrets.token_urlsafe(24),
             sales=sales_page.items, sales_page=sales_page, sale_q=sale_query,
-            history_waiver=history_waiver, completed_sale=completed, timed_out_sale=timed_out)
+            history_waiver=history_waiver, history_method=history_method, pending_cards=pending_cards, completed_sale=completed, timed_out_sale=timed_out)
+
+    @app.post('/admin/pos/till-event')
+    @admin_required
+    def pos_till_event():
+        check()
+        selected=request.form.get('pos_event_id','')
+        events=ledger.events() if ledger else (loyalty.events() if loyalty else [])
+        if selected and selected not in {str(event.id) for event in events}:
+            return jsonify(error='Choose an open event for today.'),400
+        session['pos_till_event']=dict(day=datetime.now(ZoneInfo('Europe/London')).date().isoformat(),id=selected,manual=True)
+        return jsonify(saved=True)
 
     @app.post('/admin/pos/library/order')
     @admin_required
@@ -615,6 +679,12 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             return sale_destination(existing)
         try:
             items, total = parse_items(request.form.get('items', ''))
+            sale_form = request.form.copy()
+            if 'pos_event_id' in request.form:
+                selected = request.form.get('pos_event_id', '')
+                sale_form['trading_event_id'] = selected
+                eligible_ids = {str(event.id) for event in loyalty.events()} if loyalty else set()
+                sale_form['loyalty_event_id'] = selected if selected in eligible_ids else ''
             original_total = total
             has_custom_item = False
             reward_index = None
@@ -653,7 +723,12 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             allowed_people = loyalty.people(waiver) if loyalty and waiver else (list(waiver.participants) if waiver else [])
             if participant_id and (not participant or participant.id not in {person.id for person in allowed_people}):
                 raise ValueError('Choose a participant belonging to the linked waiver.')
-            event_id, loyalty_ids = loyalty.prepare(waiver, request.form) if loyalty else (None, [])
+            selected_ids = {int(value) for value in request.form.getlist('painted_participant_id')}
+            if not selected_ids.issubset({person.id for person in allowed_people}):
+                raise ValueError('Choose painted participants belonging to the linked waiver.')
+            selected_people = [dict(id=person.id, name=f'{person.first_name} {person.last_name}')
+                               for person in allowed_people if person.id in selected_ids]
+            event_id, loyalty_ids = loyalty.prepare(waiver, sale_form) if loyalty else (None, [])
             reward_person = None
             if loyalty and reward_index is not None and participant and loyalty.balances([participant]).get(participant.id) == 3:
                 reward_person = participant
@@ -667,7 +742,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                     items.insert(reward_index, reward_line)
                 loyalty_ids = [identity for identity in loyalty_ids if identity != participant.id]
                 if event_id is None:
-                    selected_event = request.form.get('loyalty_event_id', type=int)
+                    selected_event = sale_form.get('loyalty_event_id', type=int)
                     if selected_event in {event.id for event in loyalty.events()}:
                         event_id = selected_event
             expected_discount = request.form.get('reward_discount')
@@ -682,12 +757,13 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             tender = parse_tender(request.form.get('cash_tender', ''), total) if method == 'Cash' else None
             if method != 'Card':
                 take_stock(items)
-            trading_id, booking_id, event_index = ledger.prepare(request.form) if ledger else (None, None, None)
+            trading_id, booking_id, event_index = ledger.prepare(sale_form) if ledger else (None, None, None)
             customer_label = f'{waiver.waiver_reference} — {waiver.responsible_first_name} {waiver.responsible_last_name}' if waiver else None
             customer_search = '\n'.join([customer_label, waiver.responsible_email or ''] +
                 [f'{person.first_name} {person.last_name}' for person in allowed_people]) if waiver else None
             sale = Sale(reference=reference, items_json=json.dumps(items), amount=total,
                 cash_tender=tender, participant_id=participant.id if participant else None,
+                selected_participants_json=json.dumps(selected_people),
                 receipt_email=receipt_email, receipt_status='Requested' if receipt_email else None,
                 loyalty_event_id=event_id, loyalty_participants_json=json.dumps(loyalty_ids),
                 trading_event_id=trading_id, booking_id=booking_id, event_index=event_index,
@@ -706,6 +782,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                     loyalty.claim_reward(sale, reward_person.id)
                 loyalty.award(sale)
             db.session.commit()
+            if 'pos_event_id' in request.form:
+                session['pos_till_event']=dict(day=datetime.now(ZoneInfo('Europe/London')).date().isoformat(),id=request.form['pos_event_id'],manual=True)
         except IntegrityError:
             db.session.rollback()
             existing = Sale.query.filter_by(reference=reference).first()
@@ -783,7 +861,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             'app-id': os.getenv('SUMUP_POS_APP_ID', 'com.clpaints.pos.preview'),
             'total': str(sale.amount), 'currency': 'GBP', 'title': 'CL Paints ' + sale.reference,
             'merchant-code': sale.merchant,
-            'foreign-tx-id': sale.reference, 'callback': 'clpaintspos://sumup-callback'})
+            'foreign-tx-id': sale.reference, 'callback': 'clpaintspos://sumup-callback', 'skip-screen-success': 'true'})
         return render_template('pos_sale.html', sale=sale, items=json.loads(sale.items_json),
             payment_time_left=payment_time_left(sale),
             waiver=db.session.get(Waiver, sale.waiver_id) if sale.waiver_id else None, payment_uri=uri)
@@ -793,6 +871,11 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     def pos_verify_payment(sale_id):
         check()
         sale = db.get_or_404(Sale, sale_id)
+        automatic = request.accept_mimetypes.best == 'application/json'
+        def result():
+            if automatic:
+                return jsonify(status=sale.status, next_url=url_for('pos_sale', sale_id=sale.id, confirmed=1) if sale.status == 'Paid' else None)
+            return redirect(url_for('pos_sale', sale_id=sale.id, confirmed=1 if sale.status == 'Paid' else None))
         if sale.method != 'Card' or sale.status == 'Ready':
             abort(409)
         if sale.status == 'Awaiting verification':
@@ -816,7 +899,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                     {'status': 'Paid' if status == 'SUCCESSFUL' else 'Failed'})
                 if not settled:
                     db.session.rollback()
-                    return redirect(url_for('pos_sale', sale_id=sale_id))
+                    return result()
                 if status != 'SUCCESSFUL':
                     for identity, quantity in reserved_stock.items():
                         Product.query.filter_by(id=int(identity)).update(
@@ -827,7 +910,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                     sale.reserved_stock_json = None
                     db.session.commit()
                     flash('SumUp confirmed that payment failed or was cancelled.', 'error')
-                    return redirect(url_for('pos_sale', sale_id=sale_id))
+                    return result()
                 sale.reserved_stock_json = None
                 sale.transaction_code = data['transaction_code']
                 sale.status = 'Paid'
@@ -838,6 +921,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 flash('Card payment verified with SumUp.', 'success')
             except (ValueError, InvalidOperation, IntegrityError) as error:
                 db.session.rollback()
-                flash(str(error) if not isinstance(error, IntegrityError) else 'Transaction already belongs to another sale.', 'error')
+                if not automatic:
+                    flash(str(error) if not isinstance(error, IntegrityError) else 'Transaction already belongs to another sale.', 'error')
         send_receipt(sale)
-        return redirect(url_for('pos_sale', sale_id=sale.id))
+        return result()

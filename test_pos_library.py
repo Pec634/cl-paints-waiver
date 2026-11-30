@@ -153,6 +153,23 @@ class PosLibraryTest(unittest.TestCase):
             counted_cash=str(100+Decimal(summary['cash_sales'])-Decimal(summary['cash_refunds'])),
             sumup_net=str(Decimal(summary['card_sales'])-Decimal(summary['card_refunds'])),notes=''))
 
+    def test_waiver_search_names_and_explicit_recent_filter(self):
+        with self.app.app_context():
+            waiver = self.Waiver(waiver_reference='OLDER-LOOKUP', responsible_first_name='Alice',
+                responsible_last_name='Smith', responsible_email='alice@example.com',
+                signed_date=datetime.utcnow()-timedelta(days=4),
+                expiry_date=datetime.utcnow()+timedelta(days=30))
+            self.db.session.add(self.Participant(first_name='Jamie', last_name='Jones', waiver=waiver))
+            self.db.session.commit()
+        for query in ('  ALICE   smith  ', 'smith alice', 'JONES jamie', 'alice@example.com', 'OLDER-LOOKUP'):
+            result = self.client.get('/admin/pos/waivers', query_string={'q':query}).get_json()
+            self.assertEqual(result['count'], 1, query)
+            self.assertIn('OLDER-LOOKUP', result['html'])
+        result = self.client.get('/admin/pos/waivers?q=Alice&recent=1').get_json()
+        self.assertEqual(result['count'], 0)
+        self.assertIn('Search all waivers', result['html'])
+        self.assertEqual(self.client.get('/admin/pos/waivers?q=Alice+Jones').get_json()['count'], 0)
+
     def test_variant_loyalty_sale_redeems_reward_and_decrements_stock_once(self):
         with self.app.app_context():
             waiver = self.Waiver(waiver_reference='NEW-WAIVER', responsible_first_name='Jo',
@@ -696,7 +713,7 @@ class PosLibraryTest(unittest.TestCase):
                     toggle.click();
                     assert(document.getElementById('pos-basket').children.length===8,'reopening basket lost items');
                     document.getElementById('pos-change-waiver').click();
-                    assert(panel.hidden && document.activeElement===document.getElementById('pos-query'),'clear waiver did not return to search');
+                    assert(!panel.hidden && document.activeElement===document.getElementById('pos-query'),'clear waiver did not focus basket search');
                     assert(document.documentElement.scrollWidth<=innerWidth,'mobile till overflows screen');
                 ''',width=width)
 
@@ -1004,6 +1021,127 @@ class PosLibraryTest(unittest.TestCase):
             items=json.dumps([dict(name='Painting', quantity=count, price='7.50')]))
         return waiver, people, event, data
 
+    def test_painted_participants_saved_and_foreign_participants_rejected(self):
+        waiver,people,event,data=self.loyalty_fixture()
+        data.pop('loyalty_participant_id');data.pop('loyalty_event_id')
+        data['painted_participant_id']=[str(person.id) for person in people]
+        data['painted_participant_id'].append('999999')
+        self.client.post('/admin/pos/sales',data=data)
+        self.assertEqual(self.Sale.query.count(),0)
+        data['painted_participant_id']=[str(person.id) for person in people]
+        self.client.post('/admin/pos/sales',data=data)
+        sale=self.Sale.query.one()
+        self.assertEqual([person['id'] for person in sale.selected_participants],[person.id for person in people])
+        self.assertIn(b'Being painted:',self.client.get(f'/admin/pos/sales/{sale.id}').data)
+        self.assertEqual(self.loyalty_models[2].query.count(),0)
+
+    def test_search_identifies_matched_person_and_expired_waiver(self):
+        waiver,people,event,data=self.loyalty_fixture()
+        result=self.client.get('/admin/pos/waivers?q=Member0').get_json()['html']
+        self.assertIn('Participant match',result)
+        self.assertIn('<mark>Member0 Customer</mark>',result)
+        result=self.client.get('/admin/pos/waivers?q=Loyalty').get_json()['html']
+        self.assertIn('Account holder match',result)
+        waiver.expiry_date=datetime.utcnow()-timedelta(days=1);self.db.session.commit()
+        result=self.client.get('/admin/pos/waivers?q=Loyalty').get_json()['html']
+        self.assertIn('Obtain current consent',result)
+        self.assertNotIn('data-waiver-id=',result)
+
+    @unittest.skipUnless(EDGE.is_file(),'Edge is not installed')
+    def test_select_two_people_warns_for_one_paint_and_pins_checkout(self):
+        waiver,people,event,data=self.loyalty_fixture(count=3)
+        self.save(loyalty_reward='yes',variations='')
+        markup=self.client.get('/admin/pos?q=Loyalty').data
+        BrowserChecks.browser(self,markup, '''
+            const checks=[...document.querySelectorAll('.pos-paint-person')];
+            checks.slice(0,2).forEach(field=>{field.checked=true;change(field);});
+            document.querySelector('button[data-waiver-id]').click();
+            document.querySelector('.pos-product').click();
+            const form=new FormData(document.getElementById('pos-checkout'));
+            assert(form.getAll('painted_participant_id').length===2,'Two selected people must be submitted');
+            assert(document.getElementById('pos-total-customer').textContent.includes('Member1'),'Selected names missing');
+            const warning=document.getElementById('pos-participant-quantity-warning');
+            assert(!warning.hidden,'Quantity mismatch needs a warning');
+            document.querySelector('.pos-product').click();
+            assert(warning.hidden,'Matching quantity should clear warning: '+warning.textContent+' / '+document.getElementById('pos-items').value+' / '+document.querySelector('.pos-product').dataset.loyaltyReward);
+            assert(getComputedStyle(document.querySelector('.pos-checkout-summary')).position==='sticky','Checkout must stay visible');
+            assert(document.getElementById('pos-card-pay').form.id==='pos-checkout','Pinned payment button lost form association');
+        ''',width=1280)
+
+    def test_unified_event_drives_cashup_and_loyalty_and_ignores_legacy_event_fields(self):
+        waiver,people,event,data=self.loyalty_fixture()
+        private=self.Event(name='Private event',event_date=event.event_date,status='Open')
+        self.db.session.add(private);self.db.session.commit()
+        data.update(pos_event_id=str(event.id),trading_event_id=str(private.id),loyalty_event_id=str(private.id))
+        self.assertEqual(self.client.post('/admin/pos/sales',data=data).status_code,302)
+        sale=self.Sale.query.one()
+        self.assertEqual(sale.trading_event_id,event.id)
+        self.assertEqual(sale.loyalty_event_id,event.id)
+        self.assertEqual(self.loyalty_models[2].query.count(),2)
+
+    def test_private_event_cannot_receive_loyalty_but_still_receives_cashup_sales(self):
+        waiver,people,event,data=self.loyalty_fixture()
+        private=self.Event(name='Private event',event_date=event.event_date,status='Open')
+        self.db.session.add(private);self.db.session.commit()
+        data.update(pos_event_id=str(private.id))
+        self.client.post('/admin/pos/sales',data=data)
+        self.assertEqual(self.Sale.query.count(),0)
+        data.pop('loyalty_participant_id')
+        self.client.post('/admin/pos/sales',data=data)
+        sale=self.Sale.query.one()
+        self.assertEqual(sale.trading_event_id,private.id)
+        self.assertIsNone(sale.loyalty_event_id)
+        self.assertEqual(self.loyalty_models[2].query.count(),0)
+
+    @unittest.skipUnless(EDGE.is_file(),'Edge is not installed')
+    def test_single_visible_event_selector_controls_loyalty_options(self):
+        waiver,people,event,data=self.loyalty_fixture()
+        private=self.Event(name='Private event',event_date=event.event_date,status='Open')
+        self.db.session.add(private);self.db.session.commit()
+        markup=self.client.get('/admin/pos?q=Loyalty').data
+        BrowserChecks.browser(self,markup, '''
+            assert(document.querySelectorAll('select[name=pos_event_id]').length===1,'One event selector is required');
+            assert(!document.querySelector('select[name=loyalty_event_id]'),'Duplicate loyalty event selector remains');
+            const event=document.getElementById('pos-trading-event');event.value='PUBLIC_ID';change(event);
+            document.querySelector('button[data-waiver-id]').click();
+            const fields=document.getElementById('pos-loyalty-fields');
+            assert(!fields.hidden,'Public event should allow loyalty recipients');
+            assert(document.getElementById('pos-loyalty-event').value==='PUBLIC_ID','Loyalty must follow the event selector');
+            const checks=[...fields.querySelectorAll('input[type=checkbox]')];checks.forEach(check=>check.checked=true);
+            event.value='PRIVATE_ID';change(event);
+            assert(fields.hidden&&checks.every(check=>check.disabled&&!check.checked),'Private event must disable loyalty');
+            const form=new FormData(document.getElementById('pos-checkout'));
+            assert(form.get('pos_event_id')==='PRIVATE_ID'&&!form.getAll('loyalty_participant_id').length,'Private cashup selection must not submit loyalty');
+        '''.replace('PUBLIC_ID',str(event.id)).replace('PRIVATE_ID',str(private.id)),width=390)
+
+    def test_till_links_single_open_event_and_remembers_choice_across_sales(self):
+        waiver,people,event,data=self.loyalty_fixture()
+        page=self.client.get('/admin/pos').get_data(as_text=True)
+        self.assertLess(page.index('id="pos-trading-event"'),page.index('class="panel pos-sale-panel"'))
+        self.assertIn('form="pos-checkout"',page)
+        with self.client.session_transaction() as state:self.assertEqual(state['pos_till_event']['id'],str(event.id))
+        private=self.Event(name='Private event',event_date=event.event_date,status='Open')
+        self.db.session.add(private);self.db.session.commit()
+        self.assertEqual(self.client.post('/admin/pos/till-event',data=dict(csrf_token='token',pos_event_id=private.id)).json,{'saved':True})
+        self.client.get('/admin/pos')
+        with self.client.session_transaction() as state:self.assertEqual(state['pos_till_event']['id'],str(private.id))
+        data.pop('loyalty_participant_id');data['pos_event_id']=str(private.id)
+        self.client.post('/admin/pos/sales',data=data)
+        self.client.get('/admin/pos')
+        with self.client.session_transaction() as state:self.assertEqual(state['pos_till_event']['id'],str(private.id))
+        self.assertEqual(self.Sale.query.one().trading_event_id,private.id)
+
+    def test_till_event_requires_csrf_valid_open_event_and_preserves_daily_choice(self):
+        waiver,people,event,data=self.loyalty_fixture()
+        endpoint='/admin/pos/till-event'
+        self.assertEqual(self.client.post(endpoint,data=dict(csrf_token='bad',pos_event_id=event.id)).status_code,400)
+        self.assertEqual(self.client.post(endpoint,data=dict(csrf_token='token',pos_event_id='999999')).status_code,400)
+        self.client.post(endpoint,data=dict(csrf_token='token',pos_event_id=''))
+        self.client.get('/admin/pos')
+        with self.client.session_transaction() as state:self.assertEqual(state['pos_till_event']['id'],'')
+        event.status='Closed';self.db.session.commit()
+        self.assertEqual(self.client.post(endpoint,data=dict(csrf_token='token',pos_event_id=event.id)).status_code,400)
+
     def test_paid_sales_credit_individual_members_once_per_event(self):
         waiver, people, event, data = self.loyalty_fixture()
         _, Balance, Visit, _, _ = self.loyalty_models
@@ -1100,7 +1238,9 @@ class PosLibraryTest(unittest.TestCase):
             self.assertEqual(self.client.post(path+'/start', data={'csrf_token':'token'}).location, '/admin/pos')
             sale.status = 'Awaiting verification'
             self.db.session.commit()
-            self.assertIn(b'Checkout timed out', self.client.get(path).data)
+            pending_page = self.client.get(path).data
+            self.assertIn(b'data-payment-verify', pending_page)
+            self.assertNotIn(b'data-payment-time-left=', pending_page)
             result = dict(status='SUCCESSFUL', currency='GBP', foreign_transaction_id=sale.reference,
                 amount='7.50', transaction_code='late-card-payment')
             with patch('pos.reader_transaction', return_value=result):
@@ -1352,7 +1492,7 @@ class PosLibraryTest(unittest.TestCase):
             const link = document.querySelector('#pos-waiver-results button[data-waiver-id]');
             link.click();
             assert(document.getElementById('pos-waiver-id').value === link.dataset.waiverId, 'new search result cannot link to basket');
-            assert(!document.getElementById('pos-waiver-fold').open, 'new link did not fold search');
+            assert(document.getElementById('pos-waiver-dropdown').hidden, 'new link did not close search results');
             assert(document.getElementById('pos-basket').children.length === 1, 'search lost basket');
             search.value = ''; search.dispatchEvent(new Event('input'));
             assert(!document.getElementById('pos-waiver-results').children.length, 'cleared search left old results');
@@ -1419,14 +1559,15 @@ class PosLibraryTest(unittest.TestCase):
             assertions = '''
                 const select = [...document.querySelectorAll('.pos-participant')].find(field => field.options.length === MEMBER_COUNT + 1);
                 const button = select.closest('.pos-waiver').querySelector('button[data-waiver-id]');
+                document.getElementById('pos-trading-event').value='EVENT_ID';change(document.getElementById('pos-trading-event'));
                 button.click();
                 const fields = document.getElementById('pos-loyalty-fields');
-                assert(!fields.hidden && !document.getElementById('pos-waiver-fold').open, 'loyalty controls were hidden with waiver search');
+                assert(!fields.hidden && document.getElementById('pos-waiver-dropdown').hidden, 'loyalty controls were hidden with waiver results');
                 const choices = [...fields.querySelectorAll('input[type=checkbox]')];
                 assert(choices.length === MEMBER_COUNT, 'loyalty people missing');
                 assert(choices.filter(field => field.checked).length === (MEMBER_COUNT === 1 ? 1 : 0), 'wrong default loyalty selection');
                 choices.forEach(field => { field.checked = true; });
-                document.getElementById('pos-loyalty-event').value = 'EVENT_ID';
+                document.getElementById('pos-trading-event').value = 'EVENT_ID';change(document.getElementById('pos-trading-event'));
                 const data = new FormData(document.getElementById('pos-checkout'));
                 assert(data.getAll('loyalty_participant_id').length === MEMBER_COUNT, 'selected people missing from checkout');
                 assert(data.get('loyalty_event_id') === 'EVENT_ID', 'event missing from checkout');
@@ -1453,14 +1594,14 @@ class PosLibraryTest(unittest.TestCase):
             assert(links.length === 2, 'individual and collective fixtures missing');
             for (const button of links) {
                 fold.open = true; button.click();
-                assert(!fold.open, 'whole waiver link did not fold away');
+                assert(document.getElementById('pos-waiver-dropdown').hidden, 'whole waiver link did not close results');
                 assert(document.activeElement === document.querySelector('[data-pos-view="items"]'), 'focus remained inside hidden waiver fields');
                 assert(document.getElementById('pos-waiver-id').value === button.dataset.waiverId, 'waiver link lost');
                 assert(!document.getElementById('pos-waiver-selection').hidden, 'linked summary missing');
-                summary.click(); assert(fold.open, 'waiver search cannot reopen');
+                document.getElementById('pos-change-waiver').click(); assert(fold.open, 'waiver search cannot reopen');
                 const participant = button.closest('.pos-waiver').querySelector('select');
                 participant.selectedIndex = 1; change(participant);
-                assert(!fold.open, 'selected participant did not fold away');
+                assert(document.getElementById('pos-waiver-dropdown').hidden, 'selected participant did not close results');
                 assert(document.getElementById('pos-participant-id').value === participant.value, 'participant link lost');
                 document.getElementById('pos-clear-waiver').click();
                 assert(fold.open && !document.getElementById('pos-waiver-id').value, 'clear waiver did not reopen search');
@@ -1523,16 +1664,17 @@ class PosLibraryTest(unittest.TestCase):
                     assert(!new FormData(deleteForm).has('price'), 'remove form includes edit fields');
                     assert(document.documentElement.scrollWidth <= innerWidth, 'management table overflows phone');
                     document.getElementById('pos-library-manager').querySelector('[data-pos-library-close]').click();
+                    document.querySelector('.pos-sale-panel').scrollTop = 0;
                     const libraryRect = document.querySelector('.pos-library').getBoundingClientRect();
                     const basketRect = document.querySelector('.pos-sale-panel').getBoundingClientRect();
                     const waiverRect = document.querySelector('.pos-waiver-panel').getBoundingClientRect();
                     if (innerWidth >= 900) {
-                        assert(Math.abs(waiverRect.top - libraryRect.top) < 2, 'waiver search and library are not aligned');
-                        assert(waiverRect.right <= libraryRect.left, 'waiver search must sit beside library');
-                        assert(Math.abs(waiverRect.top - basketRect.top) < 2, 'basket is not anchored beside the browsing area');
+                        assert(document.querySelector('.pos-sale-panel').contains(document.querySelector('.pos-waiver-panel')), 'waiver search must be in basket');
+                        assert(waiverRect.width > 0 && waiverRect.right <= basketRect.right, 'waiver search must fit basket');
+                        assert(waiverRect.top >= basketRect.top && waiverRect.bottom <= document.getElementById('pos-basket').getBoundingClientRect().top, 'waiver search must sit above basket items');
                         assert(libraryRect.right <= basketRect.left, 'basket must sit beside the library');
                     } else {
-                        assert(getComputedStyle(document.querySelector('.pos-waiver-panel')).display==='none', 'waiver view should start hidden on phone');
+                        assert(document.querySelector('.pos-sale-panel').contains(document.querySelector('.pos-waiver-panel')), 'phone waiver search must be inside basket');
                         assert(!document.getElementById('pos-mobile-basket-toggle').hidden, 'phone basket tab missing');
                         assert(document.querySelector('.pos-sale-panel').hidden, 'phone basket should start tucked away');
                     }

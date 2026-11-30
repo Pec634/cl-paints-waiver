@@ -16,7 +16,7 @@
   waivers.id='pos-waiver-panel';panel.id='pos-basket-panel';
   const nav=document.createElement('nav');
   nav.className='pos-mobile-nav';nav.setAttribute('aria-label','Till views');
-  const panes={items:library,waivers,history,basket:panel};
+  const panes={items:library,waivers:panel,history,basket:panel};
   const buttons={};
   for(const [name,label] of Object.entries({items:'Items',waivers:'Waivers',history:'History',basket:'Basket'})){
     const button=document.createElement('button');button.type='button';
@@ -36,18 +36,22 @@
   let wasMobile=false;
   const scrolls={items:0,waivers:0,history:0};
   const sync=() => {
+    const basketView=view==='basket'||view==='waivers';
     popup.classList.toggle('pos-mobile-basket-ready',mobile.matches);
     popup.dataset.mobileView=view;
     nav.hidden=!mobile.matches;buttons.basket.hidden=!mobile.matches;
     if(mobile.matches && paymentActions.parentElement!==paymentDock)paymentDock.append(paymentActions);
-    if(!mobile.matches && paymentActions.parentElement===paymentDock)cardStatus.before(paymentActions);
-    paymentDock.hidden=!mobile.matches || (view!=='items' && view!=='basket');
-    for(const [name,pane] of Object.entries(panes))pane.classList.toggle('pos-mobile-pane-hidden',mobile.matches && view!==name);
-    panel.hidden=mobile.matches && view!=='basket';
-    browse.inert=mobile.matches && view==='basket';
-    browse.hidden=mobile.matches && view==='basket';
+    if(!mobile.matches && paymentActions.parentElement===paymentDock)panel.querySelector('.pos-checkout-summary').append(paymentActions);
+    paymentDock.hidden=!mobile.matches || (view!=='items' && !basketView);
+    for(const [name,pane] of Object.entries(panes)){
+      if(name==='waivers')continue;
+      pane.classList.toggle('pos-mobile-pane-hidden',mobile.matches && (name==='basket'?!basketView:view!==name));
+    }
+    panel.hidden=mobile.matches && !basketView;
+    browse.inert=mobile.matches && basketView;
+    browse.hidden=mobile.matches && basketView;
     for(const [name,button] of Object.entries(buttons))button.setAttribute('aria-pressed',String(view===name));
-    buttons.basket.setAttribute('aria-expanded',String(mobile.matches && view==='basket'));
+    buttons.basket.setAttribute('aria-expanded',String(mobile.matches && basketView));
     if(mobile.matches && !wasMobile && options)options.open=false;
     if(!mobile.matches && wasMobile && options)options.open=true;
     wasMobile=mobile.matches;
@@ -61,7 +65,8 @@
     if(next==='waivers')document.getElementById('pos-waiver-fold').open=true;
     sync();
     if(next!=='basket')browse.scrollTop=scrolls[next] || 0;
-    if(mobile.matches && focus)buttons[next].focus();
+    if(next==='waivers')document.getElementById('pos-query').focus();
+    else if(mobile.matches && focus)buttons[next].focus();
   };
   nav.addEventListener('click',event=>{
     const button=event.target.closest('[data-pos-view]');
