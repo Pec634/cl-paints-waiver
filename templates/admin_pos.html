@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Point of sale | CL Paints{% endblock %}
 {% block body %}
+{% set pos_reader_app = 'CLPaintsPOSAndroid/' in request.user_agent.string %}
 <link rel="stylesheet" href="{{ url_for('static', filename='pos.css') }}">
 <div class="admin">{% include '_pos_sidebar.html' %}<main id="portal-main" class="pos-main" data-pos-manager="{{ 'true' if pos_manager else 'false' }}">
   <header><small>CL PAINTS · STAFF TILL</small><h1>Point of sale</h1><p>Build a sale, check a waiver and take payment.</p></header>
@@ -185,8 +186,8 @@
         </fieldset>{% endif %}
         <div class="pos-receipt-option"><label class="pos-receipt-check"><input type="checkbox" id="pos-receipt-requested" name="receipt_requested" value="1" aria-controls="pos-receipt-fields"> Customer wants an email receipt</label><div id="pos-receipt-fields" hidden><label for="pos-receipt-email">Send receipt to</label><input id="pos-receipt-email" name="receipt_email" type="email" maxlength="320" autocomplete="email" placeholder="customer@example.com" disabled><small>Sent automatically after successful payment. Confirm the address with the customer.</small></div></div>
         </details><p id="pos-reward-summary" role="status" hidden></p><div class="pos-payment-actions"><button id="pos-reward-complete" name="method" value="Loyalty" formnovalidate hidden>Complete free face paint</button><button type="button" id="pos-cash-open" form="pos-checkout" aria-expanded="false" aria-controls="pos-cash-panel" disabled>Cash payment</button>
-        <button id="pos-card-pay" form="pos-checkout" name="method" value="Card" aria-describedby="pos-card-status" formnovalidate {% if not configured %}data-unconfigured="true"{% endif %} disabled>Pay with Solo Lite</button></div>
-        <p id="pos-card-status" class="pos-card-status" role="status">{{ 'Add an item to enable card payment.' if configured else 'Card payment unavailable: SumUp setup is incomplete on the website server.' }}</p>
+        <button id="pos-card-pay" form="pos-checkout" name="method" value="Card" aria-describedby="pos-card-status" formnovalidate{% if not configured %} data-unconfigured="true"{% endif %}{% if not pos_reader_app %} data-reader-unavailable="true"{% endif %} disabled>Card</button></div>
+        <p id="pos-card-status" class="pos-card-status" role="status">{% if not configured %}Card payment is unavailable until SumUp is configured on the website server.{% elif not pos_reader_app %}Open the CL Paints POS Android app to take card payments.{% else %}Add an item to enable card payment.{% endif %}</p>
         <div id="pos-cash-panel" hidden>
           <label for="pos-cash-tender">Cash received (£)</label><input id="pos-cash-tender" name="cash_tender" type="text" inputmode="none" autocomplete="off" disabled aria-describedby="pos-cash-change">
           <p id="pos-cash-change" class="pos-change" role="status">Enter the amount received.</p>
@@ -209,7 +210,7 @@
           </div>
         </div>
       </form>
-      {% if not configured %}<div class="pos-card-setup"><p>Installing the APK does not configure SumUp. {{ 'Complete the server setup below, then restart the website service.' if pos_manager else 'Ask a manager to complete the SumUp server setup.' }}</p>{% if pos_manager %}<details><summary>Check card setup</summary><ul>{% for setting in card_settings %}<li>{{ setting.label }}: <strong>{{ 'Configured' if setting.present else 'Missing' }}</strong>{% if not setting.present %}<br><code>{{ setting.key }}</code>{% endif %}</li>{% endfor %}</ul><p>Add the missing settings in the website host's private environment settings, then restart or redeploy. No credential values are displayed here.</p></details>{% endif %}</div>{% else %}<p>{% if 'SumUpNative/1' in request.user_agent.string %}Solo Lite payments use the reader inside this POS app. Reader settings are under More &gt; SumUp card reader.{% else %}Open card sales in the CL Paints POS Android app to use your Solo Lite.{% endif %}</p>{% endif %}
+      {% if not configured %}<div class="pos-card-setup"><p>Installing the APK does not configure SumUp. {{ 'Complete the server setup below, then restart the website service.' if pos_manager else 'Ask a manager to complete the SumUp server setup.' }}</p>{% if pos_manager %}<details><summary>Check card setup</summary><ul>{% for setting in card_settings %}<li>{{ setting.label }}: <strong>{{ 'Configured' if setting.present else 'Missing' }}</strong>{% if not setting.present %}<br><code>{{ setting.key }}</code>{% endif %}</li>{% endfor %}</ul><p>Add the missing settings in the website host's private environment settings, then restart or redeploy. No credential values are displayed here.</p></details>{% endif %}</div>{% elif 'SumUpNative/' in request.user_agent.string %}<p>Reader settings are under More &gt; SumUp card reader.</p>{% endif %}
       <noscript>Enable JavaScript to build a sale. Waiver search still works.</noscript>
     </section>
   </div>

@@ -9,6 +9,8 @@ public class PortalPolicyTest {
         assertFalse(PortalPolicy.paymentPage("https://evil.test/admin/pos/sales/12/start"));
         assertFalse(PortalPolicy.paymentPage("https://my.clpaints.com/client/"));
         assertFalse(PortalPolicy.paymentPage("https://my.clpaints.com/admin/pos/sales/12"));
+        assertFalse(PortalPolicy.paymentPage("https://my.clpaints.com/admin/pos/sales/12/start?next=1"));
+        assertFalse(PortalPolicy.paymentPage("https://my.clpaints.com/admin/pos/sales/12/start#receipt"));
     }
     @Test public void acceptsOnlyExactSecurePortalOrigins() {
         assertFalse(PortalPolicy.trusted(null));

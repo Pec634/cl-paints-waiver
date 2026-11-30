@@ -21,9 +21,6 @@
   if (start?.dataset.autoStart === 'true') {
     once('clpaints-pos-start-' + sale.dataset.reference, () => start.requestSubmit());
   }
-  if (launch) {
-    once('clpaints-pos-reader-' + sale.dataset.reference, () => location.assign(launch.href));
-  }
   let checking = false, attempts = 0, finished = false;
   const checkPayment = async () => {
     if (!verify || checking || finished || document.hidden) return;
@@ -45,7 +42,7 @@
         if (feedback) feedback.textContent = 'Payment was declined or cancelled. This sale has not been paid.';
         return;
       }
-      showPaymentState('pending', 'Waiting for card payment', 'SumUp has not confirmed payment yet. Check this sale before attempting another payment.');
+      showPaymentState('pending', 'Card payment unconfirmed', 'Check this sale with SumUp before attempting another payment.');
     } catch (_) {
       showPaymentState('pending', 'Payment confirmation unavailable', 'Check your connection. Do not take another payment until this sale has been checked.');
       if (feedback) feedback.textContent = 'Payment is not confirmed yet. Retrying automatically. Do not take another payment for this sale.';
@@ -53,8 +50,10 @@
     if (++attempts < 60) window.setTimeout(checkPayment, 2000);
     else if (feedback) feedback.textContent = 'Payment could not be confirmed. Use “Check payment with SumUp” to retry. Payment status is still unknown; check before taking another payment.';
   };
-  if (verify && !launch) checkPayment();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && verify) checkPayment(); });
+  if (verify && !launch) {
+    checkPayment();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPayment(); });
+  }
   if (sale?.dataset.paidConfirmed === 'true') {
     const deadline = Date.now() + 5000;
     const count = document.getElementById('pos-return-countdown');

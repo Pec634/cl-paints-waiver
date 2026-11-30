@@ -2,6 +2,7 @@ package com.clpaints.pos;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
+import androidx.lifecycle.Lifecycle;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -33,6 +34,10 @@ import java.math.BigDecimal;
 import com.sumup.merchant.reader.api.SumUpAPI;
 import com.sumup.merchant.reader.api.SumUpLogin;
 import com.sumup.merchant.reader.api.SumUpPayment;
+import com.sumup.merchant.reader.models.SavedCardReaderDetailsResult;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONTokener;
 
 public class MainActivity extends ComponentActivity {
     private WebView web;
@@ -48,6 +53,7 @@ public class MainActivity extends ComponentActivity {
     private static final int SUMUP_LOGIN = 201;
     private static final int SUMUP_CHECKOUT = 202;
     private static final int SUMUP_READER = 203;
+    private static final int SUMUP_PAIR_FOR_PAYMENT = 204;
     private static final int PINK = Color.rgb(245, 47, 131);
 
     @Override public void onCreate(Bundle state) {
@@ -118,7 +124,7 @@ public class MainActivity extends ComponentActivity {
         settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " CLPaintsPOSAndroid/0.2 SumUpNative/1");
+        settings.setUserAgentString(settings.getUserAgentString() + " CLPaintsPOSAndroid/" + BuildConfig.VERSION_NAME + " SumUpNative/2");
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
@@ -128,10 +134,8 @@ public class MainActivity extends ComponentActivity {
                 // Embedded HTTPS verification/payment frames are not top-level navigation.
                 if (!req.isForMainFrame()) return !"https".equalsIgnoreCase(req.getUrl().getScheme());
                 if ("sumupmerchant".equals(req.getUrl().getScheme())) {
-                    // The till's single payment tap prepares this trusted page,
-                    // which automatically opens the reader. The page restriction
-                    // and persisted transaction reference still prevent recharges.
-                    if (PortalPolicy.paymentPage(view.getUrl())) launchPayment(req.getUrl());
+                    String page = view.getUrl();
+                    if (req.hasGesture() && PortalPolicy.paymentPage(page)) launchPayment(req.getUrl(), page);
                     return true;
                 }
                 if (PortalPolicy.trusted(url)) return false;
@@ -150,7 +154,10 @@ public class MainActivity extends ComponentActivity {
             @Override public void onPageFinished(WebView view, String url) {
                 progress.setVisibility(View.GONE);
                 CookieManager.getInstance().flush();
-                if (!failed) { web.setVisibility(View.VISIBLE); errorPanel.setVisibility(View.GONE); }
+                if (!failed) {
+                    web.setVisibility(View.VISIBLE); errorPanel.setVisibility(View.GONE);
+                    openPreparedPayment(view, url);
+                }
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError error) {
                 if (req.isForMainFrame()) showError("We couldn't connect. Check your internet connection, then try again.");
@@ -230,50 +237,88 @@ public class MainActivity extends ComponentActivity {
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)); }
         catch (ActivityNotFoundException error) { toast("No app is available to open this link."); }
     }
-    private void launchPayment(Uri uri) {
-        String reference = uri.getQueryParameter("foreign-tx-id");
-        if (!"pay".equals(uri.getHost()) || !"/1.0".equals(uri.getPath())
+    private void openPreparedPayment(WebView view, String page) {
+        if (!PortalPolicy.paymentPage(page) || !page.equals(view.getUrl())) return;
+        // The top-level HTTPS response supplies the payment. No background deep link is needed.
+        view.evaluateJavascript("(() => { if (location.href !== " + JSONObject.quote(page) + ") return null; "
+                + "const link = document.querySelector('[data-reader-launch][data-native-auto]'); "
+                + "if (!link) return null; link.removeAttribute('data-native-auto'); return link.getAttribute('href'); })()", result -> {
+            if (result == null || failed || !page.equals(view.getUrl())
+                    || !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return;
+            try {
+                Object value = new JSONTokener(result).nextValue();
+                if (value instanceof String) launchPayment(Uri.parse((String) value), page);
+            } catch (JSONException error) {
+                readerNotice(page, "Could not open the card reader", "Tap Open card reader to try again.");
+            }
+        });
+    }
+    private void readerNotice(String page, String title, String detail) {
+        if (!page.equals(web.getUrl())) return;
+        web.evaluateJavascript("(() => { if (location.href !== " + JSONObject.quote(page) + ") return; "
+            + "const state = document.getElementById('pos-payment-state'); if (!state) return; "
+            + "state.querySelector('strong').textContent = " + JSONObject.quote(title) + "; "
+            + "state.querySelector('p').textContent = " + JSONObject.quote(detail) + "; })()", null);
+    }
+    private void launchPayment(Uri uri, String page) {
+        String reference = uri.isHierarchical() ? uri.getQueryParameter("foreign-tx-id") : null;
+        if (reference == null || !reference.matches("POS-[A-Za-z0-9_-]{20,50}")
+                || !"sumupmerchant".equals(uri.getScheme()) || !"pay".equals(uri.getHost()) || !"/1.0".equals(uri.getPath())
                 || !"GBP".equals(uri.getQueryParameter("currency"))
                 || !BuildConfig.APPLICATION_ID.equals(uri.getQueryParameter("app-id"))
                 || !"clpaintspos://sumup-callback".equals(uri.getQueryParameter("callback"))
-                || reference == null || !reference.matches("POS-[A-Za-z0-9_-]{20,50}")
                 || !ReaderPayment.validAmount(uri.getQueryParameter("total"))
                 || uri.getQueryParameter("affiliate-key") == null
                 || uri.getQueryParameter("affiliate-key").trim().isEmpty()
                 || uri.getQueryParameter("merchant-code") == null
                 || uri.getQueryParameter("merchant-code").trim().isEmpty()) {
-            toast("Payment setup does not match this POS app. Check the SumUp configuration."); return;
+            readerNotice(page, "Card reader setup needs attention", "The payment setup does not match this POS app. Ask a manager to check the SumUp configuration.");
+            return;
         }
-        if (pendingPayment != null) { toast("A reader payment is already being prepared."); return; }
+        if (pendingPayment != null) return;
         android.content.SharedPreferences prefs = getSharedPreferences("payments", MODE_PRIVATE);
         if (prefs.getBoolean(reference, false)) {
-            toast("This payment was already opened. Check its status with SumUp before taking another payment."); return;
+            readerNotice(page, "Card payment already opened", "Check this sale with SumUp before taking another payment.");
+            return;
         }
-        pendingSale = web.getUrl().replaceFirst("/start$", "");
-        pendingPayment = uri;
+        pendingSale = page.substring(0, page.length() - "/start".length());
         if (!prefs.edit().putString("lastSale", pendingSale).commit()) {
-            pendingPayment = null;
-            toast("Could not save the payment reference. Try again."); return;
+            readerNotice(page, "Could not save the payment reference", "Tap Open card reader to try again.");
+            return;
         }
+        pendingPayment = uri;
         if (!SumUpAPI.isLoggedIn()) {
+            readerNotice(page, "Sign in to SumUp", "Sign in to connect the Solo Lite and start the payment.");
             SumUpAPI.openLoginActivity(this, SumUpLogin.builder(uri.getQueryParameter("affiliate-key")).build(), SUMUP_LOGIN);
-        } else startReaderPayment();
+        } else startReaderPayment(true);
     }
-    private void startReaderPayment() {
+    private void startReaderPayment(boolean canPairReader) {
         if (pendingPayment == null) return;
         Uri uri = pendingPayment;
+        String page = pendingSale + "/start";
         com.sumup.merchant.reader.models.Merchant merchant = SumUpAPI.getCurrentMerchant();
         if (merchant == null || !uri.getQueryParameter("merchant-code").equals(merchant.getMerchantCode())
                 || merchant.getCurrency() != SumUpPayment.Currency.GBP) {
             pendingPayment = null;
-            toast("Wrong SumUp merchant or currency. Use More > Sign out of SumUp, then activate the reader and sign in to the configured GBP merchant.");
+            readerNotice(page, "Wrong SumUp account", "Use More > Sign out of SumUp, then open the card reader and sign in to the configured GBP merchant.");
             return;
         }
         String reference = uri.getQueryParameter("foreign-tx-id");
         android.content.SharedPreferences prefs = getSharedPreferences("payments", MODE_PRIVATE);
         if (prefs.getBoolean(reference, false)) {
             pendingPayment = null;
-            toast("This payment was already opened. Check its status with SumUp."); return;
+            readerNotice(page, "Card payment already opened", "Check this sale with SumUp before taking another payment.");
+            return;
+        }
+        if (SumUpAPI.getSavedCardReaderDetails() instanceof SavedCardReaderDetailsResult.NoSavedReader) {
+            if (canPairReader) {
+                readerNotice(page, "Connect your Solo Lite", "Choose your reader in SumUp and return to the till when it is paired.");
+                SumUpAPI.openCardReaderPage(this, SUMUP_PAIR_FOR_PAYMENT);
+            } else {
+                pendingPayment = null;
+                readerNotice(page, "Card reader needs pairing", "Turn on Bluetooth, allow nearby-device permissions and tap Open card reader to try again.");
+            }
+            return;
         }
         SumUpPayment payment = SumUpPayment.builder()
             .total(new BigDecimal(uri.getQueryParameter("total")))
@@ -286,9 +331,11 @@ public class MainActivity extends ComponentActivity {
         // Persist the attempt before invoking checkout. An interruption must never auto-charge again.
         if (!prefs.edit().putBoolean(reference, true).commit()) {
             pendingPayment = null;
-            toast("Could not save the payment attempt. No reader payment was started."); return;
+            readerNotice(page, "Could not save the payment attempt", "Tap Open card reader to try again.");
+            return;
         }
         pendingPayment = null;
+        readerNotice(page, "Opening card reader", "Follow the prompts in SumUp to connect the Solo Lite and take payment.");
         SumUpAPI.checkout(this, payment, SUMUP_CHECKOUT);
     }
     private void handlePaymentReturn(Intent intent) {
@@ -322,11 +369,15 @@ public class MainActivity extends ComponentActivity {
         super.onActivityResult(request, result, data);
         if (request == SUMUP_LOGIN) {
             if (data != null && data.getIntExtra(SumUpAPI.Response.RESULT_CODE, -1)
-                    == SumUpAPI.Response.ResultCode.SUCCESSFUL && SumUpAPI.isLoggedIn()) startReaderPayment();
+                    == SumUpAPI.Response.ResultCode.SUCCESSFUL && SumUpAPI.isLoggedIn()) startReaderPayment(true);
             else {
                 pendingPayment = null;
-                toast("SumUp sign-in was not completed. No reader payment was started. Tap Activate card reader to try sign-in again.");
+                readerNotice(pendingSale + "/start", "SumUp sign-in incomplete", "Tap Open card reader to try signing in again.");
             }
+            return;
+        }
+        if (request == SUMUP_PAIR_FOR_PAYMENT) {
+            startReaderPayment(false);
             return;
         }
         if (request == SUMUP_CHECKOUT) {
@@ -334,7 +385,11 @@ public class MainActivity extends ComponentActivity {
             String sale = getSharedPreferences("payments", MODE_PRIVATE).getString("lastSale", PortalPolicy.HOME);
             load(sale);
             // SDK results are advisory. The authenticated server verifies the exact transaction.
-            toast("Reader payment finished. Checking payment with SumUp.");
+            int code = data == null ? -1 : data.getIntExtra(SumUpAPI.Response.RESULT_CODE, -1);
+            if (code == SumUpAPI.Response.ResultCode.ERROR_PERMISSION_DENIED
+                    || code == SumUpAPI.Response.ResultCode.ERROR_CARD_READER_SETTINGS_OFF) {
+                toast("Check Bluetooth and the POS app’s nearby-device permissions. The till is checking the sale with SumUp.");
+            } else toast("Checking the card payment with SumUp.");
             return;
         }
         if (request == PICK_FILE && fileCallback != null) {

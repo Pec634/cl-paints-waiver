@@ -642,7 +642,7 @@ class PosLibraryTest(unittest.TestCase):
         for configured in (False,True):
             with patch.dict(os.environ,SUMUP_API_KEY='secret-test-value' if configured else '',
                     SUMUP_MERCHANT_CODE='MERCHANT' if configured else '',SUMUP_POS_AFFILIATE_KEY='affiliate-test-value' if configured else ''):
-                page=self.client.get('/admin/pos')
+                page=self.client.get('/admin/pos', headers={'User-Agent': 'CLPaintsPOSAndroid/0.3.0 SumUpNative/2'})
                 self.assertNotIn(b'secret-test-value',page.data)
                 if not configured:
                     self.assertIn(b'SUMUP_POS_AFFILIATE_KEY',page.data)
@@ -654,7 +654,7 @@ class PosLibraryTest(unittest.TestCase):
                     document.querySelector('[data-product-id]').click();
                     assert(card.disabled===EXPECTED_DISABLED,'card availability ignores server setup');
                     assert(card.classList.contains('pos-card-ready')===!EXPECTED_DISABLED,'ready card button not highlighted');
-                    assert(document.getElementById('pos-card-status').textContent.includes(EXPECTED_DISABLED?'incomplete':'ready'),'card readiness explanation missing');
+                    assert(document.getElementById('pos-card-status').textContent.includes(EXPECTED_DISABLED?'until SumUp is configured':'ready'),'card readiness explanation missing');
                     if (!EXPECTED_DISABLED) {
                         let method;
                         const form=document.getElementById('pos-checkout');
@@ -1257,7 +1257,7 @@ class PosLibraryTest(unittest.TestCase):
             self.assertEqual(sale.status,'Awaiting verification')
             self.assertIn(b'sumupmerchant://pay/1.0?',response.data)
             self.assertIn(b'merchant-code=MERCHANT',response.data)
-            self.assertIn(b'Open SumUp and take',response.data)
+            self.assertIn(b'Open card reader',response.data)
             self.assertNotIn(b'private-key',response.data)
             self.assertLessEqual(len(sale.status),self.Sale.__table__.c.status.type.length)
             repeated=self.client.post(f'/admin/pos/sales/{sale.id}/start',data={'csrf_token':'token'})
@@ -1273,10 +1273,10 @@ class PosLibraryTest(unittest.TestCase):
                 items=json.dumps([dict(name='Painting',quantity=2,price='7.50')])))
             sale=self.Sale.query.one()
             response=self.client.post(f'/admin/pos/sales/{sale.id}/start',data={'csrf_token':'token'},
-                headers={'User-Agent':'CLPaintsPOSAndroid/0.2 SumUpNative/1'})
+                headers={'User-Agent':'CLPaintsPOSAndroid/0.3.0 SumUpNative/2'})
             self.assertEqual(response.status_code,200)
-            self.assertIn(b'Activate card reader and take',response.data)
-            self.assertNotIn(b'Open SumUp and take',response.data)
+            self.assertIn(b'Opening card reader',response.data)
+            self.assertIn(b'data-reader-launch data-native-auto="true"',response.data)
             uri=unescape(re.search(r'href="(sumupmerchant:[^"]+)"',response.get_data(as_text=True)).group(1))
             parameters=parse_qs(urlparse(uri).query)
             self.assertEqual(parameters['total'],['15.00'])

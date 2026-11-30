@@ -196,30 +196,26 @@ The debug APK uses `com.clpaints.pos.preview`; release uses `com.clpaints.pos`.
 Register the matching ID and update the server setting before switching builds.
 Only the affiliate key is passed to the device; the API key stays on the server.
 
-Install the updated POS APK over the existing preview. Tap **Pay with Solo Lite**
-once on the till: the sale is prepared and the reader opens automatically. On first
-use the embedded SumUp SDK asks you to sign in; use the intended CL Paints
-merchant's account. Allow the SDK's Bluetooth / nearby-device and location
-permissions when requested, turn on Bluetooth and select the Solo Lite. The
+Install the updated POS APK over the existing preview. Tap **Card** on the till to
+prepare the sale and open the reader. If the SumUp screen stays closed, tap
+**Open card reader** on the sale. On first use, sign in to the intended CL Paints
+merchant's SumUp account. If there is no saved reader, the app opens SumUp's reader
+settings. Turn on Bluetooth, allow the requested permissions, select the Solo Lite
+and return from reader settings to continue the same sale. The
 app checks the SDK merchant code and GBP currency against the server before
 starting checkout. A mismatched account is blocked before charging; use
 **More > Sign out of SumUp**, then activate the reader and sign in again.
 
-Payments now use the native SumUp reader SDK 7.1.0, which supports Solo Lite
-and the existing Android Gradle Plugin 8 toolchain. SDK 7.2 requires an AGP 9
-toolchain upgrade. SumUp's own payment UI appears within the POS application;
-there is no switch to the separate SumUp app. Reader connection, battery,
+Payments use the native SumUp reader SDK 7.1.0. SumUp's payment UI appears
+within the POS application. Reader connection, battery,
 firmware updates and pairing are available under **More > SumUp card reader**
 after sign-in. Native merchant login uses the account's default merchant; use a
 managed user for the intended merchant if the account has multiple merchants.
 The SDK handles login credentials, not the portal. No API secret is in the APK.
 
-The HTTPS preparation page still provides the legacy Payment Switch URI for
-older APKs. The updated APK intercepts that URI only from a trusted prepared-sale
-page, validates it, and invokes native checkout automatically after the till's payment tap.
-Deploy the server update before using the new APK: the payment request now
-includes the intended merchant code. The server environment variable names
-and preview application ID are unchanged.
+Deploy the server update before using the new APK. After the till prepares a sale,
+the Android app opens SumUp from the trusted payment page. Earlier POS APKs can
+use the **Open card reader** link on that page.
 
 After checkout, payment is checked automatically with SumUp. A verified success
 shows **Payment successful** and the amount paid for five seconds before returning
@@ -240,7 +236,7 @@ before creating a replacement; the original remains pending rather than charging
 
 ## Build and install
 
-From `android-client`, with JDK 17 and Android SDK 36:
+From `android-client`, with JDK 21 and Android SDK 36:
 
 ```powershell
 .\gradlew.bat :pos:testDebugUnitTest :pos:lintDebug :pos:assembleDebug

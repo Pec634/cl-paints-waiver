@@ -99,7 +99,8 @@ class PosTest(unittest.TestCase):
         response=self.create('Card')
         self.assertIn('start_reader=1',response.location)
         sale=main.PosSale.query.one();path=f'/admin/pos/sales/{sale.id}'
-        self.assertIn(b'data-auto-start="true"',self.admin.get(response.location).data)
+        headers = {'User-Agent': 'CLPaintsPOSAndroid/0.3.0 SumUpNative/2'}
+        self.assertIn(b'data-auto-start="true"',self.admin.get(response.location, headers=headers).data)
         start=self.admin.post(path+'/start',data={'csrf_token':'admin-token'})
         self.assertIn(b'data-reader-launch',start.data)
         self.assertIn(b'skip-screen-success=true',start.data)
@@ -155,6 +156,20 @@ class PosTest(unittest.TestCase):
         with patch.dict(os.environ, SUMUP_POS_AFFILIATE_KEY=''):
             self.create('Card')
         self.assertEqual(main.PosSale.query.count(), 0)
+
+    def test_reader_minimum_is_enforced_before_preparing_a_card_sale(self):
+        items = json.dumps([dict(name='Face painting', quantity=1, price='0.99')])
+        response = self.create('Card', items=items)
+        self.assertIn(b'Card payments start at', self.admin.get(response.location).data)
+        self.assertEqual(main.PosSale.query.count(), 0)
+
+        self.create('Card')
+        sale = main.PosSale.query.one()
+        sale.amount = '0.99'
+        main.db.session.commit()
+        response = self.admin.post(f'/admin/pos/sales/{sale.id}/start', data={'csrf_token': 'admin-token'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(sale.status, 'Ready')
 
 
 if __name__ == '__main__':

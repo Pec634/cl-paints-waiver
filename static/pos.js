@@ -287,19 +287,24 @@
     });
     document.dispatchEvent(new CustomEvent('pos-basket-updated', {detail:{waiver:waiver?.label || ''}}));
     for (const control of get('pos-checkout').elements) {
-      if (control.tagName === 'BUTTON') control.disabled = !items.length || total > 9999999 || control.dataset.unconfigured === 'true';
+      if (control.tagName === 'BUTTON') control.disabled = !items.length || total > 9999999;
     }
     get('pos-reward-complete').hidden = !freeSale;
     get('pos-cash-open').hidden = freeSale;
     if (freeSale) closeCash();
     const card=get('pos-card-pay');
     if(card){
+      const unavailable = card.dataset.readerUnavailable === 'true';
+      const unconfigured = card.dataset.unconfigured === 'true';
       card.hidden = freeSale;
+      card.disabled ||= unavailable || unconfigured || total < 100;
       get('pos-card-status').hidden = freeSale;
       card.classList.toggle('pos-card-ready',!card.disabled);
-      card.textContent=card.dataset.unconfigured==='true' ? 'Card setup required' : 'Pay with Solo Lite';
-      get('pos-card-status').textContent=card.dataset.unconfigured==='true' ? 'Card payment unavailable: SumUp setup is incomplete on the website server.' :
-        !items.length ? 'Add an item to enable card payment.' : total>9999999 ? 'The basket exceeds the maximum sale amount.' : 'Card payment is ready. SumUp will open on this Android device.';
+      get('pos-card-status').textContent = unconfigured ? 'Card payment is unavailable until SumUp is configured on the website server.' :
+        unavailable ? 'Open the CL Paints POS Android app to take card payments.' :
+        !items.length ? 'Add an item to enable card payment.' :
+        total < 100 ? 'Card payments start at £1.00.' :
+        total > 9999999 ? 'The basket exceeds the maximum sale amount.' : 'Card payment is ready.';
     }
     if (!items.length) closeCash();
     updateCash();

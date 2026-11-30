@@ -752,8 +752,11 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 method = 'Loyalty'
             elif method == 'Loyalty':
                 raise ValueError('Choose a payment method for the remaining balance.')
-            if method == 'Card' and not configured():
-                raise ValueError('SumUp reader payments need configuration before use.')
+            if method == 'Card':
+                if not configured():
+                    raise ValueError('SumUp reader payments need configuration before use.')
+                if total < Decimal('1.00'):
+                    raise ValueError('Card payments start at £1.00.')
             tender = parse_tender(request.form.get('cash_tender', ''), total) if method == 'Cash' else None
             if method != 'Card':
                 take_stock(items)
@@ -831,6 +834,9 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         sale = db.get_or_404(Sale, sale_id)
         if not configured() or sale.merchant != os.getenv('SUMUP_MERCHANT_CODE'):
             abort(409)
+        if sale.status == 'Ready' and sale.amount < Decimal('1.00'):
+            flash('Card payments start at £1.00.', 'error')
+            return redirect(url_for('pos_home'))
         # A lost response must never silently create a second card charge.
         cutoff = datetime.utcnow() - timedelta(seconds=30)
         changed = Sale.query.filter_by(id=sale.id, method='Card', status='Ready').filter(

@@ -4,6 +4,10 @@ import test_pos as fixtures
 import test_native_form_browser as browser_helpers
 
 
+ANDROID_TILL = {'User-Agent': 'Mozilla/5.0 CLPaintsPOSAndroid/0.3 SumUpNative/2'}
+LEGACY_ANDROID_TILL = {'User-Agent': 'Mozilla/5.0 CLPaintsPOSAndroid/0.2 SumUpNative/1'}
+
+
 @unittest.skipUnless(browser_helpers.EDGE.is_file(), 'Microsoft Edge is not installed')
 class PosBrowserTest(unittest.TestCase):
     def setUp(self):
@@ -13,19 +17,61 @@ class PosBrowserTest(unittest.TestCase):
     def tearDown(self):
         self.fixture.tearDown()
 
+    def test_card_button_requires_android_till(self):
+        admin = self.fixture.admin
+        admin.post('/admin/pos/library', data=dict(csrf_token='admin-token', name='Face paint', price='7.50'))
+        browser = browser_helpers.NativeFormBrowserTest.browser
+        for headers, unavailable in (({}, True), (ANDROID_TILL, False)):
+            with self.subTest(headers=headers):
+                markup = admin.get('/admin/pos', headers=headers).data
+                browser(self, markup, '''
+                    document.querySelector('.pos-product').click();
+                    const button = document.getElementById('pos-card-pay');
+                    assert(button.textContent.trim() === 'Card', 'Card button must keep its till label');
+                    assert(button.disabled === window.readerUnavailable, 'Only the Android till can start card payments');
+                    if (window.readerUnavailable) {
+                        const status = document.getElementById('pos-card-status');
+                        assert(status.textContent.includes('Open the CL Paints POS Android app to take card payments.'), 'Browser users need reader instructions');
+                    }
+                ''', setup=f'window.readerUnavailable={str(unavailable).lower()};')
+
     def test_card_auto_start_and_automatic_verification(self):
         response=self.fixture.create('Card')
         helper=browser_helpers.NativeFormBrowserTest.browser
-        helper(self,self.fixture.admin.get(response.location).data, '''
+        self.assertNotIn(b'data-reader-start', self.fixture.admin.get(response.location).data)
+        helper(self,self.fixture.admin.get(response.location, headers=ANDROID_TILL).data, '''
             assert(window.readerStarts===1,'Reader preparation should start without a second tap');
         ''',setup="window.readerStarts=0;HTMLFormElement.prototype.requestSubmit=function(){window.readerStarts++;};")
         sale=fixtures.main.PosSale.query.one();path=f'/admin/pos/sales/{sale.id}'
-        self.fixture.admin.post(path+'/start',data={'csrf_token':'admin-token'})
+        self.fixture.admin.post(path+'/start',data={'csrf_token':'admin-token'}, headers=ANDROID_TILL)
         helper(self,self.fixture.admin.get(path).data, '''
             await new Promise(resolve=>setTimeout(resolve,0));
             assert(window.verifyCalls===1,'Payment must be verified automatically');
             assert(location.hash==='#verified-payment','Verified payment must open the confirmation');
         ''',setup="window.verifyCalls=0;window.fetch=async(url,options)=>{window.verifyCalls++;if(options.method!=='POST'||options.headers.Accept!=='application/json')throw Error('Unsafe payment check');return {ok:true,redirected:false,json:async()=>({status:'Paid',next_url:'#verified-payment'})};};")
+
+    def test_prepared_card_page_hands_off_in_android_with_manual_fallback(self):
+        admin = self.fixture.admin
+        browser = browser_helpers.NativeFormBrowserTest.browser
+        for headers, token, native in ((ANDROID_TILL, 'a' * 24, True), (LEGACY_ANDROID_TILL, 'b' * 24, False)):
+            with self.subTest(headers=headers):
+                self.fixture.create('Card', sale_token=token)
+                sale = fixtures.main.PosSale.query.filter_by(reference='POS-' + token).one()
+                page = admin.post(f'/admin/pos/sales/{sale.id}/start', data={'csrf_token': 'admin-token'}, headers=headers)
+                self.assertIn(b'sumupmerchant://pay/1.0?', page.data)
+                # Give the manual link an observable browser target without starting a checkout.
+                markup = page.data.replace(b'sumupmerchant://pay/1.0?', b'#reader-launch?')
+                browser(self, markup, '''
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                    const launch = document.querySelector('[data-reader-launch]');
+                    assert(launch.hasAttribute('data-native-auto') === window.nativeReader, 'Only the current till app can launch from the prepared page');
+                    if (window.nativeReader) {
+                        assert(document.getElementById('pos-payment-state').textContent.includes('Opening card reader'), 'Prepared page should explain the reader handoff');
+                    }
+                    assert(location.hash === '', 'The prepared page must not navigate to the reader link by itself');
+                    launch.click();
+                    assert(location.hash.startsWith('#reader-launch?'), 'The reader link must remain available for a manual tap');
+                ''', setup=f'window.nativeReader={str(native).lower()};')
 
     def test_paid_screen_waits_five_seconds_and_matches_portal_colours(self):
         self.fixture.create('Card');sale=fixtures.main.PosSale.query.one()

@@ -30,7 +30,8 @@ final class PortalPolicy {
 
     static boolean paymentPage(String value) {
         if (!trusted(value)) return false;
-        String path = URI.create(value).getPath();
-        return path != null && path.matches("/admin/pos/sales/[0-9]+/start");
+        URI uri = URI.create(value);
+        return uri.getRawQuery() == null && uri.getRawFragment() == null
+            && uri.getRawPath().matches("/admin/pos/sales/[0-9]+/start");
     }
 }

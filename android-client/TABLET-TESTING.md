@@ -36,9 +36,10 @@ account or email provider is configured correctly.
 
 ## Reader flow (performed by the merchant with an agreed test amount)
 
-1. Create a card sale, prepare it and tap **Activate card reader and take ...**
-   once. Confirm checkout stays within CL Paints POS, complete the reader payment
-   and check payment verification. Test wrong-merchant sign-in (must block before
+1. Add an item and tap **Card** once. Confirm the SumUp screen opens within
+   CL Paints POS. With no saved reader, pair the Solo Lite and return from reader
+   settings to continue the same sale. Complete the reader payment and check
+   payment verification. Test wrong-merchant sign-in (must block before
    checkout), cancelled sign-in (must allow sign-in retry), denied reader
    permissions, approval, decline and cancellation. No result may mark a sale
    paid before the server verifies it.
