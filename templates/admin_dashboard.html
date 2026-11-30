@@ -5,6 +5,7 @@
     {% include '_admin_sidebar.html' %}
     <main class="dashboard-main">
         <header class="top"><div><small>CL PAINTS MANAGEMENT SYSTEM</small><h1>Dashboard</h1><p>Your daily overview, with the next steps ready to hand.</p></div><div class="dashboard-date"><span id="dashboardDate">{{ today.strftime('%A, %d %B %Y') }}</span><time id="dashboardClock" aria-label="Current UK time"></time></div></header>
+        {% if passkeys_enabled %}<section class="panel admin-biometric-setup" aria-label="Biometric sign-in setup"><h2>Fingerprint / Face ID sign-in</h2><p>Set up biometric sign-in for your admin account on this device.</p><a class="btn primary" href="{{ url_for('portal_passkeys', role='owner') }}">Set up biometric sign-in</a></section>{% endif %}
         <details class="dashboard-quick">
             <summary>Quick actions</summary>
             <nav aria-label="Quick actions">

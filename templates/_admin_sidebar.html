@@ -67,9 +67,10 @@
         {% endif %}
         <hr class="admin-nav-divider">
         {% if staff_portal %}
-        {% if passkeys_enabled and staff_passkeys_allowed %}<a href="{{ url_for('portal_passkeys', role='staff') }}">Manage passkeys</a>{% endif %}
+        {% if passkeys_enabled and staff_passkeys_allowed %}<a href="{{ url_for('portal_passkeys', role='staff') }}">Biometric sign-in / passkeys</a>{% endif %}
         <form method="post" action="{{ url_for('pos_staff_logout') }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button class="btn">Sign out</button></form>
         {% else %}
+        {% if passkeys_enabled %}<a href="{{ url_for('portal_passkeys', role='owner') }}">Biometric sign-in / passkeys</a>{% endif %}
         <a href="{{ url_for('admin_logout') }}">Logout</a>
         {% endif %}
     </nav>

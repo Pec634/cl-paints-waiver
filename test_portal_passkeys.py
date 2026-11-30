@@ -141,11 +141,22 @@ class PortalPasskeysTest(unittest.TestCase):
         for path in ('/client/login','/admin/login','/admin/owner-login'):
             self.assertIn(b'data-passkey-action', self.client.get(path,base_url=ORIGIN).data)
         self.assertNotIn(b'data-passkey-action',self.client.get('/admin/pos/staff/login',base_url=ORIGIN).data)
-        self.assertEqual(self.client.get('/.well-known/assetlinks.json',base_url=ORIGIN).get_json(),[])
-        for agent in ('CLPaintsAndroid/0.1','CLPaintsPOSAndroid/0.2 SumUpNative/1'):
+        associations=self.client.get('/.well-known/assetlinks.json',base_url=ORIGIN).get_json()
+        self.assertEqual([row['target']['package_name'] for row in associations],['com.clpaints.client.preview'])
+        for agent in ('CLPaintsPOSAndroid/0.2 SumUpNative/1',):
             headers={'User-Agent':agent}
             self.assertNotIn(b'data-passkey-action',self.client.get('/client/login',base_url=ORIGIN,headers=headers).data)
             self.assertEqual(self.client.post('/auth/passkeys/client/signin/start',base_url=ORIGIN,headers=headers,json={}).status_code,404)
+        self.assertIn(b'data-passkey-action',self.client.get('/client/login',base_url=ORIGIN,headers={'User-Agent':'CLPaintsAndroid/0.2'}).data)
+
+    def test_owner_app_has_visible_setup_button_and_menu_link(self):
+        self.session('owner')
+        response=self.client.get('/admin/dashboard',base_url=ORIGIN,headers={'User-Agent':'CLPaintsAndroid/0.2'})
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b'admin-biometric-setup',response.data)
+        self.assertIn(b'Set up biometric sign-in',response.data)
+        self.assertIn(b'Biometric sign-in / passkeys',response.data)
+        self.assertEqual(self.client.get('/account/passkeys/owner',base_url=ORIGIN,headers={'User-Agent':'CLPaintsAndroid/0.2'}).status_code,200)
 
     def test_till_only_staff_cannot_enrol_or_use_existing_passkeys(self):
         self.register('staff')

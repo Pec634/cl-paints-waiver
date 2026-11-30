@@ -78,7 +78,13 @@ class PasskeyBrowserTest(unittest.TestCase):
                         cookie=fixture.client.get_cookie(main.app.config['SESSION_COOKIE_NAME'],domain='localhost')
                         command('Network.clearBrowserCookies')
                         command('Network.setCookie',dict(name=main.app.config['SESSION_COOKIE_NAME'],value=cookie.value,url=origin,secure=True,httpOnly=True))
-                        command('Page.navigate',dict(url=origin+'/account/passkeys/'+role))
+                        if role=='owner':
+                            command('Network.setUserAgentOverride',dict(userAgent='Mozilla/5.0 CLPaintsAndroid/0.2'))
+                            command('Page.navigate',dict(url=origin+'/admin/dashboard'))
+                            wait_for("!!document.querySelector('.admin-biometric-setup a')")
+                            evaluate("document.querySelector('.admin-biometric-setup a').click()")
+                        else:
+                            command('Page.navigate',dict(url=origin+'/account/passkeys/'+role))
                         wait_for("document.querySelector('[data-passkey-action][data-operation=enrol]')?.hidden === false")
                         evaluate("document.querySelector('[name=passkey_name]').value='Browser test';document.querySelector('[data-passkey-action]').click()")
                         wait_for("document.querySelector('main')?.textContent.includes('Browser test') && document.querySelector('[data-passkey-action]')?.disabled === false")

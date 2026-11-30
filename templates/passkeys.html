@@ -2,7 +2,8 @@
 {% from '_passkey_button.html' import passkey_button with context %}
 {% macro management() %}
 <section class="panel">
-  <h1>Passkeys</h1>
+  <h1>Biometric sign-in</h1>
+  <p>Add a passkey to use your fingerprint, face recognition or device screen lock.</p>
   <p>Use your device’s face recognition, fingerprint or screen lock to sign in. Staff should use a personal device or a security key.</p>
   <p>First sign in using your usual method, then choose <strong>Add a passkey</strong> and approve your device’s prompt. Next time, choose <strong>Sign in with a passkey</strong> on the login page. Your email code or staff PIN still works if you lose access to this device.</p>
   <p>Passkeys for this portal are registered to {{ passkey_origin }}.</p>

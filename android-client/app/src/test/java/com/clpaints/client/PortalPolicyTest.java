@@ -8,9 +8,9 @@ public class PortalPolicyTest {
         assertFalse(PortalPolicy.trusted(null));
         assertTrue(PortalPolicy.trusted(PortalPolicy.HOME));
         assertTrue(PortalPolicy.trusted("https://clpaints.com/client/bookings/4"));
-        for (String url : new String[]{"http://my.clpaints.com/client/", "https://my.clpaints.com.evil.test/",
-                "https://evil.test@my.clpaints.com/", "https://my.clpaints.com:8443/", "file:///etc/passwd",
-                "javascript:alert(1)", "not a URL", "https://my.clpaints.com@evil.test/"}) {
+        for (String url : new String[]{"http://cl-paints-waiver.onrender.com/client/", "https://cl-paints-waiver.onrender.com.evil.test/",
+                "https://evil.test@cl-paints-waiver.onrender.com/", "https://cl-paints-waiver.onrender.com:8443/", "file:///etc/passwd",
+                "javascript:alert(1)", "not a URL", "https://cl-paints-waiver.onrender.com@evil.test/"}) {
             assertFalse(url, PortalPolicy.trusted(url));
         }
     }

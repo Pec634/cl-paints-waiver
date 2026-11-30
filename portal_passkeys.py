@@ -41,7 +41,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     login_pages = {'client': 'client.login', 'staff': 'admin_login', 'owner': 'admin_owner_login'}
 
     def native_app():
-        return any(marker in request.user_agent.string for marker in ('CLPaintsAndroid/', 'CLPaintsPOSAndroid/'))
+        return 'CLPaintsPOSAndroid/' in request.user_agent.string
 
     def configuration():
         try:
@@ -118,8 +118,10 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
 
     @app.get('/.well-known/assetlinks.json')
     def passkey_assetlinks():
-        # Biometric sign-in is limited to the browser portals, not native apps.
-        return jsonify([])
+        # The general portal app can authenticate clients/admins; the POS app cannot.
+        return jsonify([dict(relation=['delegate_permission/common.get_login_creds'], target=dict(
+            namespace='android_app', package_name='com.clpaints.client.preview',
+            sha256_cert_fingerprints=['1C:A0:CC:FD:26:73:2F:46:2A:60:CC:07:64:3E:AB:A9:82:04:76:00:99:29:86:3F:89:C7:7E:8B:DC:58:1D:99']))])
 
     @app.post('/auth/passkeys/<role>/<operation>/<phase>')
     @guard

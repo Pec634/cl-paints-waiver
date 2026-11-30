@@ -5,9 +5,9 @@ import java.util.Set;
 
 /** Keep authenticated pages on our exact HTTPS origins. */
 final class PortalPolicy {
-    static final String HOME = "https://my.clpaints.com/client/";
+    static final String HOME = "https://cl-paints-waiver.onrender.com/client/";
     private static final Set<String> HOSTS = new java.util.HashSet<>(java.util.Arrays.asList(
-        "my.clpaints.com", "clpaints.com", "www.clpaints.com"));
+        "cl-paints-waiver.onrender.com", "clpaints.com", "www.clpaints.com"));
 
     static boolean trusted(String value) {
         if (value == null) return false;
