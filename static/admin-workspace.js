@@ -1,6 +1,18 @@
 (() => {
   const main = document.querySelector('.admin main');
   if (!main) return;
+  const workspace = main.closest('.admin'), mobileHeader = workspace.querySelector(':scope > aside');
+  if (mobileHeader) {
+    const syncHeaderOffset = () => {
+      const sticky = getComputedStyle(mobileHeader).position === 'sticky';
+      workspace.style.setProperty('--portal-mobile-header-height', sticky && matchMedia('(max-width:800px)').matches ? `${Math.ceil(mobileHeader.getBoundingClientRect().height)}px` : '0px');
+    };
+    if (window.ResizeObserver) new ResizeObserver(syncHeaderOffset).observe(mobileHeader);
+    window.addEventListener('resize', syncHeaderOffset);
+    document.addEventListener('DOMContentLoaded', syncHeaderOffset);
+    mobileHeader.addEventListener('click', () => requestAnimationFrame(syncHeaderOffset));
+    requestAnimationFrame(syncHeaderOffset);
+  }
   const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {} };
   // Remember only report filter preferences, never client search terms or record data.

@@ -31,6 +31,32 @@ class BrowserChecks:
 
 @unittest.skipUnless(EDGE.is_file(), 'Microsoft Edge is not installed')
 class AdminPolishBrowserTest(unittest.TestCase):
+    def test_mobile_toolbar_stays_below_navigation_when_scrolling(self):
+        markup=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/portal-experience.css"><link rel="stylesheet" href="/static/admin-workspace.css"></head><body>
+        <div class="admin"><aside><div class="brand">CL Paints</div><nav><a href="/admin/dashboard">Dashboard</a><a href="/admin/bookings">Bookings</a></nav></aside><main>
+        <nav class="portal-admin-toolbar"><a class="btn" href="#notifications">Notifications</a><a class="btn" href="#search">Search all records</a><a class="btn" href="#calendar">Calendar</a></nav>
+        <section style="height:2500px">Records</section></main></div>
+        <script src="/static/waiver.js"></script><script src="/static/admin-workspace.js" defer></script></body></html>'''
+        for width in (390,800,1280):
+            with self.subTest(width=width):
+                BrowserChecks.browser(self,markup, '''
+                    const frame=()=>new Promise(resolve=>setTimeout(resolve,80));
+                    await frame();window.scrollTo(0,500);await frame();
+                    const header=document.querySelector('.admin > aside'),toolbar=document.querySelector('.portal-admin-toolbar');
+                    if(innerWidth<=800){
+                        const verify=()=>{
+                            const nav=header.getBoundingClientRect(),bar=toolbar.getBoundingClientRect();
+                            assert(bar.top>=nav.bottom-1,'Toolbar overlaps mobile navigation');
+                            const top=document.elementFromPoint(nav.left+nav.width/2,Math.max(1,nav.top+10));
+                            assert(header.contains(top),'Toolbar covers the top navigation');
+                        };
+                        verify();document.querySelector('.admin-menu-toggle').click();await frame();verify();
+                        document.querySelector('.admin-menu-toggle').click();await frame();verify();
+                        assert(getComputedStyle(toolbar).position==='sticky','Toolbar should stay available beneath navigation');
+                    }else assert(getComputedStyle(toolbar).position!=='sticky','Desktop toolbar should retain its normal layout');
+                ''',width=width)
+
     def test_workspace_controls_at_desktop_and_phone_widths(self):
         rows = ''.join('<tr><td>Record %s</td><td>Details</td></tr>' % i for i in range(80))
         markup = ('''<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
