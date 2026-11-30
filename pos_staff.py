@@ -77,7 +77,8 @@ class PosAccess:
             session.clear()
             if request.is_json or request.headers.get('Accept')=='application/json':
                 return {'error':'Your staff session has ended. Sign in with your PIN again.'},401
-            return redirect(url_for('pos_staff_login',expired=1))
+            login = 'admin_login' if not request.path.startswith('/admin/pos') and 'admin_login' in self.app.view_functions else 'pos_staff_login'
+            return redirect(url_for(login,expired=1))
         if request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1':
             session['pos_last_activity']=now
         session.setdefault('client_csrf',secrets.token_urlsafe(32))
@@ -144,7 +145,7 @@ class PosAccess:
 
         @app.get('/admin/staff/login')
         def staff_portal_login():
-            return redirect(url_for('pos_staff_login'))
+            return redirect(url_for('admin_login' if 'admin_login' in app.view_functions else 'pos_staff_login'))
 
         @app.route('/admin/pos/staff/login', methods=['GET','POST'])
         def pos_staff_login():

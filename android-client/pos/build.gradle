@@ -24,9 +24,6 @@ android {
 }
 dependencies {
     implementation 'androidx.activity:activity:1.10.1'
-    implementation 'androidx.webkit:webkit:1.14.0'
-    implementation 'androidx.credentials:credentials:1.5.0'
-    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
     // 7.1 supports target 36 and the existing AGP 8 build; 7.2 requires AGP 9.
     implementation 'com.sumup:merchant-sdk:7.1.0'
     // Keep the SDK's Compose UI versions available to lint's test classpath too.

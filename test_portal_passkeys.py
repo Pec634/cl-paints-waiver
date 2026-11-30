@@ -30,7 +30,7 @@ class PortalPasskeysTest(unittest.TestCase):
         self.client = main.app.test_client()
         self.account = main.ClientAccount(email='passkey@example.com', first_name='Test', last_name='Client')
         staff_model = main.pos_staff_models[0]
-        self.staff = staff_model(username='passkey-staff', name='Passkey Staff', role='cashier', enabled=True,
+        self.staff = staff_model(username='passkey-staff', name='Passkey Staff', role='cashier', enabled=True, permissions_json=json.dumps(['bookings']),
             password_hash=generate_password_hash('test-password'), pin_hash=generate_password_hash('1234'), pin_digest='test-passkey-pin')
         main.db.session.add_all([self.account, self.staff]); main.db.session.commit()
         self.private_key = ec.generate_private_key(ec.SECP256R1())
@@ -137,28 +137,23 @@ class PortalPasskeysTest(unittest.TestCase):
         main.PortalPasskey.query.delete();main.db.session.commit()
         self.assertEqual(self.post('staff','signin','finish',assertion).status_code,400)
 
-    def test_android_association_validates_certificates_and_packages(self):
-        fingerprint=':'.join(['AB']*32)
-        with patch.dict(os.environ,ANDROID_PASSKEY_CERTIFICATES=json.dumps({'com.clpaints.pos':[fingerprint]})):
-            result=self.client.get('/.well-known/assetlinks.json',base_url=ORIGIN)
-            self.assertEqual(result.status_code,200)
-            self.assertEqual(result.get_json()[0]['target']['sha256_cert_fingerprints'],[fingerprint])
-        for value in ('{"evil.app":["AA"]}','{"com.clpaints.pos":["bad"]}','[]'):
-            with patch.dict(os.environ,ANDROID_PASSKEY_CERTIFICATES=value):
-                self.assertEqual(self.client.get('/.well-known/assetlinks.json',base_url=ORIGIN).status_code,503)
+    def test_passkeys_are_only_on_client_and_admin_portals(self):
+        for path in ('/client/login','/admin/login','/admin/owner-login'):
+            self.assertIn(b'data-passkey-action', self.client.get(path,base_url=ORIGIN).data)
+        self.assertNotIn(b'data-passkey-action',self.client.get('/admin/pos/staff/login',base_url=ORIGIN).data)
+        self.assertEqual(self.client.get('/.well-known/assetlinks.json',base_url=ORIGIN).get_json(),[])
+        for agent in ('CLPaintsAndroid/0.1','CLPaintsPOSAndroid/0.2 SumUpNative/1'):
+            headers={'User-Agent':agent}
+            self.assertNotIn(b'data-passkey-action',self.client.get('/client/login',base_url=ORIGIN,headers=headers).data)
+            self.assertEqual(self.client.post('/auth/passkeys/client/signin/start',base_url=ORIGIN,headers=headers,json={}).status_code,404)
 
-    def test_only_recent_owner_can_publish_android_app_certificates(self):
-        fingerprint=':'.join(['AB']*32)
-        payload={'csrf_token':'test-token','action':'android','com.clpaints.pos.preview':fingerprint}
+    def test_till_only_staff_cannot_enrol_or_use_existing_passkeys(self):
+        self.register('staff')
+        self.staff.permissions_json=json.dumps(['pos','pos_manager']);main.db.session.commit()
         self.session('staff')
-        self.assertEqual(self.client.post('/account/passkeys/staff',base_url=ORIGIN,data=payload).status_code,403)
-        self.session('owner',old=True)
-        self.assertEqual(self.client.post('/account/passkeys/owner',base_url=ORIGIN,data=payload).status_code,403)
-        self.session('owner')
-        self.assertEqual(self.client.post('/account/passkeys/owner',base_url=ORIGIN,data=payload).status_code,302)
-        result=self.client.get('/.well-known/assetlinks.json',base_url=ORIGIN).get_json()
-        self.assertEqual(result[0]['target']['package_name'],'com.clpaints.pos.preview')
-        self.assertIn(b'Save app certificates',self.client.get('/account/passkeys/owner',base_url=ORIGIN).data)
+        self.assertEqual(self.post('staff','enrol','start').status_code,403)
+        self.session()
+        self.assertEqual(self.post('staff','signin','finish',self.assertion('staff')).status_code,400)
 
     def test_tampered_signature_and_cross_role_credentials_are_rejected(self):
         self.register();self.session()

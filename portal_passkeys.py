@@ -1,7 +1,6 @@
 """WebAuthn credentials for the three portal sign-in roles."""
 from datetime import datetime, timedelta
 from functools import wraps
-from pathlib import Path
 import hashlib
 import importlib.util
 import json
@@ -13,26 +12,6 @@ from flask import abort, flash, jsonify, redirect, render_template, request, ses
 from sqlalchemy.exc import IntegrityError
 
 DEFAULT_PASSKEY_ORIGIN = 'https://cl-paints-waiver.onrender.com'
-ANDROID_PACKAGES = {
-    'com.clpaints.client': 'Client app', 'com.clpaints.client.preview': 'Client preview app',
-    'com.clpaints.pos': 'Staff till app', 'com.clpaints.pos.preview': 'Staff till preview app'}
-
-
-def association_records(packages):
-    if not isinstance(packages, dict) or not packages.keys() <= ANDROID_PACKAGES.keys():
-        raise ValueError('Choose a CL Paints Android app.')
-    records = []
-    for package, fingerprints in packages.items():
-        if not isinstance(fingerprints, list) or not fingerprints:
-            raise ValueError('Enter a SHA-256 signing certificate fingerprint.')
-        for fingerprint in fingerprints:
-            parts = fingerprint.split(':') if isinstance(fingerprint, str) else []
-            if len(parts) != 32 or any(len(part) != 2 or any(char not in '0123456789abcdefABCDEF' for char in part) for part in parts):
-                raise ValueError('Use the SHA-256 fingerprint: 32 pairs of hexadecimal digits separated by colons.')
-        records.append(dict(relation=['delegate_permission/common.get_login_creds'], target=dict(namespace='android_app',
-            package_name=package, sha256_cert_fingerprints=list(dict.fromkeys(value.upper() for value in fingerprints)))))
-    return records
-
 
 def define_models(db):
     class PortalPasskey(db.Model):
@@ -53,19 +32,16 @@ def define_models(db):
         principal_id = db.Column(db.Integer)
         source = db.Column(db.String(64), nullable=False, index=True)
 
-    class PasskeyAndroidSettings(db.Model):
-        id = db.Column(db.Integer, primary_key=True)
-        certificates_json = db.Column(db.Text, nullable=False, default='{}')
-
-    PortalPasskey.AndroidSettings = PasskeyAndroidSettings
-
     return PortalPasskey, PasskeyChallenge
 
 
 def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client):
     from staff_permissions import permissions
 
-    login_pages = {'client': 'client.login', 'staff': 'pos_staff_login', 'owner': 'admin_owner_login'}
+    login_pages = {'client': 'client.login', 'staff': 'admin_login', 'owner': 'admin_owner_login'}
+
+    def native_app():
+        return any(marker in request.user_agent.string for marker in ('CLPaintsAndroid/', 'CLPaintsPOSAndroid/'))
 
     def configuration():
         try:
@@ -87,7 +63,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             identity, signed = (account.id if account else None), session.get('client_signed_in', 0)
         elif role == 'staff':
             staff = db.session.get(Staff, session.get('pos_staff_id') or 0)
-            identity = staff.id if staff and staff.enabled else None
+            identity = staff.id if staff and staff.enabled and (permissions(staff) - {'pos', 'pos_manager'}) else None
             signed = session.get('pos_signed_in_at', 0)
             now = datetime.utcnow().timestamp()
             if now - session.get('pos_last_activity', 0) > 1800 or now - signed > 28800:
@@ -103,17 +79,11 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     def csrf():
         return session.setdefault('passkey_csrf', secrets.token_urlsafe(32))
 
-    def android_certificates():
-        configured = os.getenv('ANDROID_PASSKEY_CERTIFICATES')
-        row = db.session.get(Key.AndroidSettings, 1)
-        default_certificates = Path(__file__).with_name('android_passkey_certificates.json')
-        return json.loads(configured if configured is not None else row.certificates_json if row else default_certificates.read_text(encoding='utf-8'))
-
     def guard(view):
         @wraps(view)
         def protected(role, *args, **kwargs):
             configured = configuration()
-            if role not in login_pages or not configured or request.host != urlsplit(configured[0]).netloc:
+            if native_app() or role not in login_pages or not configured or request.host != urlsplit(configured[0]).netloc:
                 abort(404)
             if importlib.util.find_spec('webauthn') is None:
                 abort(503, 'Passkey support needs the server dependencies installed. Use your usual sign-in for now.')
@@ -123,7 +93,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     @app.context_processor
     def passkey_context():
         configured = configuration()
-        return {'passkeys_enabled': bool(configured and request.host == urlsplit(configured[0]).netloc)}
+        return {'passkeys_enabled': bool(not native_app() and configured and request.host == urlsplit(configured[0]).netloc), 'staff_passkeys_allowed': bool(principal('staff'))}
 
     @app.route('/account/passkeys/<role>', methods=['GET', 'POST'])
     @guard
@@ -137,49 +107,19 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
                 abort(400)
             if not principal(role, fresh=True):
                 abort(403, 'Sign in again before removing a passkey.')
-            if request.form.get('action') == 'android':
-                if role != 'owner' or os.getenv('ANDROID_PASSKEY_CERTIFICATES') is not None:
-                    abort(403)
-                packages = {package:request.form.getlist(package)[0].split() for package in ANDROID_PACKAGES if request.form.get(package, '').strip()}
-                try:
-                    association_records(packages)
-                except ValueError as error:
-                    flash(str(error), 'error')
-                    return redirect(url_for('portal_passkeys', role=role))
-                row = db.session.get(Key.AndroidSettings, 1)
-                if not row:
-                    row = Key.AndroidSettings(id=1); db.session.add(row)
-                row.certificates_json = json.dumps(packages)
-                db.session.commit()
-                flash('Android passkey certificates saved.', 'success')
-                return redirect(url_for('portal_passkeys', role=role))
             key = keys.filter_by(id=request.form.get('key', type=int)).first_or_404()
             db.session.delete(key)
             db.session.commit()
             flash('Passkey removed.', 'success')
             return redirect(url_for('portal_passkeys', role=role))
-        packages = {}
-        if role == 'owner':
-            try:
-                packages = android_certificates()
-                association_records(packages)
-            except (ValueError, TypeError):
-                packages = {}
-                flash('The server Android certificate configuration is invalid. Correct ANDROID_PASSKEY_CERTIFICATES before using Android passkeys.', 'error')
         return render_template('passkeys.html', role=role, keys=keys.order_by(Key.id).all(), passkey_csrf=csrf(),
                                passkey_signin_url=url_for(login_pages[role]),
-                               android_packages=ANDROID_PACKAGES, android_certificates=packages,
-                               android_environment=os.getenv('ANDROID_PASSKEY_CERTIFICATES') is not None,
                                passkey_origin=configuration()[0], recent=bool(principal(role, fresh=True)))
 
     @app.get('/.well-known/assetlinks.json')
     def passkey_assetlinks():
-        # Only explicitly configured signing certificates can use website passkeys.
-        try:
-            return jsonify(association_records(android_certificates()))
-        except (ValueError, TypeError):
-            app.logger.error('Invalid ANDROID_PASSKEY_CERTIFICATES configuration')
-            return jsonify(error='Android passkey association is not configured correctly.'), 503
+        # Biometric sign-in is limited to the browser portals, not native apps.
+        return jsonify([])
 
     @app.post('/auth/passkeys/<role>/<operation>/<phase>')
     @guard
@@ -262,7 +202,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
                 credential_current_sign_count=key.sign_count, require_user_verification=True)
             account = db.session.get(Account, key.principal_id) if role == 'client' else None
             staff = db.session.get(Staff, key.principal_id) if role == 'staff' else None
-            if (role == 'client' and not account) or (role == 'staff' and not (staff and staff.enabled)):
+            if (role == 'client' and not account) or (role == 'staff' and not (staff and staff.enabled and (permissions(staff) - {'pos', 'pos_manager'}))):
                 raise ValueError()
             key.sign_count = result.new_sign_count
             if account:
@@ -294,7 +234,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             session.clear()
             if staff:
                 session.update(pos_staff_id=staff.id, pos_last_activity=timestamp, pos_signed_in_at=timestamp)
-                destination = url_for('pos_home' if permissions(staff) == {'pos'} else 'staff_portal_home')
+                destination = url_for('staff_portal_home')
             else:
                 session.update(admin_authenticated=True, admin_last_activity=timestamp, admin_signed_in_at=timestamp)
                 destination = url_for('admin_dashboard')

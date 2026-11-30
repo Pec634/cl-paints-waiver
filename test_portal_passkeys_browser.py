@@ -67,7 +67,7 @@ class PasskeyBrowserTest(unittest.TestCase):
                 command('Network.enable');command('WebAuthn.enable',dict(enableUI=False))
                 authenticator=command('WebAuthn.addVirtualAuthenticator',dict(options=dict(protocol='ctap2',transport='internal',
                     hasResidentKey=True,hasUserVerification=True,isUserVerified=True,automaticPresenceSimulation=True)))['authenticatorId']
-                for role,path in (('client','/client/'),('staff','/admin/pos'),('owner','/admin/dashboard')):
+                for role,path in (('client','/client/'),('staff','/admin/staff'),('owner','/admin/dashboard')):
                     with self.subTest(role=role):
                         with fixture.client.session_transaction(base_url=origin) as state:
                             from datetime import datetime
@@ -88,7 +88,7 @@ class PasskeyBrowserTest(unittest.TestCase):
                         # Use Flask's actual endpoint paths, which may change independently of this test.
                         with main.app.test_request_context(base_url=origin):
                             from flask import url_for
-                            login=url_for({'client':'client.login','staff':'pos_staff_login','owner':'admin_owner_login'}[role])
+                            login=url_for({'client':'client.login','staff':'admin_login','owner':'admin_owner_login'}[role])
                         command('Page.navigate',dict(url=origin+login))
                         wait_for("document.querySelector('[data-passkey-action][data-operation=signin]')?.hidden === false")
                         evaluate("document.querySelector('[data-passkey-action]').click()")
