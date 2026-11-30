@@ -40,6 +40,17 @@ public class MainActivity extends ComponentActivity {
     private ValueCallback<Uri[]> fileCallback;
     private String retryUrl = PortalPolicy.HOME;
     private boolean failed;
+    private String lastBrowserAuthUrl;
+    private final androidx.activity.result.ActivityResultLauncher<Intent> authLauncher =
+        androidx.browser.auth.AuthTabIntent.registerActivityResultLauncher(this, result -> {
+            if (result.resultCode == androidx.browser.auth.AuthTabIntent.RESULT_OK && result.resultUri != null) {
+                String destination = PortalPolicy.passkeyReturn(result.resultUri.toString());
+                if (destination != null) load(destination);
+            } else if ((result.resultCode == androidx.browser.auth.AuthTabIntent.RESULT_VERIFICATION_FAILED
+                    || result.resultCode == androidx.browser.auth.AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT) && lastBrowserAuthUrl != null) {
+                openBrowserFallback(lastBrowserAuthUrl);
+            }
+        });
     private static final int PICK_FILE = 100;
     private static final int PINK = Color.rgb(197, 29, 104);
 
@@ -120,13 +131,7 @@ public class MainActivity extends ComponentActivity {
                 if (!req.isForMainFrame()) return !"https".equalsIgnoreCase(req.getUrl().getScheme());
                 if (PortalPolicy.browserAuthenticationPage(url)) {
                     CookieManager.getInstance().flush();
-                    try {
-                        androidx.browser.customtabs.CustomTabsIntent tab = new androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build();
-                        try { getPackageManager().getPackageInfo("com.android.chrome", 0); tab.intent.setPackage("com.android.chrome"); }
-                        catch (android.content.pm.PackageManager.NameNotFoundException ignored) { /* Use the default browser when Chrome is unavailable. */ }
-                        tab.launchUrl(MainActivity.this, Uri.parse(url));
-                    }
-                    catch (ActivityNotFoundException error) { external(url); }
+                    launchBrowserAuth(url);
                     return true;
                 }
                 if (PortalPolicy.trusted(url)) return false;
@@ -194,6 +199,27 @@ public class MainActivity extends ComponentActivity {
             intent.setData(null); // Do not replay a one-use callback after activity recreation.
             load(destination);
         }
+    }
+    private void launchBrowserAuth(String url) {
+        Uri uri = Uri.parse(url);
+        if (uri.getPath() != null && uri.getPath().startsWith("/account/passkeys/")) {
+            uri = uri.buildUpon().appendQueryParameter("return_to_app", "1").appendQueryParameter("app_package", BuildConfig.APPLICATION_ID).build();
+        }
+        lastBrowserAuthUrl = uri.toString();
+        androidx.browser.auth.AuthTabIntent tab = new androidx.browser.auth.AuthTabIntent.Builder().build();
+        preferChrome(tab.intent);
+        try { tab.launch(authLauncher, uri, "cl-paints-waiver.onrender.com", "/auth/app/redirect"); }
+        catch (ActivityNotFoundException error) { openBrowserFallback(lastBrowserAuthUrl); }
+    }
+    private void preferChrome(Intent intent) {
+        try { getPackageManager().getPackageInfo("com.android.chrome", 0); intent.setPackage("com.android.chrome"); }
+        catch (android.content.pm.PackageManager.NameNotFoundException ignored) { /* Fall back to the user's browser. */ }
+    }
+    private void openBrowserFallback(String url) {
+        androidx.browser.customtabs.CustomTabsIntent tab = new androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build();
+        preferChrome(tab.intent);
+        try { tab.launchUrl(this, Uri.parse(url)); }
+        catch (ActivityNotFoundException error) { external(url); }
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent); setIntent(intent); handlePasskeyReturn(intent);

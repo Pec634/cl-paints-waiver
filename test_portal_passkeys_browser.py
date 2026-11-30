@@ -114,7 +114,7 @@ class PasskeyBrowserTest(unittest.TestCase):
                             command('Page.navigate',dict(url=origin+'/account/passkeys/'+role))
                         wait_for("document.querySelector('[data-passkey-action][data-operation=enrol]')?.hidden === false")
                         evaluate("document.querySelector('[name=passkey_name]').value='Browser test';document.querySelector('[data-passkey-action]').click()")
-                        wait_for("document.querySelector('main')?.textContent.includes('Browser test') && document.querySelector('[data-passkey-action]')?.disabled === false")
+                        wait_for('location.pathname === '+json.dumps(path)+" && document.readyState === 'complete'")
                         self.assertEqual(main.PortalPasskey.query.filter_by(role=role).count(),1)
                         with fixture.client.session_transaction(base_url=origin) as state:
                             state.clear();state['passkey_csrf']='browser-handoff-test'
@@ -126,7 +126,7 @@ class PasskeyBrowserTest(unittest.TestCase):
                         command('Page.navigate',dict(url=origin+begin.get_json()['next']))
                         wait_for("document.querySelector('[data-passkey-action][data-operation=signin]')?.hidden === false")
                         evaluate("document.querySelector('[data-passkey-action]').click()")
-                        wait_for("location.pathname === '/auth/app/return' && !!document.querySelector('a[href^=\"intent:\"]')")
+                        wait_for("location.pathname === '/auth/app/redirect' && !!document.querySelector('a[href^=\"intent:\"]')")
                         callback=evaluate("document.querySelector('a[href^=\"intent:\"]').href")
                         self.assertTrue(callback.startswith('intent://passkey?'))
                         self.assertIn('package=com.clpaints.client.preview;end',callback)

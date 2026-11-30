@@ -39,10 +39,26 @@ final class PortalPolicy {
     static String passkeyReturn(String value) {
         try {
             URI uri = URI.create(value);
+            if (trusted(value) && "cl-paints-waiver.onrender.com".equalsIgnoreCase(uri.getHost()) && "/auth/app/redirect".equals(uri.getPath()) && uri.getFragment() == null) {
+                String query = uri.getRawQuery();
+                if (query != null && query.matches("ticket=[A-Za-z0-9_-]{30,64}&code=[A-Za-z0-9_-]{30,64}")) {
+                    return "https://cl-paints-waiver.onrender.com/auth/app/complete?" + query;
+                }
+                if (query != null && query.matches("setup=(client|staff|owner)&package=com\\.clpaints\\.client(\\.preview)?")) {
+                    return setupDestination(query.substring(6,query.indexOf('&')));
+                }
+                return null;
+            }
+            if ("clpaintsportal".equals(uri.getScheme()) && "setup".equals(uri.getRawAuthority()) && (uri.getPath() == null || uri.getPath().isEmpty()) && uri.getFragment() == null && uri.getRawQuery() != null && uri.getRawQuery().matches("role=(client|staff|owner)")) {
+                return setupDestination(uri.getRawQuery().substring(5));
+            }
             if (!"clpaintsportal".equals(uri.getScheme()) || !"passkey".equals(uri.getRawAuthority())
                     || (uri.getPath() != null && !uri.getPath().isEmpty()) || uri.getFragment() != null
                     || uri.getRawQuery() == null || !uri.getRawQuery().matches("ticket=[A-Za-z0-9_-]{30,64}&code=[A-Za-z0-9_-]{30,64}")) return null;
             return "https://cl-paints-waiver.onrender.com/auth/app/complete?" + uri.getRawQuery();
         } catch (IllegalArgumentException error) { return null; }
+    }
+    private static String setupDestination(String role) {
+        return "https://cl-paints-waiver.onrender.com" + ("owner".equals(role) ? "/admin/dashboard" : "staff".equals(role) ? "/admin/staff" : "/client/");
     }
 }

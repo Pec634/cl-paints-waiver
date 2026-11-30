@@ -18,6 +18,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="clpaintsportal" android:host="passkey" />
+                <data android:scheme="clpaintsportal" android:host="setup" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="cl-paints-waiver.onrender.com" android:path="/auth/app/redirect" />
             </intent-filter>
         </activity>
     </application>

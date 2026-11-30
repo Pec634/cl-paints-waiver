@@ -8,7 +8,7 @@ import os
 import secrets
 from urllib.parse import urlsplit
 
-from flask import abort, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import abort, flash, jsonify, redirect, render_template, request, session, url_for, g
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
@@ -102,6 +102,23 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     def csrf():
         return session.setdefault('passkey_csrf', secrets.token_urlsafe(32))
 
+    login_endpoints = {'admin_owner_login','admin_verify','admin_login','pos_staff_login','client.verify'}
+
+    @app.before_request
+    def remember_passkey_setup():
+        g.passkey_setup_request = session.get('passkey_setup_request')
+
+    @app.after_request
+    def resume_passkey_setup(response):
+        pending = g.get('passkey_setup_request')
+        if request.endpoint in login_endpoints and isinstance(pending,dict) and pending.get('expires',0) > datetime.utcnow().timestamp():
+            role = pending.get('role')
+            if role in login_pages:
+                session['passkey_setup_request'] = pending
+                if response.status_code == 302 and principal(role):
+                    return redirect(url_for('portal_passkeys',role=role,return_to_app='1',app_package=pending['package']))
+        return response
+
     @app.after_request
     def protect_app_auth_responses(response):
         if request.path.startswith('/auth/app/'):
@@ -150,7 +167,20 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         if ticket.principal_id:
             return redirect(url_for('passkey_app_return',ticket=ticket.id))
         session['app_auth_browser_ticket'] = ticket.id
+        session.pop('passkey_setup_request',None)
         return render_template('passkey_app_login.html', role=ticket.role, complete=False)
+
+    @app.get('/auth/app/redirect')
+    def passkey_app_redirect():
+        if request.args.get('setup'):
+            role = request.args.get('setup')
+            package = request.args.get('package')
+            saved = session.get('passkey_setup_complete')
+            if not isinstance(saved,dict) or saved.get('role') != role or saved.get('package') != package or saved.get('expires',0) <= datetime.utcnow().timestamp():
+                abort(400)
+            callback = 'intent://setup?role='+role+'#Intent;scheme=clpaintsportal;package='+package+';end'
+            return render_template('passkey_app_login.html',complete=True,setup=True,callback=callback)
+        return passkey_app_return()
 
     @app.get('/auth/app/return')
     def passkey_app_return():
@@ -222,9 +252,17 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     @app.route('/account/passkeys/<role>', methods=['GET', 'POST'])
     @guard
     def portal_passkeys(role):
+        if request.args.get('return_to_app') == '1':
+            package = request.args.get('app_package','com.clpaints.client.preview')
+            if package not in ('com.clpaints.client','com.clpaints.client.preview'): abort(400)
+            session['passkey_setup_request'] = dict(role=role,package=package,expires=datetime.utcnow().timestamp()+600)
         identity = principal(role)
         if not identity:
             return redirect(url_for(login_pages[role]))
+        pending = session.get('passkey_setup_request')
+        if isinstance(pending,dict) and pending.get('role') == role:
+            pending = dict(pending,principal_id=identity)
+            session['passkey_setup_request'] = pending
         keys = Key.query.filter_by(role=role, principal_id=identity)
         if request.method == 'POST':
             if not secrets.compare_digest(csrf().encode(), request.form.get('csrf_token', '').encode()):
@@ -243,9 +281,11 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     @app.get('/.well-known/assetlinks.json')
     def passkey_assetlinks():
         # The general portal app can authenticate clients/admins; the POS app cannot.
-        return jsonify([dict(relation=['delegate_permission/common.get_login_creds'], target=dict(
+        response = jsonify([dict(relation=['delegate_permission/common.get_login_creds','delegate_permission/common.handle_all_urls'], target=dict(
             namespace='android_app', package_name='com.clpaints.client.preview',
             sha256_cert_fingerprints=['1C:A0:CC:FD:26:73:2F:46:2A:60:CC:07:64:3E:AB:A9:82:04:76:00:99:29:86:3F:89:C7:7E:8B:DC:58:1D:99']))])
+        response.headers['Cache-Control'] = 'public, max-age=60'
+        return response
 
     @app.post('/auth/passkeys/<role>/<operation>/<phase>')
     @guard
@@ -320,7 +360,11 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
                 db.session.add(Key(role=role, principal_id=identity, credential_id=bytes_to_base64url(result.credential_id),
                     public_key=result.credential_public_key, sign_count=result.sign_count, name=name))
                 db.session.commit()
-                return jsonify(next=url_for('portal_passkeys', role=role))
+                pending = session.pop('passkey_setup_request',None)
+                if isinstance(pending,dict) and pending.get('role') == role and pending.get('principal_id') == identity and pending.get('expires',0) > datetime.utcnow().timestamp():
+                    session['passkey_setup_complete'] = dict(role=role,package=pending['package'],expires=datetime.utcnow().timestamp()+180)
+                    return jsonify(next=url_for('passkey_app_redirect',setup=role,package=pending['package']))
+                return jsonify(next=url_for({'client':'client.dashboard','staff':'staff_portal_home','owner':'admin_dashboard'}[role]))
             key = Key.query.filter_by(role=role, credential_id=credential['id']).with_for_update().first()
             if not key or credential['response'].get('userHandle') != bytes_to_base64url(handle(key.principal_id)):
                 raise ValueError()
@@ -340,6 +384,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             return jsonify(error='The passkey could not be verified. Try again or use your usual sign-in.'), 400
 
         app_ticket_id = session.pop('app_auth_browser_ticket', None)
+        pending_setup = session.pop('passkey_setup_request',None)
         if account:
             timestamp = datetime.now().timestamp()
             destination = url_for('client.dashboard')
@@ -375,7 +420,10 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
                 db.session.commit()
                 if approved:
                     session['app_auth_return_code'] = code
-                    destination = url_for('passkey_app_return', ticket=ticket.id)
+                    destination = url_for('passkey_app_redirect', ticket=ticket.id,code=code)
+        elif isinstance(pending_setup,dict) and pending_setup.get('role') == role and pending_setup.get('expires',0) > datetime.utcnow().timestamp():
+            session['passkey_setup_request'] = pending_setup
+            destination = url_for('portal_passkeys',role=role,return_to_app='1',app_package=pending_setup['package'])
         return jsonify(next=destination)
 
     @app.context_processor

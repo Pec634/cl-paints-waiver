@@ -11,6 +11,11 @@ public class PortalPolicyTest {
         assertFalse(PortalPolicy.browserAuthenticationPage("https://evil.test/account/passkeys/owner"));
         String query = "ticket=abcdefghijklmnopqrstuvwxyzABCDE1234567890&code=ABCDEFGHIJKLMNOPQRSTUVWXYZabcde1234567890";
         assertEquals("https://cl-paints-waiver.onrender.com/auth/app/complete?"+query,PortalPolicy.passkeyReturn("clpaintsportal://passkey?"+query));
+        assertEquals("https://cl-paints-waiver.onrender.com/auth/app/complete?"+query,PortalPolicy.passkeyReturn("https://cl-paints-waiver.onrender.com/auth/app/redirect?"+query));
+        assertEquals("https://cl-paints-waiver.onrender.com/admin/dashboard",PortalPolicy.passkeyReturn("https://cl-paints-waiver.onrender.com/auth/app/redirect?setup=owner&package=com.clpaints.client.preview"));
+        assertEquals("https://cl-paints-waiver.onrender.com/client/",PortalPolicy.passkeyReturn("clpaintsportal://setup?role=client"));
+        assertNull(PortalPolicy.passkeyReturn("https://evil.test/auth/app/redirect?"+query));
+        assertNull(PortalPolicy.passkeyReturn("https://cl-paints-waiver.onrender.com/auth/app/redirect?setup=owner&package=evil.app"));
         for (String value : new String[]{"https://evil.test/", "clpaintsportal://evil?"+query,"clpaintsportal://passkey?ticket=short", "clpaintsportal://passkey?"+query+"&next=https://evil.test", "clpaintsportal://passkey?"+query+"#bad", "clpaintsportal://user@passkey?"+query}) {
             assertNull(value,PortalPolicy.passkeyReturn(value));
         }

@@ -52,8 +52,10 @@ class PortalPasskeysTest(unittest.TestCase):
         return self.client.post(f'/auth/passkeys/{role}/{operation}/{phase}', base_url=ORIGIN,
             headers={'Origin':origin, 'X-Passkey-CSRF':csrf}, json=payload or {})
 
-    def register(self, role='client'):
+    def register(self, role='client', app_return=False):
         self.session(role)
+        if app_return:
+            self.assertEqual(self.client.get(f'/account/passkeys/{role}?return_to_app=1&app_package=com.clpaints.client.preview',base_url=ORIGIN).status_code,200)
         start = self.post(role, 'enrol', 'start')
         self.assertEqual(start.status_code, 200, start.data)
         options = start.get_json()['options']
@@ -68,6 +70,7 @@ class PortalPasskeysTest(unittest.TestCase):
             response=dict(clientDataJSON=encoded(client), attestationObject=encoded(cbor2.dumps(dict(fmt='none', attStmt={}, authData=authenticator)))))
         result = self.post(role,'enrol','finish',dict(credential=credential,name='My test device'))
         self.assertEqual(result.status_code,200,result.data)
+        return result
 
     def assertion(self, role='client', counter=1, uv=True, origin=ORIGIN):
         start = self.post(role,'signin','start')
@@ -174,6 +177,36 @@ class PortalPasskeysTest(unittest.TestCase):
         assertion=self.assertion('staff')
         self.assertEqual(self.post('staff','signin','finish',assertion).status_code,400)
 
+    def test_successful_setup_automatically_returns_to_app_or_web_portal(self):
+        for role in ('client','staff','owner'):
+            self.credential_id=('setup-'+role).encode()
+            result=self.register(role,app_return=True)
+            destination=result.get_json()['next']
+            self.assertIn('/auth/app/redirect?setup='+role,destination)
+            fallback=self.client.get(destination,base_url=ORIGIN)
+            self.assertEqual(fallback.status_code,200)
+            self.assertIn(b'Passkey saved',fallback.data)
+            self.assertIn(b'intent://setup?role=',fallback.data)
+            self.assertIn(b'Return to CL Paints',fallback.data)
+            with self.client.session_transaction(base_url=ORIGIN) as state: self.assertNotIn('passkey_setup_request',state)
+        self.credential_id=b'ordinary-browser-setup'
+        result=self.register('owner')
+        self.assertEqual(result.get_json()['next'],'/admin/dashboard')
+
+    def test_failed_setup_does_not_return_to_app_and_reauth_preserves_destination(self):
+        self.session('owner')
+        self.client.get('/account/passkeys/owner?return_to_app=1',base_url=ORIGIN)
+        self.post('owner','enrol','start')
+        result=self.post('owner','enrol','finish',{'credential':{}})
+        self.assertEqual(result.status_code,400)
+        self.assertNotIn('next',result.get_json())
+        self.assertEqual(self.client.get('/auth/app/redirect?setup=owner&package=com.clpaints.client.preview',base_url=ORIGIN).status_code,400)
+        self.register('owner');self.session()
+        self.client.get('/account/passkeys/owner?return_to_app=1',base_url=ORIGIN)
+        result=self.post('owner','signin','finish',self.assertion('owner'))
+        self.assertIn('/account/passkeys/owner?return_to_app=1',result.get_json()['next'])
+        self.assertEqual(self.client.get(result.get_json()['next'],base_url=ORIGIN).status_code,200)
+
     def begin_browser_login(self, role):
         self.session()
         response=self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':role},headers={'Origin':ORIGIN,'X-Passkey-CSRF':'test-token'})
@@ -187,6 +220,7 @@ class PortalPasskeysTest(unittest.TestCase):
         try:
             response=self.post(role,'signin','finish',self.assertion(role))
             self.assertEqual(response.status_code,200,response.data)
+            self.assertIn('/auth/app/redirect?',response.get_json()['next'])
         finally: self.client=app_client
         with browser.session_transaction(base_url=ORIGIN) as state: code=state['app_auth_return_code']
         ticket=main.PortalPasskey.AppLogin.query.one()

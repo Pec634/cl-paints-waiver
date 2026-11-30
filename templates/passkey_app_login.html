@@ -2,6 +2,6 @@
 {% from '_passkey_button.html' import passkey_button with context %}
 {% block title %}Secure app sign-in | CL Paints{% endblock %}
 {% block body %}<main class="home"><section class="panel" style="width:min(480px,100%);box-sizing:border-box">
-{% if complete %}<h1>Sign-in confirmed</h1><p>Return to CL Paints to finish signing in.</p><a class="btn primary" href="{{ callback }}">Return to CL Paints</a>
+{% if complete %}<h1>{{ 'Passkey saved' if setup else 'Sign-in confirmed' }}</h1><p>If this browser did not return automatically, use the button below.</p><a class="btn primary" href="{{ callback }}">Return to CL Paints</a>
 {% else %}<h1>Sign in to the CL Paints app</h1><p>Use your saved {{ 'client' if role == 'client' else 'admin' }} passkey in this secure browser window. Then choose Return to CL Paints.</p>{{ passkey_button(role) }}<p>If you have not added a passkey yet, close this window and sign in normally in the app first.</p>{% endif %}
 </section></main>{% endblock %}
