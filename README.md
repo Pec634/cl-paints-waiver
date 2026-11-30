@@ -549,8 +549,12 @@ Booking edits under review and admin booking messages send automatic email notif
 
 ### Passkey sign-in
 
-Set `PASSKEY_ORIGIN` to the portal's public HTTPS origin (scheme and hostname, plus a port if needed). Install the Python dependencies in `requirements.txt` and restart the app. Passkeys are bound to that origin. Keep the production hostname stable so enrolled credentials remain usable.
+Passkeys use `https://cl-paints-waiver.onrender.com` by default. Set `PASSKEY_ORIGIN` to override it for a different public HTTPS origin (scheme and hostname, plus a port if needed); an explicitly empty value disables passkeys. Install the Python dependencies in `requirements.txt` and restart the app. Passkeys are bound to that origin. Keep the production hostname stable so enrolled credentials remain usable.
 
 Clients can enrol in Account settings. Named staff and the owner can enrol under Manage passkeys after signing in. Enrolment and removal require a recent sign-in. Face recognition, fingerprints and device PINs are handled by the device. The portal stores public-key credentials. Existing email code, staff PIN and owner sign-in methods remain available.
+
+Both Android apps enable WebView's Credential Manager integration when supported. Update Android System WebView and install the rebuilt app. The website publishes `/.well-known/assetlinks.json`; its default public certificate allowlist matches the two locally built preview APKs. It does not authorize release packages or arbitrary debug keys. The owner can replace or clear this allowlist under **Manage passkeys → Android app sign-in**, after a recent sign-in. To authorize Play Store releases, add the Play App Signing SHA-256 certificate for the correct release package. CI debug APKs may use another certificate: add that exact fingerprint or use the locally built APKs. An optional `ANDROID_PASSKEY_CERTIFICATES` JSON environment variable overrides the owner setting.
+
+Run `python -m unittest test_portal_passkeys -q` for real signed WebAuthn verification tests. With Edge and the test-only `websocket-client` package installed, run `python -m unittest test_portal_passkeys_browser.PasskeyBrowserTest -q` to create and authenticate browser credentials using a virtual authenticator. Physical fingerprint/face prompts must still be checked on the intended device; tests never collect biometric data.
 
 Clients can change their sign-in email in Account settings by verifying both inboxes. The account ID and signed waiver details are retained, and older client sessions are invalidated. Clients who have lost access to their old inbox should contact CL Paints for identity verification and recovery.

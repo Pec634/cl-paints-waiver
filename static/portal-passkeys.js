@@ -1,21 +1,26 @@
 (() => {
-  if (!window.isSecureContext || !window.PublicKeyCredential) return;
   const decode = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
   const encode = buffer => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 
   document.querySelectorAll('[data-passkey-action]').forEach(button => {
-    if (!button.hidden) return;
-    button.hidden = false;
+    if (button.dataset.passkeyReady) return;
+    button.dataset.passkeyReady = 'true';
     const container = button.closest('[data-passkey-controls]');
     const status = container.querySelector('[data-passkey-status]');
+    if (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials) {
+      status.textContent = 'Passkeys need a supported browser over HTTPS. Update your browser or Android System WebView, or use your usual sign-in.';
+      return;
+    }
+    button.hidden = false;
     async function post(url, body) {
       const response = await fetch(url, {
         method: 'POST',
+        credentials: 'same-origin', cache: 'no-store',
         headers: {'Content-Type': 'application/json', 'X-Passkey-CSRF': button.dataset.csrf},
         body: JSON.stringify(body)
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Passkey sign-in is unavailable. Use your usual sign-in and try again.');
+      if (response.redirected || !response.ok) throw new Error(data.error || 'Passkey sign-in is unavailable. Use your usual sign-in and try again.');
       return data;
     }
     button.addEventListener('click', async () => {
@@ -36,10 +41,13 @@
           id: credential.id, rawId: encode(credential.rawId), type: credential.type,
           response: Object.fromEntries(fields.map(field => [field, response[field] ? encode(response[field]) : null]))
         };
+        if (enrol && response.getTransports) data.response.transports = response.getTransports();
         const {next} = await post(button.dataset.finish, {credential: data, name: container.querySelector('[name="passkey_name"]')?.value});
         location.assign(next);
       } catch (error) {
-        status.textContent = error.name === 'NotAllowedError' ? 'The passkey prompt was closed. Try again when ready.' : error.message;
+        status.textContent = error.name === 'NotAllowedError' ? 'No passkey was confirmed. Try again or use your usual sign-in.' :
+          error.name === 'InvalidStateError' ? 'This passkey is already registered. You can sign in with it.' :
+          error.name === 'SecurityError' ? 'This passkey does not belong to this portal address. Use your usual sign-in and add a passkey here.' : error.message;
       } finally {
         button.disabled = false;
       }

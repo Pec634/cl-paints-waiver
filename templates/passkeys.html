@@ -4,7 +4,9 @@
 <section class="panel">
   <h1>Passkeys</h1>
   <p>Use your device’s face recognition, fingerprint or screen lock to sign in. Staff should use a personal device or a security key.</p>
-  {% if recent %}{{ passkey_button(role, 'enrol') }}{% else %}<p>Sign in again to add or remove a passkey.</p>{% endif %}
+  <p>First sign in using your usual method, then choose <strong>Add a passkey</strong> and approve your device’s prompt. Next time, choose <strong>Sign in with a passkey</strong> on the login page. Your email code or staff PIN still works if you lose access to this device.</p>
+  <p>Passkeys for this portal are registered to {{ passkey_origin }}.</p>
+  {% if recent %}{{ passkey_button(role, 'enrol') }}{% else %}<p><a href="{{ passkey_signin_url }}">Sign in again</a> to add or remove a passkey.</p>{% endif %}
   <ul>
     {% for key in keys %}
     <li>{{ key.name }} · added {{ key.created_at.strftime('%d %b %Y') }}
@@ -12,6 +14,16 @@
     </li>
     {% else %}<li>No passkeys added yet.</li>{% endfor %}
   </ul>
+  {% if role == 'owner' %}<section aria-labelledby="android-passkeys-heading">
+    <h2 id="android-passkeys-heading">Android app sign-in</h2>
+    <p>Allow the installed CL Paints apps to use passkeys for this portal. Add the SHA-256 signing certificate shown by the app build, one fingerprint per line. Leave apps you do not use blank. These fingerprints identify an app; they are not passwords.</p>
+    {% if android_environment %}<p>App certificates are managed in the server configuration.</p>
+    {% elif recent %}<form method="post" class="client-form"><input type="hidden" name="csrf_token" value="{{ passkey_csrf }}"><input type="hidden" name="action" value="android">
+      {% for package, label in android_packages.items() %}<label>{{ label }}<small> {{ package }}</small><textarea name="{{ package }}" rows="2" maxlength="2000" spellcheck="false" placeholder="SHA-256 signing certificate fingerprint">{{ android_certificates.get(package, [])|join('\n') }}</textarea></label>{% endfor %}
+      <button class="btn" type="submit">Save app certificates</button>
+    </form>{% else %}<p>Sign in again to update app certificates.</p>{% endif %}
+    <a href="{{ url_for('passkey_assetlinks') }}" target="_blank" rel="noopener">View published app association</a>
+  </section>{% endif %}
   <a class="btn" href="{{ url_for('client.account' if role == 'client' else 'staff_portal_home' if role == 'staff' else 'admin_dashboard') }}">Back to portal</a>
 </section>
 {% endmacro %}
