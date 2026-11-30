@@ -9,9 +9,19 @@ import secrets
 from urllib.parse import urlsplit
 
 from flask import abort, flash, jsonify, redirect, render_template, request, session, url_for
+from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
 DEFAULT_PASSKEY_ORIGIN = 'https://cl-paints-waiver.onrender.com'
+
+
+def ensure_schema(db):
+    if 'passkey_app_login' in inspect(db.engine).get_table_names():
+        columns = {column['name'] for column in inspect(db.engine).get_columns('passkey_app_login')}
+        with db.engine.begin() as connection:
+            for name, definition in {'code_hash':'VARCHAR(64)','source':'VARCHAR(64)','package_name':'VARCHAR(100)'}.items():
+                if name not in columns:
+                    connection.exec_driver_sql(f'ALTER TABLE passkey_app_login ADD COLUMN {name} {definition}')
 
 def define_models(db):
     class PortalPasskey(db.Model):
@@ -31,6 +41,19 @@ def define_models(db):
         role = db.Column(db.String(10), nullable=False)
         principal_id = db.Column(db.Integer)
         source = db.Column(db.String(64), nullable=False, index=True)
+
+    class PasskeyAppLogin(db.Model):
+        id = db.Column(db.String(64), primary_key=True)
+        verifier_hash = db.Column(db.String(64), nullable=False)
+        role = db.Column(db.String(10), nullable=False)
+        principal_id = db.Column(db.Integer)
+        expires = db.Column(db.DateTime, nullable=False)
+        consumed = db.Column(db.Boolean, nullable=False, default=False)
+        code_hash = db.Column(db.String(64))
+        source = db.Column(db.String(64), index=True)
+        package_name = db.Column(db.String(100), default='com.clpaints.client.preview')
+
+    PortalPasskey.AppLogin = PasskeyAppLogin
 
     return PortalPasskey, PasskeyChallenge
 
@@ -78,6 +101,107 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
 
     def csrf():
         return session.setdefault('passkey_csrf', secrets.token_urlsafe(32))
+
+    @app.after_request
+    def protect_app_auth_responses(response):
+        if request.path.startswith('/auth/app/'):
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
+
+    @app.post('/auth/app/begin')
+    def passkey_app_begin():
+        configured = configuration()
+        if native_app() or not configured or request.host != urlsplit(configured[0]).netloc:
+            abort(404)
+        if request.headers.get('Origin') != configured[0] or not secrets.compare_digest(
+                session.get('passkey_csrf', '').encode(), request.headers.get('X-Passkey-CSRF', '').encode()) or not session.get('passkey_csrf'):
+            abort(400)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict): abort(400)
+        role = body.get('role')
+        if role not in login_pages: abort(400)
+        package = body.get('package', 'com.clpaints.client.preview')
+        if package not in ('com.clpaints.client','com.clpaints.client.preview'): abort(400)
+        now = datetime.utcnow()
+        Key.AppLogin.query.filter(Key.AppLogin.expires <= now).delete(synchronize_session=False)
+        previous = session.get('app_auth_ticket')
+        if previous:
+            Key.AppLogin.query.filter_by(id=previous).delete(synchronize_session=False)
+        source = hashlib.sha256((request.remote_addr or 'unknown').encode()).hexdigest()
+        if Key.AppLogin.query.filter_by(source=source,consumed=False).filter(Key.AppLogin.expires > now).count() >= 30:
+            db.session.commit()
+            return jsonify(error='Too many app sign-in requests. Try again in three minutes.'),429
+        verifier = secrets.token_urlsafe(32)
+        ticket = Key.AppLogin(id=secrets.token_urlsafe(32), verifier_hash=hashlib.sha256(verifier.encode()).hexdigest(),
+                              role=role, source=source, package_name=package, expires=now+timedelta(minutes=3))
+        db.session.add(ticket); db.session.commit()
+        # The callback carries only the ticket ID. Redemption also requires this
+        # original WebView's signed, HTTP-only session and private random verifier.
+        session.update(app_auth_ticket=ticket.id, app_auth_verifier=verifier)
+        return jsonify(next=url_for('passkey_app_browser', ticket=ticket.id))
+
+    @app.get('/auth/app/browser')
+    def passkey_app_browser():
+        ticket = db.session.get(Key.AppLogin, request.args.get('ticket', ''))
+        configured = configuration()
+        if not configured or request.host != urlsplit(configured[0]).netloc or not ticket or ticket.consumed or ticket.expires <= datetime.utcnow():
+            abort(400, 'This app sign-in request expired. Return to the app and try again.')
+        if ticket.principal_id:
+            return redirect(url_for('passkey_app_return',ticket=ticket.id))
+        session['app_auth_browser_ticket'] = ticket.id
+        return render_template('passkey_app_login.html', role=ticket.role, complete=False)
+
+    @app.get('/auth/app/return')
+    def passkey_app_return():
+        ticket = db.session.get(Key.AppLogin, request.args.get('ticket', ''))
+        code = session.get('app_auth_return_code', '')
+        if not ticket or ticket.consumed or ticket.expires <= datetime.utcnow() or not ticket.principal_id or not ticket.code_hash or not code or not secrets.compare_digest(hashlib.sha256(code.encode()).hexdigest(), ticket.code_hash):
+            abort(400, 'This app sign-in request expired. Return to the app and try again.')
+        package = ticket.package_name or 'com.clpaints.client.preview'
+        if package not in ('com.clpaints.client','com.clpaints.client.preview'): abort(400)
+        # An explicit Android package prevents a different app claiming the same
+        # custom scheme from receiving the fresh authorization code.
+        callback = 'intent://passkey?ticket='+ticket.id+'&code='+code+'#Intent;scheme=clpaintsportal;package='+package+';end'
+        return render_template('passkey_app_login.html', complete=True, callback=callback)
+
+    @app.get('/auth/app/complete')
+    def passkey_app_complete():
+        identity = request.args.get('ticket', '')
+        ticket = db.session.get(Key.AppLogin, identity)
+        verifier = session.get('app_auth_verifier', '')
+        code = request.args.get('code', '')
+        configured = configuration()
+        if native_app() or not configured or request.host != urlsplit(configured[0]).netloc: abort(404)
+        if not ticket or ticket.consumed or ticket.expires <= datetime.utcnow() or not ticket.principal_id or not ticket.code_hash or not code or not secrets.compare_digest(hashlib.sha256(code.encode()).hexdigest(),ticket.code_hash) or session.get('app_auth_ticket') != identity or not verifier or not secrets.compare_digest(
+                hashlib.sha256(verifier.encode()).hexdigest(), ticket.verifier_hash):
+            abort(400, 'This sign-in cannot be completed in this app session. Please try again.')
+        account = db.session.get(Account, ticket.principal_id) if ticket.role == 'client' else None
+        staff = db.session.get(Staff, ticket.principal_id) if ticket.role == 'staff' else None
+        if (ticket.role == 'client' and not account) or (ticket.role == 'staff' and not (staff and staff.enabled and (permissions(staff)-{'pos','pos_manager'}))):
+            abort(403)
+        role = ticket.role
+        claimed = Key.AppLogin.query.filter_by(id=identity, consumed=False, principal_id=ticket.principal_id).filter(Key.AppLogin.expires > datetime.utcnow()).update({'consumed':True}, synchronize_session=False)
+        db.session.commit()
+        if claimed != 1: abort(400)
+        scan = session.get('loyalty_scan_token')
+        form_id = session.get('native_return_form')
+        photo_id = session.get('client_pending_participant_photo')
+        session.clear()
+        if account:
+            destination = url_for('client.dashboard')
+            session.update(client_id=account.id,client_signed_in=datetime.now().timestamp(),client_remember=False,client_csrf=secrets.token_urlsafe(32))
+            session.permanent=False
+            if scan: destination = url_for('loyalty.scan',token=scan)
+            elif form_id: destination = url_for('native_form_open',form_id=form_id)
+            elif type(photo_id) is int and photo_id > 0: destination = url_for('client_photos',participant_photo=photo_id)
+            return redirect(destination)
+        now = datetime.utcnow().timestamp()
+        if role == 'staff':
+            session.update(pos_staff_id=staff.id,pos_signed_in_at=now,pos_last_activity=now,client_csrf=secrets.token_urlsafe(32))
+            return redirect(url_for('staff_portal_home'))
+        session.update(admin_authenticated=True,admin_signed_in_at=now,admin_last_activity=now)
+        return redirect(url_for('admin_dashboard'))
 
     def guard(view):
         @wraps(view)
@@ -215,6 +339,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             db.session.rollback()
             return jsonify(error='The passkey could not be verified. Try again or use your usual sign-in.'), 400
 
+        app_ticket_id = session.pop('app_auth_browser_ticket', None)
         if account:
             timestamp = datetime.now().timestamp()
             destination = url_for('client.dashboard')
@@ -241,6 +366,16 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             else:
                 session.update(admin_authenticated=True, admin_last_activity=timestamp, admin_signed_in_at=timestamp)
                 destination = url_for('admin_dashboard')
+        if app_ticket_id:
+            ticket = db.session.get(Key.AppLogin, app_ticket_id)
+            if ticket and not ticket.consumed and ticket.role == role and ticket.expires > datetime.utcnow():
+                code = secrets.token_urlsafe(32)
+                approved = Key.AppLogin.query.filter_by(id=ticket.id,consumed=False,principal_id=None).filter(Key.AppLogin.expires > datetime.utcnow()).update(
+                    dict(principal_id=key.principal_id,code_hash=hashlib.sha256(code.encode()).hexdigest()),synchronize_session=False)
+                db.session.commit()
+                if approved:
+                    session['app_auth_return_code'] = code
+                    destination = url_for('passkey_app_return', ticket=ticket.id)
         return jsonify(next=destination)
 
     @app.context_processor

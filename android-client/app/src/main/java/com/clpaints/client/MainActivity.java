@@ -100,7 +100,7 @@ public class MainActivity extends ComponentActivity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
-            WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
+            WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_NONE);
         }
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -109,7 +109,7 @@ public class MainActivity extends ComponentActivity {
         settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " CLPaintsAndroid/0.2");
+        settings.setUserAgentString(settings.getUserAgentString() + " CLPaintsAndroid/0.3 CLPaintsBrowserAuth/1 CLPaintsPackage/" + BuildConfig.APPLICATION_ID);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
@@ -118,6 +118,17 @@ public class MainActivity extends ComponentActivity {
                 String url = req.getUrl().toString();
                 // Embedded HTTPS verification/payment frames are not top-level navigation.
                 if (!req.isForMainFrame()) return !"https".equalsIgnoreCase(req.getUrl().getScheme());
+                if (PortalPolicy.browserAuthenticationPage(url)) {
+                    CookieManager.getInstance().flush();
+                    try {
+                        androidx.browser.customtabs.CustomTabsIntent tab = new androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build();
+                        try { getPackageManager().getPackageInfo("com.android.chrome", 0); tab.intent.setPackage("com.android.chrome"); }
+                        catch (android.content.pm.PackageManager.NameNotFoundException ignored) { /* Use the default browser when Chrome is unavailable. */ }
+                        tab.launchUrl(MainActivity.this, Uri.parse(url));
+                    }
+                    catch (ActivityNotFoundException error) { external(url); }
+                    return true;
+                }
                 if (PortalPolicy.trusted(url)) return false;
                 if (req.isForMainFrame() && req.hasGesture()) external(url);
                 else if (req.isForMainFrame()) {
@@ -175,6 +186,14 @@ public class MainActivity extends ComponentActivity {
         root.addView(tabs);
         // Restore cookies through WebView's cookie store, not through saved credentials.
         if (state == null || web.restoreState(state) == null) load(PortalPolicy.HOME);
+        handlePasskeyReturn(getIntent());
+    }
+    private void handlePasskeyReturn(Intent intent) {
+        String destination = intent == null || intent.getData() == null ? null : PortalPolicy.passkeyReturn(intent.getData().toString());
+        if (destination != null) load(destination);
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent); setIntent(intent); handlePasskeyReturn(intent);
     }
 
     private void showMenu(View anchor) {

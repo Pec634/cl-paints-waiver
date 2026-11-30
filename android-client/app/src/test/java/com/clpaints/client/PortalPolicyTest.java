@@ -4,6 +4,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PortalPolicyTest {
+    @Test public void authenticatesOnlyThroughThePortalAndStrictCallbacks() {
+        assertTrue(PortalPolicy.browserAuthenticationPage("https://cl-paints-waiver.onrender.com/auth/app/browser?ticket=test"));
+        assertTrue(PortalPolicy.browserAuthenticationPage("https://cl-paints-waiver.onrender.com/account/passkeys/owner"));
+        assertFalse(PortalPolicy.browserAuthenticationPage("https://clpaints.com/auth/app/browser"));
+        assertFalse(PortalPolicy.browserAuthenticationPage("https://evil.test/account/passkeys/owner"));
+        String query = "ticket=abcdefghijklmnopqrstuvwxyzABCDE1234567890&code=ABCDEFGHIJKLMNOPQRSTUVWXYZabcde1234567890";
+        assertEquals("https://cl-paints-waiver.onrender.com/auth/app/complete?"+query,PortalPolicy.passkeyReturn("clpaintsportal://passkey?"+query));
+        for (String value : new String[]{"https://evil.test/", "clpaintsportal://evil?"+query,"clpaintsportal://passkey?ticket=short", "clpaintsportal://passkey?"+query+"&next=https://evil.test", "clpaintsportal://passkey?"+query+"#bad", "clpaintsportal://user@passkey?"+query}) {
+            assertNull(value,PortalPolicy.passkeyReturn(value));
+        }
+    }
     @Test public void acceptsOnlyExactSecurePortalOrigins() {
         assertFalse(PortalPolicy.trusted(null));
         assertTrue(PortalPolicy.trusted(PortalPolicy.HOME));

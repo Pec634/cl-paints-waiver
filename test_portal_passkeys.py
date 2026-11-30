@@ -174,6 +174,83 @@ class PortalPasskeysTest(unittest.TestCase):
         assertion=self.assertion('staff')
         self.assertEqual(self.post('staff','signin','finish',assertion).status_code,400)
 
+    def begin_browser_login(self, role):
+        self.session()
+        response=self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':role},headers={'Origin':ORIGIN,'X-Passkey-CSRF':'test-token'})
+        self.assertEqual(response.status_code,200,response.data)
+        next_url=response.get_json()['next']
+        browser=main.app.test_client()
+        self.assertEqual(browser.get(next_url,base_url=ORIGIN).status_code,200)
+        with browser.session_transaction(base_url=ORIGIN) as state: state['passkey_csrf']='test-token'
+        app_client=self.client
+        self.client=browser
+        try:
+            response=self.post(role,'signin','finish',self.assertion(role))
+            self.assertEqual(response.status_code,200,response.data)
+        finally: self.client=app_client
+        with browser.session_transaction(base_url=ORIGIN) as state: code=state['app_auth_return_code']
+        ticket=main.PortalPasskey.AppLogin.query.one()
+        return browser,ticket,code
+
+    def test_browser_handoff_is_bound_to_original_app_session_and_one_use(self):
+        for role in ('client','staff','owner'):
+            with self.subTest(role=role):
+                main.PortalPasskey.AppLogin.query.delete();main.db.session.commit()
+                self.credential_id=('browser-'+role).encode();self.register(role)
+                browser,ticket,code=self.begin_browser_login(role)
+                complete=f'/auth/app/complete?ticket={ticket.id}&code={code}'
+                stranger=main.app.test_client()
+                self.assertEqual(stranger.get(complete,base_url=ORIGIN).status_code,400)
+                self.assertEqual(browser.get(complete,base_url=ORIGIN).status_code,400)
+                self.assertEqual(self.client.get(f'/auth/app/complete?ticket={ticket.id}&code=wrong',base_url=ORIGIN).status_code,400)
+                # An initiating client cannot obtain the callback code by polling.
+                self.assertEqual(self.client.get(f'/auth/app/return?ticket={ticket.id}',base_url=ORIGIN).status_code,400)
+                self.assertEqual(browser.get(f'/auth/app/return?ticket={ticket.id}',base_url=ORIGIN).status_code,200)
+                result=self.client.get(complete,base_url=ORIGIN)
+                self.assertEqual(result.status_code,302,result.data)
+                with self.client.session_transaction(base_url=ORIGIN) as state:
+                    self.assertTrue(state.get({'client':'client_id','staff':'pos_staff_id','owner':'admin_authenticated'}[role]))
+                    self.assertNotIn('app_auth_verifier',state)
+                self.assertEqual(self.client.get(complete,base_url=ORIGIN).status_code,400)
+
+    def test_browser_handoff_expiry_csrf_and_disabled_staff(self):
+        self.assertEqual(self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':'owner'}).status_code,400)
+        self.register('staff');browser,ticket,code=self.begin_browser_login('staff')
+        self.staff.enabled=False;main.db.session.commit()
+        self.assertEqual(self.client.get(f'/auth/app/complete?ticket={ticket.id}&code={code}',base_url=ORIGIN).status_code,403)
+        self.staff.enabled=True;ticket.expires=datetime.utcnow()-timedelta(seconds=1);main.db.session.commit()
+        self.assertEqual(self.client.get(f'/auth/app/complete?ticket={ticket.id}&code={code}',base_url=ORIGIN).status_code,400)
+
+    def test_browser_handoff_unapproved_ticket_and_till_cannot_sign_in(self):
+        self.session()
+        headers={'Origin':ORIGIN,'X-Passkey-CSRF':'test-token'}
+        response=self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':'owner'},headers=headers)
+        self.assertEqual(response.status_code,200)
+        ticket=main.PortalPasskey.AppLogin.query.one()
+        self.assertIsNone(ticket.principal_id)
+        self.assertEqual(self.client.get(f'/auth/app/complete?ticket={ticket.id}&code=fake',base_url=ORIGIN).status_code,400)
+        headers['User-Agent']='CLPaintsPOSAndroid/0.2'
+        self.assertEqual(self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':'owner'},headers=headers).status_code,404)
+
+    def test_browser_handoff_schema_upgrade_is_repeatable(self):
+        from portal_passkeys import ensure_schema
+        with main.db.engine.begin() as connection:
+            connection.exec_driver_sql('ALTER TABLE passkey_app_login DROP COLUMN code_hash')
+        ensure_schema(main.db);ensure_schema(main.db)
+        main.db.session.add(main.PortalPasskey.AppLogin(id='migration-test',role='owner',verifier_hash='hash',code_hash='new-column',expires=datetime.utcnow()+timedelta(minutes=1)))
+        main.db.session.commit()
+        self.assertEqual(main.PortalPasskey.AppLogin.query.one().code_hash,'new-column')
+
+    def test_browser_handoff_limits_pending_requests_and_does_not_cache_codes(self):
+        source=hashlib.sha256(b'127.0.0.1').hexdigest()
+        for number in range(30):
+            main.db.session.add(main.PortalPasskey.AppLogin(id=f'pending-{number}',role='owner',verifier_hash='hash',source=source,expires=datetime.utcnow()+timedelta(minutes=1)))
+        main.db.session.commit()
+        response=self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':'owner'},headers={'Origin':ORIGIN,'X-Passkey-CSRF':'test-token'})
+        self.assertEqual(response.status_code,429)
+        self.assertEqual(response.headers['Cache-Control'],'no-store')
+        self.assertEqual(response.headers['Referrer-Policy'],'no-referrer')
+
 
 if __name__ == '__main__':
     unittest.main()

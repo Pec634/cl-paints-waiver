@@ -4,7 +4,7 @@
   <button class="btn" type="button" hidden data-passkey-action
     data-start="{{ url_for('portal_passkey_ceremony', role=role, operation=operation, phase='start') }}"
     data-finish="{{ url_for('portal_passkey_ceremony', role=role, operation=operation, phase='finish') }}"
-    data-operation="{{ operation }}" data-csrf="{{ passkey_csrf_token() }}">{{ 'Add a passkey' if operation == 'enrol' else 'Sign in with a passkey' }}</button>
+    data-operation="{{ operation }}" data-role="{{ role }}" data-browser-start="{{ url_for('passkey_app_begin') }}" data-browser-setup="{{ url_for('portal_passkeys', role=role) }}" data-csrf="{{ passkey_csrf_token() }}">{{ 'Add a passkey' if operation == 'enrol' else 'Sign in with a passkey' }}</button>
   <p role="status" data-passkey-status></p>
 </div>
 <script src="{{ url_for('static', filename='portal-passkeys.js') }}" defer></script>

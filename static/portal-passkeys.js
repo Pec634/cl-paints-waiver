@@ -3,11 +3,12 @@
   const encode = buffer => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 
   document.querySelectorAll('[data-passkey-action]').forEach(button => {
+    const appBrowser = /CLPaintsBrowserAuth\/1/.test(navigator.userAgent);
     if (button.dataset.passkeyReady) return;
     button.dataset.passkeyReady = 'true';
     const container = button.closest('[data-passkey-controls]');
     const status = container.querySelector('[data-passkey-status]');
-    if (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials) {
+    if (!appBrowser && (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials)) {
       status.textContent = 'Passkeys need a supported browser over HTTPS. Update your browser or Android System WebView, or use your usual sign-in.';
       return;
     }
@@ -29,6 +30,16 @@
       button.disabled = true;
       status.textContent = 'Follow the prompt on your device.';
       try {
+        if (appBrowser) {
+          status.textContent = 'Opening secure browser sign-in…';
+          if (button.dataset.operation === 'enrol') location.assign(button.dataset.browserSetup);
+          else {
+            const packageName = navigator.userAgent.match(/CLPaintsPackage\/([a-zA-Z0-9.]+)/)?.[1] || 'com.clpaints.client.preview';
+            const {next} = await post(button.dataset.browserStart, {role:button.dataset.role, package:packageName});
+            location.assign(next);
+          }
+          return;
+        }
         const {options} = await post(button.dataset.start, {});
         const enrol = button.dataset.operation === 'enrol';
         options.challenge = decode(options.challenge);

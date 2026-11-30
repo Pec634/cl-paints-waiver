@@ -25,6 +25,19 @@ class QuietRequests(WSGIRequestHandler):
 
 @unittest.skipUnless(EDGE.is_file() and importlib.util.find_spec('websocket'), 'Edge and test-only websocket-client are required')
 class PasskeyBrowserTest(unittest.TestCase):
+    def test_app_uses_browser_handoff_without_calling_webview_credentials(self):
+        from test_native_form_browser import NativeFormBrowserTest
+        markup=b'''<!doctype html><html><head></head><body><div data-passkey-controls>
+        <button hidden data-passkey-action data-operation="signin" data-role="owner" data-browser-start="/auth/app/begin" data-csrf="test">Sign in with a passkey</button><p data-passkey-status></p></div>
+        <script src="/static/portal-passkeys.js" defer></script></body></html>'''
+        NativeFormBrowserTest.browser(self,markup, '''
+            document.querySelector('[data-passkey-action]').click();
+            await new Promise(resolve=>setTimeout(resolve,0));
+            assert(location.hash==='#secure-browser','App did not request secure browser sign-in');
+            assert(window.handoffRole==='owner','Wrong role sent to browser sign-in');
+            assert(window.handoffCalls===1,'App must initiate one browser sign-in');
+        ''',setup="Object.defineProperty(navigator,'userAgent',{get:()=> 'CLPaintsAndroid/0.3 CLPaintsBrowserAuth/1'});Object.defineProperty(navigator,'credentials',{value:undefined});window.PublicKeyCredential=undefined;window.handoffCalls=0;window.fetch=async(url,options)=>{window.handoffCalls++;window.handoffRole=JSON.parse(options.body).role;if(url!=='/auth/app/begin')throw Error('Wrong endpoint');return {ok:true,json:async()=>({next:'#secure-browser'})};};")
+
     def test_credential_manager_failure_has_safe_actionable_details(self):
         from test_native_form_browser import NativeFormBrowserTest
         markup=b'''<!doctype html><html><head></head><body><div data-passkey-controls>
@@ -94,7 +107,6 @@ class PasskeyBrowserTest(unittest.TestCase):
                         command('Network.clearBrowserCookies')
                         command('Network.setCookie',dict(name=main.app.config['SESSION_COOKIE_NAME'],value=cookie.value,url=origin,secure=True,httpOnly=True))
                         if role=='owner':
-                            command('Network.setUserAgentOverride',dict(userAgent='Mozilla/5.0 CLPaintsAndroid/0.2'))
                             command('Page.navigate',dict(url=origin+'/admin/dashboard'))
                             wait_for("!!document.querySelector('.admin-biometric-setup a')")
                             evaluate("document.querySelector('.admin-biometric-setup a').click()")
@@ -104,16 +116,27 @@ class PasskeyBrowserTest(unittest.TestCase):
                         evaluate("document.querySelector('[name=passkey_name]').value='Browser test';document.querySelector('[data-passkey-action]').click()")
                         wait_for("document.querySelector('main')?.textContent.includes('Browser test') && document.querySelector('[data-passkey-action]')?.disabled === false")
                         self.assertEqual(main.PortalPasskey.query.filter_by(role=role).count(),1)
+                        with fixture.client.session_transaction(base_url=origin) as state:
+                            state.clear();state['passkey_csrf']='browser-handoff-test'
+                        begin=fixture.client.post('/auth/app/begin',base_url=origin,json={'role':role},
+                            headers={'Origin':origin,'X-Passkey-CSRF':'browser-handoff-test'})
+                        self.assertEqual(begin.status_code,200)
+                        app_cookie=fixture.client.get_cookie(main.app.config['SESSION_COOKIE_NAME'],domain='localhost').value
                         command('Network.clearBrowserCookies')
-                        login={'client':'/client/login','staff':'/admin/pos/staff/login','owner':'/admin/owner-login'}[role]
-                        # Use Flask's actual endpoint paths, which may change independently of this test.
-                        with main.app.test_request_context(base_url=origin):
-                            from flask import url_for
-                            login=url_for({'client':'client.login','staff':'admin_login','owner':'admin_owner_login'}[role])
-                        command('Page.navigate',dict(url=origin+login))
+                        command('Page.navigate',dict(url=origin+begin.get_json()['next']))
                         wait_for("document.querySelector('[data-passkey-action][data-operation=signin]')?.hidden === false")
                         evaluate("document.querySelector('[data-passkey-action]').click()")
-                        wait_for('location.pathname === '+json.dumps(path))
+                        wait_for("location.pathname === '/auth/app/return' && !!document.querySelector('a[href^=\"intent:\"]')")
+                        callback=evaluate("document.querySelector('a[href^=\"intent:\"]').href")
+                        self.assertTrue(callback.startswith('intent://passkey?'))
+                        self.assertIn('package=com.clpaints.client.preview;end',callback)
+                        callback=callback.split('#Intent;',1)[0]
+                        # Simulate Android opening the callback in the original
+                        # WebView cookie store, distinct from the browser's store.
+                        command('Network.clearBrowserCookies')
+                        command('Network.setCookie',dict(name=main.app.config['SESSION_COOKIE_NAME'],value=app_cookie,url=origin,secure=True,httpOnly=True))
+                        command('Page.navigate',dict(url=origin+'/auth/app/complete?'+callback.split('?',1)[1]))
+                        wait_for('location.pathname === '+json.dumps(path)+" && document.readyState === 'complete'")
                         self.assertGreater(main.PortalPasskey.query.filter_by(role=role).one().sign_count,0)
                         command('WebAuthn.clearCredentials',dict(authenticatorId=authenticator))
                 connection.close();connection=None

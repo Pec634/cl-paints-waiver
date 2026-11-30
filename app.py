@@ -658,6 +658,8 @@ ClientEmailChange = define_email_change(db)
 
 with app.app_context():
     db.create_all()
+    from portal_passkeys import ensure_schema as ensure_passkey_schema
+    ensure_passkey_schema(db)
     with db.engine.begin() as connection:
         schema = inspect(connection)
         if 'content_digest' not in {column['name'] for column in schema.get_columns('moodboard_image')}:
