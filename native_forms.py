@@ -429,7 +429,19 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
             from giveaway_removal import eligible_accounts
             draw_clients = {account.id: dict(number=account.account_number) for account in eligible_accounts(db, Account, Submission, form.id).all()}
         saved_draw = db.session.get(db._giveaway_draw, form.id)
-        return render_template('admin_native_entries.html',form=form,saved_draw=saved_draw,removals=removals,all_forms=Form.query.order_by(Form.id.desc()).all(),draw_clients=list(draw_clients.values()),rows=rows[(page-1)*25:page*25],total=len(rows),page=page,statuses=STATUSES,csrf=csrf())
+        winner_history = []
+        if form.kind == 'giveaway' and saved_draw:
+            Round = db._giveaway_round
+            earlier_winners = db.session.query(Round, Account).outerjoin(Account, Account.id == Round.client_id).filter(
+                Round.form_id == form.id, Round.client_id != saved_draw.client_id, Round.drawn_at <= saved_draw.drawn_at
+            ).order_by(Round.drawn_at.desc(), Round.client_id.desc()).all()
+            winner_history = [(saved_draw, db.session.get(Account, saved_draw.client_id)), *earlier_winners]
+        response = app.make_response(render_template('admin_native_entries.html', form=form, saved_draw=saved_draw,
+            winner_history=winner_history, removals=removals, all_forms=Form.query.order_by(Form.id.desc()).all(),
+            draw_clients=list(draw_clients.values()), rows=rows[(page-1)*25:page*25], total=len(rows), page=page,
+            statuses=STATUSES, csrf=csrf()))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
 
     @app.get('/form-media/<int:media_id>')
     def native_media(media_id):

@@ -23,6 +23,24 @@
     celebration.showModal();
     root.dispatchEvent(new CustomEvent('draw:winner'));
   }
+
+  async function refreshWinnerHistory() {
+    const history = document.getElementById('winner-history');
+    if (!history) return;
+    try {
+      const response = await fetch(window.location.href, {cache: 'no-store'});
+      if (!response.ok) throw new Error('Unable to load winner history');
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const updated = page.getElementById(history.id);
+      if (!updated) throw new Error('Winner history missing');
+      history.replaceWith(updated);
+    } catch (_) {
+      const status = history.querySelector('[data-winner-history-status]');
+      status.textContent = 'Refresh the page to see the latest saved winner.';
+      status.hidden = false;
+    }
+  }
+
   let motionFrame = 0;
   let wireAngle = 0;
   function animateMix(milliseconds) {
@@ -116,6 +134,7 @@
         duration.disabled = false;
         handle.querySelector('.draw-handle-label').textContent = root.dataset.drawUrl ? 'Draw completed' : 'Draw again';
         celebrate(winner);
+        if (root.dataset.drawUrl) refreshWinnerHistory();
       }, 1200);
     }, seconds * 1000);
   }

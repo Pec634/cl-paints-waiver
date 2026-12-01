@@ -1,2 +1,53 @@
-{% extends 'rewards/base.html' %}{% block content %}{% include '_communications_nav.html' %}<section class="panel"><h2>Email history</h2><form method="get" class="client-form"><label>Email group<select name="source"><option value="notifications" {% if source=='notifications' %}selected{% endif %}>Client notification emails (bookings, rewards &amp; enquiries)</option><option value="campaigns" {% if source=='campaigns' %}selected{% endif %}>Marketing campaigns</option></select></label><label>Sending status<select name="state">{% for value,label in [('all','All records'),('accepted','Accepted for sending'),('failed','Not sent / failed'),('pending','Pending campaign recipients')] %}<option value="{{ value }}" {% if state==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><label>Email or reference / campaign subject<input name="q" value="{{ query }}" maxlength="100"></label><button class="btn">Apply filters</button></form><p>Accepted for sending means the provider accepted the request; it does not confirm delivery. Notification records retain update details, rather than a copy of the historical email layout. Verification and older acknowledgement emails are not recorded here.</p>
-{% for item in pagination.items %}<article class="client-record">{% if source=='notifications' %}<strong>{{ item.email }} &middot; {{ item.reference }}</strong><span>{{ item.kind|capitalize }} &middot; {{ item.created_at.strftime('%d/%m/%Y %H:%M') }} &middot; {{ 'Accepted for sending' if item.email_sent else 'Not sent / failed (may reflect client preferences)' }}</span><p class="client-message">{{ item.details }}</p>{% else %}{% set delivery,campaign=item %}<strong>{{ campaign.subject }}</strong><span>{{ delivery.email }} &middot; {{ delivery.status }}{% if delivery.attempted_at %} &middot; {{ delivery.attempted_at.strftime('%d/%m/%Y %H:%M') }}{% endif %}</span><a href="{{ url_for('marketing_campaign',campaign_id=campaign.id) }}">View campaign content &amp; recipients</a>{% endif %}</article>{% else %}<p>No email records match these filters.</p>{% endfor %}{% include '_communications_pagination.html' %}</section>{% endblock %}
+{% extends 'rewards/base.html' %}
+{% block title %}Email history | CL Paints{% endblock %}
+{% block content %}
+{% include '_communications_nav.html' %}
+<section class="panel">
+    <h2>Email history</h2>
+    <form method="get" action="{{ url_for('communications_history') }}" class="client-form" data-email-history-search>
+        <div class="booking-fields">
+            <label>Recipient email
+                <input type="search" name="recipient" value="{{ filters.recipient }}" maxlength="320"
+                    placeholder="Enter all or part of an email address" inputmode="email" spellcheck="false">
+            </label>
+            <label>Search email details
+                <input type="search" name="q" value="{{ filters.q }}" maxlength="100"
+                    placeholder="Giveaway title, account number or reference">
+            </label>
+            <label>Email group
+                <select name="source">
+                    {% for value, label in sources.items() %}
+                    <option value="{{ value }}"{% if filters.source == value %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>Sending status
+                <select name="state">
+                    {% for value, label in states.items() if value not in campaign_states %}
+                    <option value="{{ value }}"{% if filters.state == value %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                    <optgroup label="Campaigns only">
+                        {% for value, label in states.items() if value in campaign_states %}
+                        <option value="{{ value }}"{% if filters.state == value %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </optgroup>
+                </select>
+            </label>
+            <label>From date
+                <input type="date" name="from" value="{{ filters['from'] }}">
+            </label>
+            <label>To date
+                <input type="date" name="to" value="{{ filters.to }}">
+            </label>
+        </div>
+        <div class="client-action-row">
+            <button class="btn primary" type="submit">Apply filters</button>
+            <a class="btn" href="{{ url_for('communications_history') }}">Clear filters</a>
+        </div>
+    </form>
+    <p>Dates and times are UK local time. Accepted for sending means the email provider accepted the request. Check your email provider for inbox delivery.</p>
+    <p data-email-history-error class="booking-admin-error" role="alert" hidden></p>
+    {% include '_email_history_results.html' %}
+</section>
+<script src="{{ url_for('static', filename='email-history.js') }}" defer></script>
+{% endblock %}

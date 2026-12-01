@@ -6,7 +6,48 @@
 <button type="button" class="draw-handle" data-draw-handle aria-label="Pull handle to draw a winning client" {% if not draw_clients or (saved_draw and not saved_draw.can_redraw) %}disabled{% endif %}><span class="draw-handle-knob"></span><span class="draw-handle-label">Pull to spin</span></button>
 <p class="draw-countdown" data-draw-countdown aria-hidden="true">Ready to spin</p></div>
 <div class="draw-winner" data-draw-winner role="status" aria-live="polite" aria-atomic="true">{% if saved_draw %}Winning client account: {{ saved_draw.account_number }}. Result published and portal notifications saved.{% elif draw_clients %}Your winning client will appear here.{% else %}No eligible client accounts match these filters.{% endif %}</div>
-{% if saved_draw %}<div class="draw-claim-status"><p>Claim deadline: <strong>{{ saved_draw.claim_deadline.strftime('%d/%m/%Y %H:%M') }} UTC</strong></p>{% if saved_draw.claimed_at %}<p>Prize claimed {{ saved_draw.claimed_at.strftime('%d/%m/%Y %H:%M') }} UTC.</p>{% elif saved_draw.can_redraw %}<p>The 14-day deadline has passed with no claim recorded. Pull the handle to draw a replacement winner.</p>{% else %}<p>Awaiting the winner's response. They can claim from their Rewards page.</p><form method="post" action="{{ url_for('giveaway_claim', form_id=form.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="draw_version" value="{{ saved_draw.drawn_at.isoformat() }}"><button class="btn" type="submit">Record prize claimed / response received</button></form>{% endif %}</div>{% endif %}<script type="application/json" data-draw-clients>{{ draw_clients|tojson }}</script>
+{% if saved_draw %}
+<div class="draw-claim-status" id="giveaway-claim-status">
+    <p>Claim deadline: <strong>{{ saved_draw.claim_deadline.strftime('%d/%m/%Y %H:%M') }} UTC</strong></p>
+    {% if saved_draw.claimed_at %}
+    <p>Prize claimed {{ saved_draw.claimed_at.strftime('%d/%m/%Y %H:%M') }} UTC.</p>
+    {% if not staff_portal or staff_can('giveaway_reset_claim') %}
+    <details>
+        <summary>Correct claim status</summary>
+        <form method="post" action="{{ url_for('giveaway_reset_claim', form_id=form.id) }}" class="client-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <input type="hidden" name="draw_version" value="{{ saved_draw.drawn_at.isoformat() }}">
+            <input type="hidden" name="claim_version" value="{{ saved_draw.claimed_at.isoformat() }}">
+            {% if saved_draw.days_remaining %}
+            <p>Clearing the claim restores the claim window for {{ saved_draw.account_number }} until the original deadline above.</p>
+            {% else %}
+            <p>The original claim deadline has passed. After clearing the claim, you can draw a replacement if another eligible entrant remains.</p>
+            {% endif %}
+            <label class="native-consent-choice">
+                <input type="checkbox" name="confirm_reset" value="yes" required>
+                <span>I confirm this claim was recorded in error.</span>
+            </label>
+            <div><button class="btn" type="submit">Clear recorded claim</button></div>
+        </form>
+    </details>
+    {% endif %}
+    {% elif saved_draw.can_redraw %}
+    <p>The 14-day deadline has passed with no claim recorded. Pull the handle to draw a replacement winner.</p>
+    {% else %}
+    <p>Awaiting the winner's response. They can claim from their Rewards page.</p>
+    <details>
+        <summary>Record the winner's response</summary>
+        <form method="post" action="{{ url_for('giveaway_claim', form_id=form.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <input type="hidden" name="draw_version" value="{{ saved_draw.drawn_at.isoformat() }}">
+            <p>Use this after the winner contacts CL Paints to claim the prize.</p>
+            <button class="btn" type="submit">Record prize claimed / response received</button>
+        </form>
+    </details>
+    {% endif %}
+</div>
+{% endif %}
+<script type="application/json" data-draw-clients>{{ draw_clients|tojson }}</script>
 </section>
 <dialog class="draw-celebration" data-draw-celebration aria-labelledby="draw-celebration-title" aria-describedby="draw-celebration-number">
 <div class="draw-fireworks" aria-hidden="true">{% for left,top,delay,colour in [(15,22,0,'#ffd366'),(82,20,0.8,'#ff71b4'),(12,65,1.6,'#6fe5d2'),(86,70,2.4,'#bda0ff'),(48,12,1.2,'#ffe8a4'),(48,84,2,'#ff91c8')] %}<div class="draw-firework" style="--burst-left:{{ left }}%;--burst-top:{{ top }}%;--burst-delay:{{ delay }}s;--burst-colour:{{ colour }}">{% for spark in range(20) %}<i style="--spark-angle:{{ spark * 18 }}deg;--spark-distance:{{ 72 + (spark % 3) * 22 }}px"></i>{% endfor %}</div>{% endfor %}</div><div class="draw-confetti" aria-hidden="true">{% for piece in range(60) %}<i style="--piece:{{ piece }};--left:{{ (piece * 37) % 100 }}%;--delay:{{ (piece % 12) * 0.08 }}s;--drift:{{ (piece % 7 - 3) * 35 }}px;--colour:{{ ['#f02b86','#ffd366','#6fd6c5','#b59aee','#ffffff'][piece % 5] }}"></i>{% endfor %}</div>

@@ -3,7 +3,7 @@ from io import BytesIO
 import json
 import unittest
 from werkzeug.datastructures import MultiDict
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import test_business_tools as fixtures
 
 main=fixtures.main
@@ -77,14 +77,18 @@ class NativeFormsTest(unittest.TestCase):
         self.assertNotIn(b'Private Name', rewards)
 
     def test_unclaimed_giveaway_can_be_redrawn_after_fourteen_days(self):
-        self.test_automatic_draw_publishes_once_and_notifies_all_entrants()
+        with patch('giveaway_draw.secrets.choice', side_effect=lambda accounts: accounts[-1]):
+            self.test_automatic_draw_publishes_once_and_notifies_all_entrants()
         form = Form.query.filter_by(kind='giveaway').one()
         draw = main.db.session.get(main.db._giveaway_draw, form.id)
         first_winner = draw.client_id
+        first_number = draw.account_number.encode()
         path = f'/admin/native-forms/{form.id}/draw'
         response = self.admin.post(path, data={'csrf_token':'admin-token', 'draw_version':draw.drawn_at.isoformat()})
         self.assertEqual(response.json['number'], draw.account_number)
         draw.drawn_at = datetime.utcnow() - timedelta(days=14, seconds=1)
+        first_round = main.db.session.get(main.db._giveaway_round, (form.id, first_winner))
+        first_round.drawn_at = draw.drawn_at
         main.db.session.commit()
         version = draw.drawn_at.isoformat()
         with patch.dict(main.app.extensions, {'client_notice_deliver':lambda *args: False}):
@@ -94,6 +98,40 @@ class NativeFormsTest(unittest.TestCase):
         self.assertNotEqual(draw.client_id, first_winner)
         self.assertFalse(draw.can_redraw)
         self.assertEqual(main.db._giveaway_round.query.filter_by(form_id=form.id).count(), 2)
+
+        submissions = f'/admin/native-forms/{form.id}/submissions?q=unmatched-search'
+        page = self.admin.get(submissions)
+        self.assertEqual(page.status_code, 200)
+        history_marker = b'id="winner-history"'
+        recording_area = page.data.split(b'data-submission-draw', 1)[1].split(b'</section>', 1)[0]
+        self.assertNotIn(history_marker, recording_area)
+        self.assertNotIn(b'Private Name', recording_area)
+        history = page.data.split(history_marker, 1)[1].split(b'</section>', 1)[0]
+        self.assertLess(history.index(draw.account_number.encode()), history.index(first_number))
+        self.assertIn(b'Private Name', history)
+        self.assertIn(first_round.drawn_at.strftime('%d/%m/%Y %H:%M UTC').encode(), history)
+        self.assertIn(b'Awaiting claim', history)
+        self.assertIn(b'Replaced', history)
+        self.assertEqual(self.client.get(submissions).status_code, 302)
+        self.assertNotIn(history_marker, self.client.get('/client/rewards').data)
+
+    def test_winner_history_includes_a_saved_draw_without_a_round_record(self):
+        form = self.create('giveaway')
+        guest = main.ClientAccount(email='history-guest@example.invalid', first_name='', last_name='')
+        main.db.session.add(guest)
+        main.db.session.flush()
+        draw = main.db._giveaway_draw(form_id=form.id, client_id=guest.id, account_number=guest.account_number,
+                                      title=form.title, drawn_at=datetime.utcnow(), entrant_count=1)
+        form.enabled = False
+        main.db.session.add(draw)
+        main.db.session.commit()
+
+        page = self.admin.get(f'/admin/native-forms/{form.id}/submissions')
+        self.assertEqual(page.status_code, 200)
+        history = page.data.split(b'id="winner-history"', 1)[1].split(b'</section>', 1)[0]
+        self.assertIn(guest.account_number.encode(), history)
+        self.assertIn(b'Guest entrant', history)
+        self.assertIn(b'Awaiting claim', history)
 
     def test_claimed_giveaway_cannot_be_redrawn(self):
         self.test_automatic_draw_publishes_once_and_notifies_all_entrants()
@@ -106,6 +144,83 @@ class NativeFormsTest(unittest.TestCase):
         draw.drawn_at = datetime.utcnow() - timedelta(days=15)
         main.db.session.commit()
         self.assertFalse(draw.can_redraw)
+
+    def test_admin_can_clear_an_incorrect_claim_without_changing_the_draw(self):
+        with patch('giveaway_draw.secrets.choice', side_effect=lambda accounts: accounts[0]):
+            self.test_automatic_draw_publishes_once_and_notifies_all_entrants()
+        draw = main.db._giveaway_draw.query.one()
+        form_id = draw.form_id
+        original = (draw.client_id, draw.account_number, draw.drawn_at, draw.claim_deadline)
+        claim_path = f'/admin/native-forms/{form_id}/draw/claim'
+        reset_path = f'{claim_path}/reset'
+        admin_data = dict(csrf_token='admin-token', draw_version=draw.drawn_at.isoformat())
+        self.assertEqual(self.admin.post(claim_path, data=admin_data).status_code, 302)
+        claimed_at = draw.claimed_at
+        reset_data = dict(admin_data, claim_version=claimed_at.isoformat(), confirm_reset='yes')
+        page = self.admin.get(f'/admin/native-forms/{form_id}/submissions')
+        self.assertIn(reset_path.encode(), page.data)
+        self.assertIn(b'Clear recorded claim', page.data)
+        self.assertIn(b'Manage giveaway claim', self.admin.get('/admin/rewards/').data)
+        rewards = self.client.get('/client/rewards').data
+        self.assertIn(b'Prize claimed', rewards)
+        self.assertNotIn(b'Manage giveaway claim', rewards)
+        self.assertNotIn(b'Claim my prize', rewards)
+
+        self.assertEqual(self.client.post(reset_path, data=reset_data).status_code, 302)
+        self.assertEqual(self.admin.post(reset_path, data=dict(reset_data, csrf_token='bad')).status_code, 400)
+        self.assertEqual(self.admin.post(reset_path, data=dict(reset_data, confirm_reset='')).status_code, 400)
+        self.assertEqual(self.admin.post(reset_path, data=dict(reset_data, draw_version='stale')).status_code, 409)
+        self.assertEqual(self.admin.post(reset_path, data=dict(reset_data, claim_version='stale')).status_code, 409)
+        self.assertEqual(draw.claimed_at, claimed_at)
+
+        Notice = main.app.extensions['client_notification_model']
+        notices = Notice.query.filter_by(reference=f'Giveaway-{form_id}')
+        notice_count = notices.count()
+        deliver = Mock()
+        with patch.dict(main.app.extensions, {'client_notice_deliver': deliver}):
+            self.assertEqual(self.admin.post(reset_path, data=reset_data).status_code, 302)
+        deliver.assert_not_called()
+        main.db.session.refresh(draw)
+        self.assertIsNone(draw.claimed_at)
+        self.assertEqual((draw.client_id, draw.account_number, draw.drawn_at, draw.claim_deadline), original)
+        self.assertFalse(draw.can_redraw)
+        self.assertFalse(main.db.session.get(Form, form_id).enabled)
+        self.assertEqual(main.db._giveaway_round.query.filter_by(form_id=form_id).count(), 1)
+        self.assertEqual(notices.count(), notice_count)
+        self.assertIn(b'Claim my prize', self.client.get('/client/rewards').data)
+        self.assertEqual(self.admin.post(reset_path, data=reset_data).status_code, 409)
+
+        with self.client.session_transaction() as session:
+            client_token = session['client_csrf']
+        response = self.client.post(f'/client/giveaways/{form_id}/claim', data={'csrf_token': client_token})
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNotNone(draw.claimed_at)
+        self.assertEqual(self.admin.post(reset_path, data=reset_data).status_code, 409)
+        self.assertIsNotNone(draw.claimed_at)
+
+    def test_clearing_an_expired_claim_does_not_extend_the_claim_window(self):
+        self.test_automatic_draw_publishes_once_and_notifies_all_entrants()
+        draw = main.db._giveaway_draw.query.one()
+        form_id = draw.form_id
+        winner_id = draw.client_id
+        history = main.db.session.get(main.db._giveaway_round, (form_id, winner_id))
+        draw.drawn_at = datetime.utcnow() - timedelta(days=15)
+        history.drawn_at = draw.drawn_at
+        history.claimed_at = draw.drawn_at + timedelta(days=1)
+        main.db.session.commit()
+        deadline = draw.claim_deadline
+        self.assertFalse(draw.can_redraw)
+        path = f'/admin/native-forms/{form_id}/draw'
+        data = dict(csrf_token='admin-token', draw_version=draw.drawn_at.isoformat())
+        reset = dict(data, claim_version=history.claimed_at.isoformat(), confirm_reset='yes')
+        self.assertEqual(self.admin.post(f'{path}/claim/reset', data=reset).status_code, 302)
+        self.assertEqual(draw.claim_deadline, deadline)
+        self.assertTrue(draw.can_redraw)
+        self.assertNotIn(b'Claim my prize', self.client.get('/client/rewards').data)
+        with patch.dict(main.app.extensions, {'client_notice_deliver': lambda *args: False}):
+            self.assertEqual(self.admin.post(path, data=data).status_code, 200)
+        self.assertNotEqual(draw.client_id, winner_id)
+        self.assertIsNone(history.claimed_at)
 
     def test_winner_dashboard_shows_claim_countdown_at_top(self):
         with patch('giveaway_draw.secrets.choice', side_effect=lambda accounts: accounts[0]):

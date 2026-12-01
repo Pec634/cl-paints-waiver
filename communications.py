@@ -2,6 +2,25 @@
 import secrets
 from flask import abort, render_template, request, session
 from sqlalchemy import or_
+from outgoing_emails import filter_email_dates
+
+
+EMAIL_HISTORY_SOURCES = {
+    'notifications': 'All client notifications',
+    'giveaway': 'Giveaway results',
+    'reward': 'Other rewards',
+    'booking': 'Bookings & reminders',
+    'enquiry': 'Enquiries & replies',
+    'campaigns': 'Marketing campaigns',
+}
+EMAIL_HISTORY_STATES = {
+    'all': 'All records',
+    'accepted': 'Accepted for sending',
+    'failed': 'Not sent / failed',
+    'pending': 'Pending',
+    'sending': 'Sending',
+    'skipped': 'Skipped',
+}
 
 def register(app,db,Booking,Message,Notice,marketing,settings,admin_required,Enquiry,Account,Workflow):
     _,Campaign,Delivery=marketing
@@ -39,27 +58,53 @@ def register(app,db,Booking,Message,Notice,marketing,settings,admin_required,Enq
     @app.get('/admin/communications/history')
     @admin_required
     def communications_history():
-        source=request.args.get('source','notifications')
-        if source not in ('notifications','campaigns'): abort(400)
-        term=request.args.get('q','').strip()
-        if len(term)>100: abort(400)
-        state=request.args.get('state','all')
-        if state not in ('all','accepted','failed','pending'): abort(400)
-        match='%'+term.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
-        if source=='notifications':
-            records=Notice.query
-            if term: records=records.filter(or_(Notice.email.ilike(match,escape='\\'),Notice.reference.ilike(match,escape='\\')))
-            if state=='accepted': records=records.filter_by(email_sent=True)
-            elif state=='failed': records=records.filter_by(email_sent=False)
-            elif state=='pending': records=records.filter(db.false())
-            records=records.order_by(Notice.created_at.desc(),Notice.id.desc())
+        source = request.args.get('source', 'notifications')
+        state = request.args.get('state', 'all')
+        term = request.args.get('q', '').strip()
+        recipient = request.args.get('recipient', '').strip()
+        start = request.args.get('from', '')
+        end = request.args.get('to', '')
+        if source not in EMAIL_HISTORY_SOURCES or state not in EMAIL_HISTORY_STATES or len(term) > 100 or len(recipient) > 320:
+            abort(400)
+        if source == 'campaigns':
+            records = db.session.query(Delivery, Campaign).join(Campaign, Delivery.campaign_id == Campaign.id)
+            email = Delivery.email
+            search_fields = (email, Campaign.subject, Campaign.body)
+            timestamp = db.func.coalesce(Delivery.attempted_at, Campaign.started_at, Campaign.created_at)
+            if state != 'all':
+                records = records.filter(Delivery.status == state)
+            records = records.order_by(Delivery.id.desc())
         else:
-            records=db.session.query(Delivery,Campaign).join(Campaign,Delivery.campaign_id==Campaign.id)
-            if term: records=records.filter(or_(Delivery.email.ilike(match,escape='\\'),Campaign.subject.ilike(match,escape='\\')))
-            if state!='all': records=records.filter(Delivery.status==state)
-            records=records.order_by(Delivery.id.desc())
-        pagination=records.paginate(page=max(1,request.args.get('page',1,type=int)),per_page=25,error_out=False)
-        return private('admin_communications_history.html',pagination=pagination,source=source,state=state,query=term)
+            records = Notice.query
+            email = Notice.email
+            search_fields = (email, Notice.reference, Notice.details)
+            timestamp = Notice.created_at
+            draw_reference = Notice.reference.startswith('Giveaway-') & ~Notice.reference.startswith('Giveaway-import-')
+            if source == 'giveaway':
+                records = records.filter(Notice.kind == 'reward', draw_reference)
+            elif source == 'reward':
+                records = records.filter(Notice.kind == 'reward', ~draw_reference)
+            elif source == 'booking':
+                records = records.filter(Notice.kind.in_(('booking', 'reminder')))
+            elif source == 'enquiry':
+                records = records.filter(Notice.kind.in_(('enquiry', 'portal_enquiry', 'website_enquiry')))
+            if state in ('accepted', 'failed'):
+                records = records.filter_by(email_sent=(state == 'accepted'))
+            elif state != 'all':
+                records = records.filter(db.false())
+            records = records.order_by(Notice.created_at.desc(), Notice.id.desc())
+        if recipient:
+            records = records.filter(email.icontains(recipient, autoescape=True))
+        if term:
+            records = records.filter(or_(*(field.icontains(term, autoescape=True) for field in search_fields)))
+        records = filter_email_dates(records, timestamp, start, end)
+        pagination = records.paginate(
+            page=max(1, request.args.get('page', 1, type=int)), per_page=25, error_out=False)
+        filters = {'source': source, 'state': state, 'q': term, 'recipient': recipient, 'from': start, 'to': end}
+        template = ('_email_history_results.html' if request.headers.get('X-Email-History-Results') == '1'
+                    else 'admin_communications_history.html')
+        return private(template, pagination=pagination, filters=filters, sources=EMAIL_HISTORY_SOURCES,
+                       states=EMAIL_HISTORY_STATES, campaign_states=('pending', 'sending', 'skipped'))
     @app.get('/admin/communications/configuration')
     @admin_required
     def communications_configuration():

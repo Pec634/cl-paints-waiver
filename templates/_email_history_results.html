@@ -1,0 +1,48 @@
+<div data-email-history-results>
+    <p data-email-history-announcement role="status"><strong>{{ pagination.total }} matching email record{{ '' if pagination.total == 1 else 's' }}</strong></p>
+    <div data-email-history-list>
+        {% for item in pagination.items %}
+        <article class="client-record">
+            {% if filters.source == 'campaigns' %}
+            {% set delivery, campaign = item %}
+            <strong>{{ campaign.subject }}</strong>
+            <span>
+                {{ delivery.email }} &middot; {{ states.get(delivery.status, delivery.status|capitalize) }} &middot;
+                {% if delivery.attempted_at %}
+                Sending attempt {{ delivery.attempted_at|booking_history_time }}
+                {% elif campaign.started_at %}
+                Campaign started {{ campaign.started_at|booking_history_time }}
+                {% else %}
+                Campaign created {{ campaign.created_at|booking_history_time }}
+                {% endif %}
+            </span>
+            <a href="{{ url_for('marketing_campaign', campaign_id=campaign.id) }}">View campaign content &amp; recipients</a>
+            {% else %}
+            <strong>{{ item.email }} &middot; {{ item.reference }}</strong>
+            <span>
+                {{ item.kind|replace('_', ' ')|capitalize }} &middot; {{ item.created_at|booking_history_time }} &middot;
+                {{ 'Accepted for sending' if item.email_sent else 'Not sent / failed (may reflect client preferences)' }}
+            </span>
+            <p class="client-message">{{ item.details }}</p>
+            {% endif %}
+        </article>
+        {% else %}
+        {% if filters.source != 'campaigns' and filters.state in campaign_states %}
+        <p>Choose Marketing campaigns to use this sending status.</p>
+        {% else %}
+        <p>No email records match these filters.</p>
+        {% endif %}
+        {% endfor %}
+        {% if pagination.pages > 1 %}
+        <nav class="client-action-row" aria-label="Email history pages">
+            {% if pagination.has_prev %}
+            <a href="{{ url_for('communications_history', page=pagination.prev_num, **filters) }}">Previous</a>
+            {% endif %}
+            <span>Page {{ pagination.page }} of {{ pagination.pages }}</span>
+            {% if pagination.has_next %}
+            <a href="{{ url_for('communications_history', page=pagination.next_num, **filters) }}">Next</a>
+            {% endif %}
+        </nav>
+        {% endif %}
+    </div>
+</div>

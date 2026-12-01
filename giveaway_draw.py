@@ -38,6 +38,7 @@ def define_model(db):
 
 def register(app, db, Form, Submission, Account, admin_required, check, current_client):
     Draw = db._giveaway_draw
+    Round = db._giveaway_round
 
     @app.context_processor
     def giveaway_results():
@@ -121,6 +122,29 @@ def register(app, db, Form, Submission, Account, admin_required, check, current_
             record.claimed_at = datetime.utcnow()
         db.session.commit()
         flash('Prize claim recorded. Another winner cannot be drawn.', 'success')
+        return redirect(url_for('native_form_entries', form_id=form_id))
+
+    @app.post('/admin/native-forms/<int:form_id>/draw/claim/reset')
+    @admin_required
+    def giveaway_reset_claim(form_id):
+        check()
+        if request.form.get('confirm_reset') != 'yes':
+            abort(400, 'Confirm that this giveaway claim was recorded in error.')
+
+        draw = Draw.query.filter_by(form_id=form_id).with_for_update().first_or_404()
+        if request.form.get('draw_version') != draw.drawn_at.isoformat():
+            abort(409, 'The winner has changed. Refresh before correcting the claim.')
+
+        claimed_at = draw.claimed_at
+        if not claimed_at or request.form.get('claim_version') != claimed_at.isoformat():
+            abort(409, 'The claim status has changed. Refresh before correcting the claim.')
+
+        changed = Round.query.filter_by(form_id=form_id, client_id=draw.client_id, claimed_at=claimed_at).update(
+            {Round.claimed_at: None})
+        if changed != 1:
+            abort(409, 'The claim status has changed. Refresh before correcting the claim.')
+        db.session.commit()
+        flash('Recorded claim cleared. The original claim deadline still applies.', 'success')
         return redirect(url_for('native_form_entries', form_id=form_id))
 
     @app.post('/client/giveaways/<int:form_id>/claim')

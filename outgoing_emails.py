@@ -11,6 +11,25 @@ KINDS = {'booking': 'Bookings & reminders', 'enquiry': 'Enquiries & replies',
          'security': 'Sign-in & security', 'other': 'Other emails'}
 
 
+def filter_email_dates(records, timestamp, start, end):
+    """Apply inclusive UK calendar dates to timestamps stored in UTC."""
+    uk = ZoneInfo('Europe/London')
+    try:
+        begin = datetime.strptime(start, '%Y-%m-%d') if start else None
+        finish = datetime.strptime(end, '%Y-%m-%d') if end else None
+        if begin and finish and begin > finish:
+            raise ValueError()
+        if begin:
+            lower = begin.replace(tzinfo=uk).astimezone(timezone.utc).replace(tzinfo=None)
+            records = records.filter(timestamp >= lower)
+        if finish:
+            upper = (finish + timedelta(days=1)).replace(tzinfo=uk).astimezone(timezone.utc).replace(tzinfo=None)
+            records = records.filter(timestamp < upper)
+    except (ValueError, OverflowError):
+        abort(400, 'Choose a valid date range.')
+    return records
+
+
 def define_model(db):
     class OutgoingEmail(db.Model):
         id = db.Column(db.Integer, primary_key=True)
@@ -107,19 +126,7 @@ def register(app, db, Model, admin_required):
                 records = records.filter(field == value)
         start = request.args.get('from', '')
         end = request.args.get('to', '')
-        try:
-            begin = datetime.strptime(start, '%Y-%m-%d') if start else None
-            finish = datetime.strptime(end, '%Y-%m-%d') if end else None
-            if begin and finish and begin > finish:
-                raise ValueError()
-            uk = ZoneInfo('Europe/London')
-            if begin:
-                records = records.filter(Model.created_at >= begin.replace(tzinfo=uk).astimezone(timezone.utc).replace(tzinfo=None))
-            if finish:
-                cutoff = (finish + timedelta(days=1)).replace(tzinfo=uk).astimezone(timezone.utc).replace(tzinfo=None)
-                records = records.filter(Model.created_at < cutoff)
-        except ValueError:
-            abort(400, 'Choose a valid date range.')
+        records = filter_email_dates(records, Model.created_at, start, end)
         pagination = records.order_by(Model.created_at.desc(), Model.id.desc()).paginate(
             page=max(1, request.args.get('page', 1, type=int)), per_page=25, error_out=False)
         filters = dict(q=term, state=state, kind=kind, trigger=trigger, **{'from': start, 'to': end})
