@@ -15,11 +15,21 @@
         {% endif %}
         {% if request.endpoint == 'rewards.dashboard' and (not staff_portal or staff_can('native_form_entries')) %}
         <p><a class="btn" href="{{ url_for('native_form_entries', form_id=draw.form_id, _anchor='giveaway-claim-status') }}">Manage giveaway claim</a></p>
-        {% elif client_account and client_account.id == draw.client_id and not draw.claimed_at and not draw.can_redraw %}
+        {% elif client_account and client_account.id == draw.client_id and not draw.can_redraw %}
+        {% set voucher = giveaway_vouchers.get(draw.form_id) %}
+        {% if draw.claimed_at and voucher %}
+        <p>VIP winner code <strong>{{ voucher.code }}</strong></p>
+        {% if voucher.booking_id is none %}
+        <a class="btn primary" href="{{ url_for('booking_request', giveaway=draw.form_id) }}">Book your prize</a>
+        {% else %}
+        <p>Code used on a booking request.</p>
+        {% endif %}
+        {% else %}
         <form method="post" action="{{ url_for('client_giveaway_claim', form_id=draw.form_id) }}">
             <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
-            <button class="btn primary" type="submit">Claim my prize</button>
+            <button class="btn primary" type="submit">{{ 'Get my winner code' if draw.claimed_at else 'Claim my prize' }}</button>
         </form>
+        {% endif %}
         {% endif %}
     </article>
     {% endfor %}

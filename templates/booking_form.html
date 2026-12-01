@@ -346,10 +346,20 @@
                 </div>
             </div>
 
+            {% if giveaway_codes %}
+            <label class="booking-field booking-payment-field">
+                <span>Giveaway code <small>Optional</small></span>
+                <input name="giveaway_code" maxlength="40" autocomplete="off" value="{{ form_data.get('giveaway_code', '') }}">
+                <small>Covers two hours of face painting at one private event. Extra time and any travel charges are payable separately.</small>
+            </label>
+            {% endif %}
             <div class="booking-price-preview" aria-live="polite">
                 <div><span>Total booked hours</span><strong id="totalBookedHours">0 hours</strong></div>
                 <div><span>Total pitch / stall fees payable by CL Paints</span><strong id="totalPitchFees">£0.00</strong></div>
                 <div><span>Estimated event cost</span><strong id="estimatedEventCost">{{ '£%.2f'|format(editing_booking.total_event_cost) if admin_edit else '£0.00' }}</strong></div>
+                {% if giveaway_codes or giveaway_prize_applied %}
+                <div id="giveawayPrizeEstimateRow" hidden><span>Two-hour giveaway prize</span><strong id="giveawayPrizeEstimate"></strong></div>
+                {% endif %}
                 {% if booking_reward_token or applied_reward %}
                 <div id="bookingRewardEstimateRow"{% if not applied_reward %} hidden{% endif %}><span>30-minute referral reward</span><strong id="bookingRewardEstimate">{{ '−£%.2f'|format(applied_reward or 0) }}</strong></div>
                 {% endif %}
@@ -478,6 +488,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const referralResult = document.getElementById("referralVerification");
     const rewardOption = document.getElementById('bookingRewardOption');
     const rewardCheckbox = document.getElementById('useBookingReward');
+    const giveawayInput = form.elements.namedItem('giveaway_code');
+    const giveawayCodes = {{ giveaway_codes|default([])|tojson }};
+    const savedGiveawayPrize = {{ giveaway_prize_applied|default(false)|tojson }};
+    const giveawayEstimate = document.getElementById('giveawayPrizeEstimate');
     const rewardEstimate = document.getElementById('bookingRewardEstimate');
     const rewardEstimateRow = document.getElementById('bookingRewardEstimateRow');
     const rewardApplied = {{ (applied_reward is defined and applied_reward > 0)|tojson }};
@@ -677,9 +691,18 @@ document.addEventListener("DOMContentLoaded", () => {
         const hours = totalMinutes / 60;
         totalHoursOutput.textContent = `${Number.isInteger(hours) ? hours : hours.toFixed(2)} hours`;
         if (adminEdit) return;
+        const usesGiveaway = savedGiveawayPrize || giveawayCodes.includes(giveawayInput?.value.trim().toUpperCase());
+        if (giveawayEstimate) {
+            const discount = usesGiveaway && validTimes && schedule.length === 1 && schedule[0].date
+                && schedule[0].publicity_type === 'Private' && totalMinutes >= 120
+                ? Math.min(eligibleDayCost, hourlyRate * 2) : 0;
+            totalCost -= discount;
+            giveawayEstimate.parentElement.hidden = !discount;
+            giveawayEstimate.textContent = '−' + new Intl.NumberFormat('en-GB', {style: 'currency', currency: 'GBP'}).format(discount);
+        }
         if (rewardEstimate) {
             const packagePrice = packageChoice?.value ? Number(packageChoice.dataset.price) : null;
-            const eligible = validTimes && eligibleDayCost > 0 && (packagePrice === null || packagePrice > 0)
+            const eligible = !usesGiveaway && validTimes && eligibleDayCost > 0 && (packagePrice === null || packagePrice > 0)
                 && schedule.every(day => day.date && day.publicity_type === 'Private');
             if (rewardOption) {
                 rewardOption.hidden = !eligible;
@@ -772,6 +795,7 @@ document.addEventListener("DOMContentLoaded", () => {
     sameDetailsInput.addEventListener("change", renderEventDays);
     paymentChoice.addEventListener("change", updatePricing);
     rewardCheckbox?.addEventListener('change', updatePricing);
+    giveawayInput?.addEventListener('input', updatePricing);
     renderEventDays();
 
     form.addEventListener('native-draft-collect', () => {

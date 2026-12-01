@@ -45,6 +45,11 @@
         {% if claimed_at %}
         <span>Claim recorded <time datetime="{{ claimed_at.isoformat() }}Z">{{ claimed_at.strftime('%d/%m/%Y %H:%M') }} UTC</time></span>
         {% endif %}
+        {% if winner_voucher and result.client_id == winner_voucher.client_id %}
+        <span>VIP winner code <strong>{{ winner_voucher.code }}</strong>
+            {% if winner_voucher.booking_id is not none %}&middot; Used on a booking request{% endif %}
+        </span>
+        {% endif %}
     </article>
     {% else %}
     <p>No winners yet.</p>

@@ -62,6 +62,7 @@ def register(app, db, Booking, admin_required):
         reference = booking.public_reference
         try:
             app.extensions['release_booking_reward'](booking, deleted=True)
+            app.extensions['release_giveaway_voucher'](booking)
             db.session.flush()
             # Keep import receipts/batches for duplicate detection without a broken FK.
             receipts = db.metadata.tables['record_import_receipt']

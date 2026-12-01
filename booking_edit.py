@@ -175,11 +175,14 @@ def register(app, db, Booking, Event, admin_required, schedule, settings):
                     used.add(index)
                     preserved = dict(original_events[index])
                     preserved.pop('reward_discount', None)
+                    preserved.pop('giveaway_discount', None)
                     preserved.update(updated)
                     updated.clear()
                     updated.update(preserved)
                 if raw.get('reward_discount'):
                     updated['reward_discount'] = raw['reward_discount']
+                if raw.get('giveaway_discount'):
+                    updated['giveaway_discount'] = raw['giveaway_discount']
             # Public event records may have waivers and rewards attached; keep
             # their day identity and synchronize dates/venues on edit.
             for linked in Event.query.filter_by(booking_id=booking.id).all():

@@ -55,6 +55,17 @@ def pricing_key(day):
         ('start_time', 'finish_time', 'charge_type', 'pitch_fee_required', 'pitch_fee_amount', 'travel_miles'))
 
 
+def apply_giveaway_prize(events, hourly_rate):
+    if len(events) != 1 or not reward_eligible(events) or Decimal(events[0]['duration_hours']) < 2:
+        raise ValueError('Use your giveaway code for one private, client-paid event of at least two hours.')
+    day = events[0]
+    cost = money(day['estimated_cost'], 'event cost')
+    discount = min(cost, money(hourly_rate, 'hourly rate') * 2)
+    day['estimated_cost'] = str(cost - discount)
+    day['giveaway_discount'] = str(discount)
+    return discount
+
+
 def calculate(booking, raw_events, original_events, data, settings, payment_preference, paid=0):
     from business_settings import DEFAULTS
     rules = dict(DEFAULTS, **settings)
@@ -72,6 +83,7 @@ def calculate(booking, raw_events, original_events, data, settings, payment_pref
         old = original_events[original_index] if type(original_index) is int and 0 <= original_index < len(original_events) else {}
         day = dict(old, **raw)
         day.pop('reward_discount', None)
+        day.pop('giveaway_discount', None)
         day['start_time'] = normalize_time(raw.get('start_time', ''))
         day['finish_time'] = normalize_time(raw.get('finish_time', ''))
         start = datetime.strptime(day['start_time'], '%H:%M')
@@ -131,6 +143,8 @@ def calculate(booking, raw_events, original_events, data, settings, payment_pref
         if not reward_eligible(events):
             raise ValueError('This booking has an attached referral reward. Keep every event private and include a paid face-painting day, or remove the reward before changing these details.')
         reward_discount = apply_half_hour_reward(events, rules['hourly_rate'], intake.get('package'))
+    if data.get('giveaway_prize'):
+        apply_giveaway_prize(events, rules['hourly_rate'])
     event_total = sum((Decimal(day['estimated_cost']) for day in events), Decimal(0)) + extras_total
     remaining = Decimal(rules['travel_cap']); travel = Decimal(0)
     for day in events:

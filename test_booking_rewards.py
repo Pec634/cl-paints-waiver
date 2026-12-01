@@ -1,6 +1,7 @@
 import json
 import re
 import unittest
+from datetime import datetime
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -52,6 +53,54 @@ class BookingRewardsTest(unittest.TestCase):
             form['booking_reward_token'] = token
         form.update(overrides)
         return form
+
+    def test_giveaway_claim_issues_private_code_and_redemption_is_single_use(self):
+        Form = main.native_form_models[0]
+        form = Form(kind='giveaway', title='VIP Giveaway')
+        main.db.session.add(form)
+        main.db.session.flush()
+        main.db.session.add(main.db._giveaway_draw(form_id=form.id, client_id=self.account.id,
+            account_number=self.account.account_number, title=form.title, drawn_at=datetime.utcnow(), entrant_count=1))
+        main.db.session.commit()
+
+        with self.client.session_transaction() as session:
+            csrf = session['client_csrf']
+        claim = self.client.post(f'/client/giveaways/{form.id}/claim', data={'csrf_token': csrf})
+        self.assertEqual(claim.status_code, 302)
+        voucher = main.db.session.get(main.db._giveaway_voucher, form.id)
+        code = voucher.code
+        self.assertTrue(code.startswith('VIP-WINNER-'))
+        self.assertIn(code.encode(), self.client.get('/client/rewards').data)
+        history_path = f'/admin/native-forms/{form.id}/submissions'
+        history = self.admin.get(history_path).data.split(b'id="winner-history"', 1)[1].split(b'</section>', 1)[0]
+        self.assertIn(self.account.account_number.encode(), history)
+        self.assertIn(code.encode(), history)
+        self.assertNotIn(b'Used on a booking request', history)
+        self.assertNotIn(code.encode(), main.app.test_client().get(f'/booking?giveaway={form.id}').data)
+        self.assertIn(code.encode(), self.client.get(f'/booking?giveaway={form.id}').data)
+
+        data = self.signed_form(use_booking_reward='', giveaway_code=code)
+        response = self.client.post('/booking', data=data)
+        self.assertEqual(response.status_code, 302, response.data[:500])
+        booking = main.db.session.get(main.Booking, voucher.booking_id)
+        self.assertEqual(booking.total_event_cost, Decimal('0.00'))
+        self.assertEqual(booking.payment_preference, 'No payment required')
+        self.assertTrue(json.loads(booking.event_schedule)['giveaway_prize'])
+        history = self.admin.get(history_path).data.split(b'id="winner-history"', 1)[1].split(b'</section>', 1)[0]
+        self.assertIn(code.encode(), history)
+        self.assertIn(b'Used on a booking request', history)
+        replay = self.client.post('/booking', data=data)
+        self.assertIn(b'This winner code is no longer available.', replay.data)
+
+        self.assertEqual(self.admin.post(f'/admin/bookings/{booking.id}/manage', data={'action': 'decline'}).status_code, 302)
+        self.assertIsNone(voucher.booking_id)
+        self.assertNotIn('giveaway_prize', json.loads(booking.event_schedule))
+        self.assertEqual(booking.total_event_cost, Decimal('100.00'))
+        schedule = json.loads(data['event_schedule'])
+        schedule['events'][0]['finish_time'] = '13:00'
+        data['event_schedule'] = json.dumps(schedule)
+        self.assertEqual(self.client.post('/booking', data=data).status_code, 302)
+        self.assertEqual(main.db.session.get(main.Booking, voucher.booking_id).total_event_cost, Decimal('50.00'))
 
     def test_public_booking_discounts_once_and_decline_returns_unused_reward(self):
         self.add_reward('RWD01', self.account)

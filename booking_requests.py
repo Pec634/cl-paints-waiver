@@ -103,6 +103,7 @@ def register(app, db, Request, Booking, Enquiry, current_client, admin_required,
                 if action == 'complete' and item.kind == 'cancellation':
                     booking.status = 'Cancelled'
                     app.extensions['release_booking_reward'](booking)
+                    app.extensions['release_giveaway_voucher'](booking)
                 item.status = 'Completed' if action == 'complete' else 'Declined'
                 item.response = response
                 item.reviewed_at = datetime.utcnow()

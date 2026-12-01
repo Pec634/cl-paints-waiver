@@ -1990,6 +1990,11 @@ def booking_request():
     saved_booking_intake = saved_schedule.get('intake_options', {}) if isinstance(saved_schedule, dict) else {}
     portal_account = None if on_behalf else get_current_client()
     reward_client = portal_account if not getattr(g, 'private_booking', None) else None
+    Voucher = db._giveaway_voucher
+    existing_prize = bool(editing_booking and isinstance(saved_schedule, dict) and saved_schedule.get('giveaway_prize'))
+    winner_vouchers = []
+    if reward_client and not editing_booking and not seasonal_form and request.method == 'GET':
+        winner_vouchers = Voucher.query.filter_by(client_id=reward_client.id, booking_id=None).all()
     booking_account = None
     if on_behalf and 'client_id' in request.args:
         client_id = request.args.get('client_id', type=int)
@@ -2033,6 +2038,9 @@ def booking_request():
     if editing_booking and request.method == 'GET':
         from client_booking_edit import form_values
         form_data = form_values(editing_booking, booking_schedule_events)
+    if winner_vouchers:
+        prize_id = request.args.get('giveaway', type=int)
+        form_data['giveaway_code'] = next((item.code for item in winner_vouchers if item.form_id == prize_id), '')
     error = None
 
     if request.method == "POST":
@@ -2234,7 +2242,7 @@ def booking_request():
                     "estimated_cost": str(day_cost),
                 })
 
-            from booking_pricing import apply_half_hour_reward
+            from booking_pricing import apply_giveaway_prize, apply_half_hour_reward
             from booking_rewards import reward_discount
             from form_workflows import booking_options
             possible_duplicates = app.extensions['form_workflows']['booking_check'](seasonal_form, normalized_schedule, email)
@@ -2244,6 +2252,23 @@ def booking_request():
             intake_options['possible_duplicates'] = possible_duplicates
             existing_reward = bool(editing_booking and reward_discount(editing_booking))
             requested_reward = request.form.get('use_booking_reward') == 'yes' and not existing_reward
+            giveaway_code = request.form.get('giveaway_code', '').strip().upper()
+            voucher = None
+            if giveaway_code:
+                if not reward_client or editing_booking or seasonal_form or len(giveaway_code) > 40:
+                    raise ValueError('Use your winner code while signed in on the standard booking form.')
+                form_id = db.session.query(Voucher.form_id).filter_by(code=giveaway_code, client_id=reward_client.id).scalar()
+                if form_id is None:
+                    raise ValueError('This winner code is unavailable for your account.')
+                draw = db._giveaway_draw.query.filter_by(form_id=form_id).with_for_update().first()
+                voucher = db.session.get(Voucher, form_id, populate_existing=True)
+                if (not draw or draw.client_id != reward_client.id or not draw.claimed_at or not voucher
+                        or voucher.code != giveaway_code or voucher.booking_id is not None):
+                    raise ValueError('This winner code is no longer available.')
+            if existing_prize or voucher:
+                if existing_reward or requested_reward:
+                    raise ValueError('Choose either the giveaway prize or the referral reward for this booking.')
+                total_event_cost -= apply_giveaway_prize(normalized_schedule, pricing_rules['hourly_rate'])
             if requested_reward and not reward_client:
                 raise ValueError('Sign in to your client account to use your earned reward.')
             if existing_reward or requested_reward:
@@ -2299,6 +2324,7 @@ def booking_request():
                     "seasonal_form": {'id': seasonal_form.id, 'title': seasonal_form.title, 'terms': seasonal_form.terms, 'answers': seasonal_answers, 'snapshot': app.extensions['native_form_records']['snapshot'](seasonal_form)} if seasonal_form else None,
                     "same_details": all_dates_same_details,
                     **({'booking_reward': True} if existing_reward or requested_reward else {}),
+                    **({'giveaway_prize': True} if existing_prize or voucher else {}),
                     "on_behalf": {'created_by': ADMIN_EMAIL or 'CL Paints admin', 'created_at': datetime.utcnow().isoformat(), 'pending': True} if on_behalf else None,
                     "events": normalized_schedule,
                 }),
@@ -2339,6 +2365,12 @@ def booking_request():
                     notify_booking_referral_claim(editing_booking)
                 return redirect(url_for('client.booking_detail', booking_id=editing_booking.id))
             db.session.add(booking)
+            if voucher:
+                db.session.flush()
+                changed = Voucher.query.filter_by(form_id=voucher.form_id, code=giveaway_code, booking_id=None).update(
+                    {Voucher.booking_id: booking.id})
+                if changed != 1:
+                    raise ValueError('This winner code is no longer available.')
             if requested_reward:
                 app.extensions['claim_booking_reward'](
                     reward_client.id, booking, request.form.get('booking_reward_token', ''), discount)
@@ -2380,7 +2412,9 @@ def booking_request():
 
     from booking_rewards import reward_discount
     applied_reward = reward_discount(editing_booking) if editing_booking else Decimal(0)
-    reward_offer = app.extensions['booking_reward_offer'](reward_client.id) if reward_client and not applied_reward else ''
+    if reward_client and not editing_booking and not seasonal_form and request.method == 'POST':
+        winner_vouchers = Voucher.query.filter_by(client_id=reward_client.id, booking_id=None).all()
+    reward_offer = app.extensions['booking_reward_offer'](reward_client.id) if reward_client and not applied_reward and not existing_prize else ''
     return render_template(
         "booking_form.html",
         error=error,
@@ -2394,6 +2428,8 @@ def booking_request():
         can_enter_referral=can_enter_referral,
         applied_reward=applied_reward,
         booking_reward_token=reward_offer,
+        giveaway_codes=[item.code for item in winner_vouchers],
+        giveaway_prize_applied=existing_prize,
         booking_form_hourly_rate=pricing_rules['hourly_rate'],
         saved_booking_intake=saved_booking_intake,
         booking_account=booking_account,
@@ -2681,6 +2717,7 @@ def admin_manage_booking(booking_id):
             return redirect(url_for('admin_bookings', payment_error='confirmation'))
     if booking.status == 'Declined' and previous_status != 'Declined':
         app.extensions['release_booking_reward'](booking)
+        app.extensions['release_giveaway_voucher'](booking)
     status_email_sent = app.extensions['client_booking_updated'](
         booking, previous_snapshot, booking_schedule_events, request_acknowledgement=action == 'update')
     db.session.commit()

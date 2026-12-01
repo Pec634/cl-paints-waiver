@@ -430,14 +430,17 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
             draw_clients = {account.id: dict(number=account.account_number) for account in eligible_accounts(db, Account, Submission, form.id).all()}
         saved_draw = db.session.get(db._giveaway_draw, form.id)
         winner_history = []
+        winner_voucher = None
         if form.kind == 'giveaway' and saved_draw:
+            winner_voucher = db.session.get(db._giveaway_voucher, form.id)
             Round = db._giveaway_round
             earlier_winners = db.session.query(Round, Account).outerjoin(Account, Account.id == Round.client_id).filter(
                 Round.form_id == form.id, Round.client_id != saved_draw.client_id, Round.drawn_at <= saved_draw.drawn_at
             ).order_by(Round.drawn_at.desc(), Round.client_id.desc()).all()
             winner_history = [(saved_draw, db.session.get(Account, saved_draw.client_id)), *earlier_winners]
         response = app.make_response(render_template('admin_native_entries.html', form=form, saved_draw=saved_draw,
-            winner_history=winner_history, removals=removals, all_forms=Form.query.order_by(Form.id.desc()).all(),
+            winner_history=winner_history, winner_voucher=winner_voucher, removals=removals,
+            all_forms=Form.query.order_by(Form.id.desc()).all(),
             draw_clients=list(draw_clients.values()), rows=rows[(page-1)*25:page*25], total=len(rows), page=page,
             statuses=STATUSES, csrf=csrf()))
         response.headers['Cache-Control'] = 'private, no-store'

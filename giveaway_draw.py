@@ -1,7 +1,9 @@
 """Persist one automatic giveaway result and portal notices in one transaction."""
 from datetime import datetime, timedelta
-import secrets
+from decimal import Decimal
+import json
 import math
+import secrets
 from flask import abort, jsonify, request, url_for, redirect, flash
 from sqlalchemy.exc import IntegrityError
 
@@ -33,12 +35,46 @@ def define_model(db):
         drawn_at = db.Column(db.DateTime, nullable=False)
         claimed_at = db.Column(db.DateTime)
     db._giveaway_round = GiveawayRound
+    class GiveawayVoucher(db.Model):
+        form_id = db.Column(db.Integer, db.ForeignKey('native_form.id'), primary_key=True)
+        client_id = db.Column(db.Integer, db.ForeignKey('client_account.id'), nullable=False, index=True)
+        code = db.Column(db.String(40), nullable=False, unique=True)
+        booking_id = db.Column(db.Integer, unique=True)
+    db._giveaway_voucher = GiveawayVoucher
     return GiveawayDraw
 
 
 def register(app, db, Form, Submission, Account, admin_required, check, current_client):
     Draw = db._giveaway_draw
     Round = db._giveaway_round
+    Voucher = db._giveaway_voucher
+
+    def issue_voucher(draw):
+        if not db.session.get(Voucher, draw.form_id):
+            db.session.add(Voucher(form_id=draw.form_id, client_id=draw.client_id,
+                                   code='VIP-WINNER-' + secrets.token_hex(6).upper()))
+
+    def release_voucher(booking):
+        if not Voucher.query.filter_by(booking_id=booking.id).update({Voucher.booking_id: None}):
+            return
+        schedule = json.loads(booking.event_schedule)
+        for event in schedule['events']:
+            discount = Decimal(event.pop('giveaway_discount', '0'))
+            if discount:
+                event['estimated_cost'] = str(Decimal(event['estimated_cost']) + discount)
+                booking.total_event_cost += discount
+        schedule.pop('giveaway_prize', None)
+        booking.event_schedule = json.dumps(schedule)
+        if booking.payment_preference == 'No payment required' and booking.total_event_cost:
+            booking.payment_preference = 'Full payment'
+
+    app.extensions['release_giveaway_voucher'] = release_voucher
+
+    @app.context_processor
+    def giveaway_vouchers():
+        account = current_client() if request.endpoint == 'client.rewards' else None
+        vouchers = Voucher.query.filter_by(client_id=account.id).all() if account else []
+        return {'giveaway_vouchers': {voucher.form_id: voucher for voucher in vouchers}}
 
     @app.context_processor
     def giveaway_results():
@@ -120,6 +156,7 @@ def register(app, db, Form, Submission, Account, admin_required, check, current_
             db.session.add(record)
         if not record.claimed_at:
             record.claimed_at = datetime.utcnow()
+        issue_voucher(draw)
         db.session.commit()
         flash('Prize claim recorded. Another winner cannot be drawn.', 'success')
         return redirect(url_for('native_form_entries', form_id=form_id))
@@ -139,6 +176,13 @@ def register(app, db, Form, Submission, Account, admin_required, check, current_
         if not claimed_at or request.form.get('claim_version') != claimed_at.isoformat():
             abort(409, 'The claim status has changed. Refresh before correcting the claim.')
 
+        voucher = db.session.get(Voucher, form_id)
+        if voucher and voucher.booking_id is not None:
+            abort(409, 'The winner code is already attached to a booking.')
+        if voucher:
+            removed = Voucher.query.filter_by(form_id=form_id, booking_id=None).delete()
+            if removed != 1:
+                abort(409, 'The winner code has changed. Refresh before correcting the claim.')
         changed = Round.query.filter_by(form_id=form_id, client_id=draw.client_id, claimed_at=claimed_at).update(
             {Round.claimed_at: None})
         if changed != 1:
@@ -164,6 +208,7 @@ def register(app, db, Form, Submission, Account, admin_required, check, current_
             db.session.add(record)
         if not record.claimed_at:
             record.claimed_at = datetime.utcnow()
+        issue_voucher(draw)
         db.session.commit()
-        flash('Your prize is claimed! Contact CL Paints to arrange your booking.', 'success')
+        flash('Your prize is claimed. Your VIP winner code is in Giveaway results below.', 'success')
         return redirect(url_for('client.rewards'))
