@@ -39,6 +39,8 @@ Bookings | CL Paints
         <p class="booking-admin-notice" role="status">Imported {{ request.args.get('referral_imported') }} codes; skipped {{ request.args.get('referral_skipped', '0') }} rows.</p>
         {% elif request.args.get('referral_error') %}
         <p class="booking-admin-error" role="alert">The referral CSV could not be imported. Check that it is a UTF-8 CSV under 2 MB with a <code>code</code> or <code>referral_code</code> column.</p>
+        {% elif request.args.get('update_error') == 'blocked' %}
+        <p class="booking-admin-error" role="alert">This booking overlaps unavailable time or a hold for another client.</p>
         {% elif request.args.get('update_error') %}
         <p class="booking-admin-error" role="alert">Check the mileage values or authorized CL Paints signature and try again.</p>
         {% endif %}

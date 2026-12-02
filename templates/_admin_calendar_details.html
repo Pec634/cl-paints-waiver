@@ -11,7 +11,7 @@
 <h3>{{ event_title(row) }}</h3>
 <p>{{ row.start.strftime('%A %d %B %Y %H:%M') }}–{{ row.end.strftime('%H:%M') }} (UK time)</p><p>Setup / travel buffer: {{ row.occupied_start.strftime('%d/%m/%Y %H:%M') }}–{{ row.occupied_end.strftime('%d/%m/%Y %H:%M') }}</p>{% with row=admin_booking_detail_row(booking) %}{% include '_admin_booking_details.html' %}{% endwith %}
 {% else %}
-<p class="calendar-status calendar-status--unavailable">Unavailable</p>
+<p class="calendar-status calendar-status--unavailable">{{ row.block_status }}</p>
 <h3>{{ row.label }}</h3>
 <p>{{ row.start.strftime('%d/%m/%Y %H:%M') }}–{{ row.end.strftime('%d/%m/%Y %H:%M') }} (UK time)</p>
 {% endif %}

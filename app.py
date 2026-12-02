@@ -670,6 +670,11 @@ with app.app_context():
             connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_waiver_responsible_account_id ON waiver (responsible_account_id)')
         if 'email_changed_at' not in {column['name'] for column in schema.get_columns('client_account')}:
             connection.exec_driver_sql('ALTER TABLE client_account ADD COLUMN email_changed_at TIMESTAMP')
+        block_columns = {column['name'] for column in schema.get_columns('availability_block')}
+        if 'kind' not in block_columns:
+            connection.exec_driver_sql("ALTER TABLE availability_block ADD COLUMN kind VARCHAR(24) NOT NULL DEFAULT 'unavailable'")
+        if 'client_id' not in block_columns:
+            connection.exec_driver_sql('ALTER TABLE availability_block ADD COLUMN client_id INTEGER REFERENCES client_account(id)')
     ensure_notification_schema(db)
     from pos import ensure_schema as ensure_pos_schema
     ensure_pos_schema(db)
@@ -1765,9 +1770,11 @@ def booking_availability_check():
     start = datetime.combine(event_date, requested_start.time())
     finish = datetime.combine(event_date, requested_finish.time())
     unavailable = "Unavailable. Please choose another date or time."
+    account = get_current_client()
+    if app.extensions['blocked_booking_time'](start, finish, account.id if account else None):
+        return jsonify(success=True, available=False, message=unavailable)
     for row in app.extensions['calendar_rows']():
-        if row.get('collection'): continue
-        if row['booking'] and row['booking'].status != 'Accepted': continue
+        if not row['booking'] or row['booking'].status != 'Accepted': continue
         if start < row['occupied_end'] and finish > row['occupied_start']:
             return jsonify(success=True, available=False, message=unavailable)
 
@@ -2173,6 +2180,10 @@ def booking_request():
                     raise ValueError(f"Choose a future date for event day {day_number}.")
                 if finish_time <= start_time:
                     raise ValueError(f"Finish time must be after start time for event day {day_number}.")
+                calendar_client = booking_account if on_behalf else reward_client
+                if app.extensions['blocked_booking_time'](datetime.combine(event_date, start_time.time()),
+                        datetime.combine(event_date, finish_time.time()), calendar_client.id if calendar_client else None):
+                    raise ValueError(f'Event day {day_number} is unavailable. Choose another date or time.')
                 duration_hours = Decimal(str((finish_time - start_time).total_seconds())) / Decimal("3600")
                 if duration_hours < Decimal(pricing_rules["minimum_hours"]):
                     raise ValueError(f"Event day {day_number} must be at least {pricing_rules['minimum_hours']} hours long.")
@@ -2674,6 +2685,15 @@ def admin_manage_booking(booking_id):
             "pitch_fee_required": booking.pitch_fee_required,
         }]
         schedule_data = {"same_details": False, "events": schedule_events}
+
+    if booking.status in ('Awaiting Payment', 'Accepted') and booking.status != previous_status:
+        client_id = app.extensions['booking_calendar_client_id'](booking)
+        for event in booking_schedule_events(booking):
+            start = datetime.fromisoformat(event['date'] + 'T' + event['start_time'])
+            end = datetime.fromisoformat(event['date'] + 'T' + event['finish_time'])
+            if app.extensions['blocked_booking_time'](start, end, client_id):
+                db.session.rollback()
+                return redirect(url_for('admin_bookings', update_error='blocked'))
 
     from business_settings import DEFAULTS
     pricing_rules = dict(DEFAULTS, **schedule_data.get("pricing_rules", {}))

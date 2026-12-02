@@ -5,7 +5,7 @@
 <h1>Google Calendar sync</h1>
 <section class="panel"><h2>Company calendar</h2>
 <p>Under Review, Awaiting Payment and Confirmed bookings appear with their status in the title. Each event day has its own entry. Date and status changes update the same entry; entries for bookings outside these statuses or deleted requests are removed.</p>
-<p>Only confirmed bookings reserve time in Google. Requests appear as tentative and free. Edit bookings here in CL Paints; Google Calendar changes are overwritten by the next sync.</p>
+<p>Confirmed bookings and availability blocks reserve time in Google. Provisional holds include the linked account number. Booking requests appear as tentative and free. Make changes in CL Paints so they persist after sync.</p>
 {% if ready %}<p>Calendar: <strong>{{ calendar_id }}</strong></p><form method="post" class="client-action-row"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn" name="action" value="preview">Preview changes</button><button class="btn primary" name="action" value="sync">Sync to Google Calendar now</button></form>
 {% else %}<p>Google Calendar is not connected yet. Sign in with the company Google account that can edit the CL Paints calendar.</p>{% endif %}
 {% if login_ready %}<form method="post" action="{{ url_for('google_calendar_connect') }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn" type="submit">{{ 'Reconnect Google Calendar' if ready else 'Connect Google Calendar' }}</button></form>

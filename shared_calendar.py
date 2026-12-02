@@ -84,7 +84,8 @@ def register(app, db, Setting, Booking, Block, Slot, Order, schedule, settings, 
                     f'Booking day {index+1}. Open the admin portal for event and client details.',
                     'CONFIRMED' if booking.status=='Accepted' else 'TENTATIVE')
         for block in Block.query.all():
-            event(f'block-{block.id}',block.starts_at.replace(tzinfo=UK),block.ends_at.replace(tzinfo=UK),'CL Paints · Unavailable')
+            event(f'block-{block.id}',block.starts_at.replace(tzinfo=UK),block.ends_at.replace(tzinfo=UK),
+                f'CL Paints · {block.calendar_label}', status='TENTATIVE' if block.kind == 'client_hold' else 'CONFIRMED')
         for slot in Slot.query.filter_by(active=True,enabled=True).all():
             paid_count=Order.query.filter(Order.collection_slot_id==slot.id,Order.paid>=Order.total,Order.total>0).count()
             event(f'collection-{slot.id}',slot.starts_at.replace(tzinfo=timezone.utc),slot.ends_at.replace(tzinfo=timezone.utc),

@@ -36,6 +36,15 @@ def define_models(db):
         starts_at = db.Column(db.DateTime, nullable=False)
         ends_at = db.Column(db.DateTime, nullable=False)
         reason = db.Column(db.String(200), nullable=False)
+        kind = db.Column(db.String(24), nullable=False, server_default='unavailable')
+        client_id = db.Column(db.Integer, db.ForeignKey('client_account.id'))
+        client = db.relationship('ClientAccount')
+
+        @property
+        def calendar_label(self):
+            if self.kind == 'client_hold':
+                return 'Provisional hold' + (f' · {self.client.account_number}' if self.client else '')
+            return 'Annual leave' if self.kind == 'annual_leave' else 'Unavailable'
     class EnquiryWorkflow(db.Model):
         enquiry_id = db.Column(db.Integer, db.ForeignKey('client_enquiry.id'), primary_key=True)
         status = db.Column(db.String(20), nullable=False, default='new')
@@ -203,7 +212,10 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                 rows.append(dict(booking=booking,event=event,label=booking.public_reference,start=start,end=end,
                     occupied_start=start-timedelta(minutes=buffer),occupied_end=end+timedelta(minutes=buffer),day=index,conflicts=[]))
         for block in Block.query.all():
-            rows.append(dict(booking=None,label=block.reason,start=block.starts_at,end=block.ends_at,
+            label = block.calendar_label if not block.reason else f'{block.calendar_label}: {block.reason}'
+            rows.append(dict(booking=None,label=label,block_status=block.calendar_label.split(' · ', 1)[0],
+                start=block.starts_at,end=block.ends_at,
+                hold_email=block.client.email.strip().lower() if block.kind == 'client_hold' and block.client else None,
                 occupied_start=block.starts_at,occupied_end=block.ends_at,day=None,conflicts=[]))
         # Collection games are calendar information, not full-team availability blocks.
         collection_rows=[]
@@ -213,14 +225,35 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                 end=slot.ends_at.replace(tzinfo=ZoneInfo('UTC')).astimezone(ZoneInfo('Europe/London')).replace(tzinfo=None)
                 collection_rows.append(dict(booking=None,label='CL Creates collection · '+slot.title,start=start,end=end,
                     occupied_start=start,occupied_end=end,day=None,conflicts=[],collection=True))
+        def own_hold(block_row, booking_row):
+            return (block_row.get('hold_email') and booking_row['booking']
+                    and block_row['hold_email'] == (booking_row['booking'].email or '').strip().lower())
+
         for row in rows:
             if row['booking'] and row['booking'].status in ('Under Review', 'Awaiting Payment'):
                 others=[other for other in rows if not other['booking'] or other['booking'].status=='Accepted']
             else:
                 others=rows
-            row['conflicts']=[other['label'] for other in others if other is not row and not (row['booking'] and other['booking'] and row['booking'].id==other['booking'].id and row['day']==other['day']) and row['occupied_start']<other['occupied_end'] and other['occupied_start']<row['occupied_end']]
+            row['conflicts']=[other['label'] for other in others if other is not row
+                and not own_hold(row, other) and not own_hold(other, row)
+                and not (row['booking'] and other['booking'] and row['booking'].id==other['booking'].id and row['day']==other['day'])
+                and row['occupied_start']<other['occupied_end'] and other['occupied_start']<row['occupied_end']]
         return sorted(rows+collection_rows,key=lambda row:row['start'])
     app.extensions['calendar_rows']=calendar_rows
+
+    def blocked_time(start, end, client_id=None):
+        query = Block.query.filter(Block.starts_at < end, Block.ends_at > start)
+        if client_id is not None:
+            query = query.filter(db.or_(Block.kind != 'client_hold', Block.client_id.is_(None),
+                                        Block.client_id != client_id))
+        return query.first() is not None
+
+    def booking_client_id(booking):
+        return db.session.query(Account.id).filter(
+            db.func.lower(db.func.trim(Account.email)) == booking.email.strip().lower()
+        ).scalar() if booking.email else None
+
+    app.extensions.update(blocked_booking_time=blocked_time, booking_calendar_client_id=booking_client_id)
 
     @app.get('/booking/calendar')
     def client_availability_calendar():
@@ -235,9 +268,15 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                 start=datetime.fromisoformat(request.form.get('starts_at',''))
                 end=datetime.fromisoformat(request.form.get('ends_at',''))
                 reason=request.form.get('reason','').strip()
-                if start.tzinfo or end.tzinfo or end<=start or not reason or len(reason)>200:
-                    raise ValueError('Enter a reason and an end time after the start time. Times are UK local time.')
-                db.session.add(Block(starts_at=start,ends_at=end,reason=reason))
+                kind = request.form.get('kind', 'unavailable')
+                client_id = request.form.get('client_id', type=int) if kind == 'client_hold' else None
+                if start.tzinfo or end.tzinfo or end<=start or len(reason)>200:
+                    raise ValueError('Choose an end time after the start time and keep notes to 200 characters.')
+                if kind not in ('unavailable', 'annual_leave', 'client_hold'):
+                    raise ValueError('Choose a valid block reason.')
+                if kind == 'client_hold' and (client_id is None or db.session.get(Account, client_id) is None):
+                    raise ValueError('Choose the client account this date is held for.')
+                db.session.add(Block(starts_at=start,ends_at=end,reason=reason,kind=kind,client_id=client_id))
                 db.session.commit()
                 flash('Unavailable time added.', 'success')
             except ValueError as error:
@@ -265,7 +304,9 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             visible = {id(row) for week in weeks for cell in week if cell['in_month'] for row in cell['items']}
             context['rows'] = [row for row in rows if id(row) in visible]
             return render_template('_admin_calendar_month.html', fragment=True, **context)
-        return render_template('admin_calendar.html',client_csrf=csrf(),blocks=Block.query.order_by(Block.starts_at).all(),**context)
+        clients = Account.query.order_by(Account.first_name, Account.last_name, Account.id).all()
+        return render_template('admin_calendar.html',client_csrf=csrf(),blocks=Block.query.order_by(Block.starts_at).all(),
+                               block_clients=clients,**context)
     @app.post('/admin/calendar/blocks/<int:block_id>/delete')
     @admin_required
     def delete_availability_block(block_id):

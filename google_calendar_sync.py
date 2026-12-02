@@ -166,6 +166,18 @@ def register(app, db, Setting, Booking, schedule, settings, admin_required):
                 for index, event in enumerate(events):
                     event_id, payload = event_payload(booking, event, index, namespace, settings()['public_app_url'])
                     desired[event_id] = payload
+            zone = ZoneInfo('Europe/London')
+            Block = app.extensions['availability_block_model']
+            for block in Block.query.all():
+                identity = f'{namespace}:block:{block.id}:{block.starts_at.isoformat()}:{block.ends_at.isoformat()}'
+                event_id = hashlib.sha256(identity.encode()).hexdigest()
+                desired[event_id] = dict(
+                    summary=f'CL Paints · {block.calendar_label}',
+                    start={'dateTime': block.starts_at.replace(tzinfo=zone).isoformat(), 'timeZone': 'Europe/London'},
+                    end={'dateTime': block.ends_at.replace(tzinfo=zone).isoformat(), 'timeZone': 'Europe/London'},
+                    status='tentative' if block.kind == 'client_hold' else 'confirmed',
+                    transparency='opaque', visibility='private',
+                    extendedProperties={'private': {'clpaints_sync': namespace}})
             token = access_token()
             endpoint = 'calendars/' + quote(os.environ['GOOGLE_CALENDAR_ID'], safe='') + '/events'
             existing = {}

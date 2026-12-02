@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import secrets
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from flask import request, session, render_template, jsonify, redirect, url_for
 from booking_import import EVENT_FIELDS, convert_row
@@ -152,12 +152,17 @@ def register(app, db, Booking, Event, admin_required, schedule, settings):
             columns = [column for column in Booking.__table__.columns if column.name != 'id']
             values = convert_row(base, columns)
             updated_events = json.loads(values['event_schedule'])['events']
+            timing_fields = ('date', 'start_time', 'finish_time')
+            original_times = [tuple(event[field] for field in timing_fields) for event in original_events]
+            updated_times = [tuple(event[field] for field in timing_fields) for event in updated_events]
             if booking.status == 'Accepted':
-                timing_fields = ('date', 'start_time', 'finish_time')
-                original_times = [tuple(event[field] for field in timing_fields) for event in original_events]
-                updated_times = [tuple(event[field] for field in timing_fields) for event in updated_events]
                 if updated_times != original_times:
                     raise ValueError('Use Activity & date changes to propose new dates or times for an accepted booking.')
+            client_id = app.extensions['booking_calendar_client_id'](booking)
+            for event_date, starts, ends in set(updated_times) - set(original_times):
+                if app.extensions['blocked_booking_time'](datetime.fromisoformat(event_date + 'T' + starts),
+                        datetime.fromisoformat(event_date + 'T' + ends), client_id):
+                    raise ValueError('The new time overlaps unavailable time or a hold for another client.')
             keys = [(event['date'], event['start_time']) for event in updated_events]
             if len(set(keys)) != len(keys):
                 raise ValueError('The schedule contains duplicate event dates and start times.')

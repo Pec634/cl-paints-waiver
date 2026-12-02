@@ -124,8 +124,11 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
 
     def available(booking, index, start, end):
         buffer = timedelta(minutes=int(settings()['calendar_buffer_minutes']))
+        client_id = app.extensions['booking_calendar_client_id'](booking)
+        if app.extensions['blocked_booking_time'](start - buffer, end + buffer, client_id):
+            return False
         for row in app.extensions['calendar_rows']():
-            if row.get('collection'):
+            if not row['booking']:
                 continue
             if row['booking'] and row['booking'].id == booking.id and row['day'] == index + 1:
                 continue

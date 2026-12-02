@@ -80,6 +80,21 @@ class GoogleCalendarSyncTest(unittest.TestCase):
         self.assertEqual(self.events[event_id]['transparency'], 'opaque')
         self.assertNotIn('attendees', self.events[event_id])
 
+    def test_client_hold_syncs_as_busy_without_notes(self):
+        account = self.fixture.fixture.account
+        block = main.tool_models[2](starts_at=datetime(2027, 9, 4), ends_at=datetime(2027, 9, 5),
+            kind='client_hold', client_id=account.id, reason='Private giveaway note')
+        main.db.session.add(block)
+        main.db.session.commit()
+        self.sync(apply=True)
+        hold = next(event for event in self.events.values() if 'Provisional hold' in event['summary'])
+        self.assertIn(account.account_number, hold['summary'])
+        self.assertEqual((hold['status'], hold['transparency'], hold['visibility']), ('tentative', 'opaque', 'private'))
+        self.assertNotIn('Private giveaway note', str(hold))
+        main.db.session.delete(block)
+        main.db.session.commit()
+        self.assertEqual(self.sync(apply=True)['remove'], 1)
+
     def test_multi_day_and_date_change_keep_identity(self):
         self.sync(apply=True)
         event_id = next(iter(self.events))

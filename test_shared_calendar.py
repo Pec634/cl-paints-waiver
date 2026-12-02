@@ -46,6 +46,22 @@ class SharedCalendarTest(unittest.TestCase):
         self.assertEqual(self.admin.get('/calendar/shared/'+old+'.ics').status_code,404)
         token=self.token();self.action('disable')
         self.assertEqual(self.admin.get('/calendar/shared/'+token+'.ics').status_code,404)
+
+    def test_hold_subscription_includes_account_number_without_private_details(self):
+        account = self.fixture.fixture.account
+        block = main.tool_models[2].query.one()
+        block.kind = 'client_hold'
+        block.client_id = account.id
+        main.db.session.commit()
+        self.action('create')
+        feed = self.admin.get('/calendar/shared/' + self.token() + '.ics').get_data(as_text=True)
+        hold = next(event for event in feed.split('BEGIN:VEVENT') if 'UID:block-' in event)
+        self.assertIn('Provisional hold', hold)
+        self.assertIn(account.account_number, hold)
+        self.assertIn('STATUS:TENTATIVE', hold)
+        self.assertIn('TRANSP:OPAQUE', hold)
+        self.assertNotIn(account.email, hold)
+        self.assertNotIn('PRIVATE BLOCK NOTE', hold)
     def test_unicode_line_folding_limits_physical_lines(self):
         source='SUMMARY:'+('é🎨,;'*80)
         folded=fold(source)

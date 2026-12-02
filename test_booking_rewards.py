@@ -80,6 +80,21 @@ class BookingRewardsTest(unittest.TestCase):
         self.assertIn(code.encode(), self.client.get(f'/booking?giveaway={form.id}').data)
 
         data = self.signed_form(use_booking_reward='', giveaway_code=code)
+        event = json.loads(data['event_schedule'])['events'][0]
+        self.admin.post('/admin/calendar', data={'csrf_token': self.fixture.csrf, 'kind': 'client_hold',
+            'client_id': self.account.id, 'starts_at': f"{event['date']}T09:00", 'ends_at': f"{event['date']}T15:00"})
+        visitor = main.app.test_client()
+        check_path = '/api/bookings/availability-check'
+        self.assertFalse(visitor.post(check_path, json=event).json['available'])
+        self.assertTrue(self.client.post(check_path, json=event).json['available'])
+        self.assertIn(b'Event day 1 is unavailable', visitor.post('/booking', data=data).data)
+
+        self.admin.post('/admin/calendar', data={'csrf_token': self.fixture.csrf, 'kind': 'annual_leave',
+            'client_id': self.account.id, 'starts_at': f"{event['date']}T10:00", 'ends_at': f"{event['date']}T11:00"})
+        self.assertFalse(self.client.post(check_path, json=event).json['available'])
+        leave = main.tool_models[2].query.filter_by(kind='annual_leave').one()
+        self.admin.post(f'/admin/calendar/blocks/{leave.id}/delete', data={'csrf_token': self.fixture.csrf})
+
         response = self.client.post('/booking', data=data)
         self.assertEqual(response.status_code, 302, response.data[:500])
         booking = main.db.session.get(main.Booking, voucher.booking_id)

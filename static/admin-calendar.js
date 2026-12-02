@@ -1,4 +1,15 @@
 (() => {
+  const blockForm = document.querySelector('[data-calendar-block]');
+  if (blockForm) {
+    const reason = blockForm.elements.kind;
+    const client = blockForm.elements.client_id;
+    const updateClient = () => {
+      client.disabled = reason.value !== 'client_hold';
+      client.required = !client.disabled;
+    };
+    reason.addEventListener('change', updateClient);
+    updateClient();
+  }
   const actions = document.querySelector('.booking-actions-menu');
   if (actions) {
     document.addEventListener('click', event => {

@@ -39,7 +39,7 @@
   <summary>Schedule &amp; overlaps</summary>
   {% for row in rows %}
   <details class="client-record calendar-schedule" id="calendar-detail-{{ loop.index0 }}">
-    <summary><span class="calendar-status calendar-status--{{ status_class(row) }}">{{ 'Collection game' if row.get('collection') else row.booking.status if row.booking else 'Unavailable' }}</span> {{ row.start.strftime('%d/%m/%Y %H:%M') }}–{{ row.end.strftime('%H:%M') }} · {{ event_title(row) if row.booking else row.label }}{% if row.conflicts %} · Possible overlap{% endif %}</summary>
+    <summary><span class="calendar-status calendar-status--{{ status_class(row) }}">{{ 'Collection game' if row.get('collection') else row.booking.status if row.booking else row.block_status }}</span> {{ row.start.strftime('%d/%m/%Y %H:%M') }}–{{ row.end.strftime('%H:%M') }} · {{ event_title(row) if row.booking else row.label }}{% if row.conflicts %} · Possible overlap{% endif %}</summary>
     <div class="calendar-detail-content">{{ details(row) }}</div>
   </details>
   {% else %}<p>No bookings or unavailable times yet.</p>{% endfor %}
@@ -48,7 +48,19 @@
   <div class="calendar-dialog-heading"><h2 id="calendar-dialog-title">Event details</h2><button type="button" class="btn" data-calendar-close autofocus>Close</button></div>
   <div id="calendar-dialog-content"></div>
 </dialog>
-<form method="post" class="panel client-form"><h2>Block unavailable time</h2><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><label>Starts (UK time)<input type="datetime-local" name="starts_at" required></label><label>Ends (UK time)<input type="datetime-local" name="ends_at" required></label><label>Reason<input name="reason" maxlength="200" required></label><button class="btn primary">Add unavailable time</button></form>
-<section class="panel"><h2>Unavailable periods</h2>{% for block in blocks %}<article class="client-record"><strong>{{ block.reason }}</strong><span>{{ block.starts_at }}–{{ block.ends_at }}</span><form method="post" action="{{ url_for('delete_availability_block',block_id=block.id) }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><button class="btn">Remove block</button></form></article>{% else %}<p>No unavailable periods.</p>{% endfor %}</section>
+<form method="post" class="panel client-form" data-calendar-block>
+  <h2>Block unavailable time</h2>
+  <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+  <label>Starts (UK time)<input type="datetime-local" name="starts_at" required></label>
+  <label>Ends (UK time)<input type="datetime-local" name="ends_at" required></label>
+  <label>Block reason<select name="kind"><option value="unavailable">Other unavailable time</option><option value="annual_leave">Annual leave</option><option value="client_hold">Provisional client hold</option></select></label>
+  <label>Client account (for provisional holds)
+    <select name="client_id"><option value="">Choose a client</option>{% for client in block_clients %}<option value="{{ client.id }}">{{ client.account_number }} · {{ (client.first_name ~ ' ' ~ client.last_name)|trim or client.email }}</option>{% endfor %}</select>
+  </label>
+  <p>Only the linked client can request a held time while signed in. Other blocks apply to everyone.</p>
+  <label>Internal notes (optional)<input name="reason" maxlength="200"></label>
+  <button class="btn primary">Add unavailable time</button>
+</form>
+<section class="panel"><h2>Unavailable periods</h2>{% for block in blocks %}<article class="client-record"><strong>{{ block.calendar_label }}</strong>{% if block.reason %}<span>{{ block.reason }}</span>{% endif %}<span>{{ block.starts_at }}–{{ block.ends_at }}</span><form method="post" action="{{ url_for('delete_availability_block',block_id=block.id) }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><button class="btn">Remove block</button></form></article>{% else %}<p>No unavailable periods.</p>{% endfor %}</section>
 <script src="{{ url_for('static', filename='admin-calendar.js') }}" defer></script>
 {% endblock %}
