@@ -83,9 +83,11 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         entries = Entry.query.filter_by(booking_id=booking.id).order_by(Entry.recorded_at.desc()).all()
         total = booking.total_event_cost + booking.travel_charge
         paid = sum((e.amount if e.kind == 'payment' else -e.amount for e in entries), Decimal(0))
+        from payment_workflow import standard_deposit
+        deposit = plan.deposit if plan else standard_deposit(total) if booking.payment_preference == '50% deposit' else Decimal(0)
         return dict(total=total, paid=paid, outstanding=max(Decimal(0), total-paid), credit=max(Decimal(0), paid-total),
             has_plan=plan is not None,
-            deposit=plan.deposit if plan else Decimal(0), deposit_due=plan.deposit_due if plan else None,
+            deposit=deposit, deposit_due=plan.deposit_due if plan else None,
             balance_due=plan.balance_due if plan else None, entries=entries)
     def payment_fields(booking):
         data = summary(booking)

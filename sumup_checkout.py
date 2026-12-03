@@ -135,11 +135,11 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         db.session.commit()
         return False
 
-    def amount_due(booking, purpose):
+    def payment_amounts(booking):
         summary = app.extensions['payment_summary'](booking)
-        if purpose == 'Deposit':
-            return min(summary['outstanding'], max(Decimal(0), summary['deposit'] - summary['paid']))
-        return summary['outstanding']
+        deposit = min(summary['outstanding'], max(Decimal(0), summary['deposit'] - summary['paid']))
+        balance = Decimal(0) if booking.status == AWAITING_PAYMENT and deposit > 0 else summary['outstanding']
+        return {'Deposit': deposit, 'Balance': balance}
 
     def create(booking, purpose, *, client_payment=False):
         if not configured():raise ValueError('Online payments have not been enabled yet. Please contact CL Paints to arrange payment.')
@@ -149,9 +149,9 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         db.session.refresh(booking, with_for_update={'key_share': True})
         if not payments_allowed(booking):raise ValueError('CL Paints must review this booking and mark it Awaiting Payment before online payment is available.')
         widget = client_payment and booking.status == AWAITING_PAYMENT
-        amount = amount_due(booking, purpose)
+        amount = payment_amounts(booking)[purpose]
         if amount <= 0:
-            raise ValueError('No payment is due for this option. Set the deposit arrangement first, if needed.')
+            raise ValueError('This payment option is unavailable. Use the amount shown on the booking.')
         # Changing the amount must check both purposes. A replacement within
         # either purpose was only created after the previous checkout closed.
         latest_ids = (db.session.query(db.func.max(Checkout.id))
@@ -203,7 +203,9 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         booking=db.session.get(Booking,request.view_args['booking_id'])
         if not booking:return {}
         if request.endpoint=='client.booking_detail' and not booking_owner(booking):return {}
-        return dict(base_context,sumup_online_ready=configured(),sumup_payment_allowed=payments_allowed(booking),sumup_checkouts=Checkout.query.filter_by(booking_id=booking.id).order_by(Checkout.id.desc()).all())
+        return dict(base_context,sumup_online_ready=configured(),sumup_payment_allowed=payments_allowed(booking),
+                    sumup_amounts=payment_amounts(booking),
+                    sumup_checkouts=Checkout.query.filter_by(booking_id=booking.id).order_by(Checkout.id.desc()).all())
 
     @app.post('/client/bookings/<int:booking_id>/pay')
     def client_booking_pay(booking_id):
@@ -248,7 +250,7 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
                 return redirect(booking_url)
             if data.get('status') != 'PENDING':
                 raise ValueError('SumUp could not confirm that this checkout is open. Contact CL Paints before paying.')
-            if row.amount != amount_due(booking, row.purpose):
+            if row.amount != payment_amounts(booking)[row.purpose]:
                 raise ValueError('The amount due for this booking has changed. Contact CL Paints before paying.')
             return widget_page(booking, row, account)
         except ValueError as error:

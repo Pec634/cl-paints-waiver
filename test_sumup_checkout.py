@@ -180,6 +180,8 @@ class SumupCheckoutTest(unittest.TestCase):
 
     def test_expired_widget_can_be_replaced_by_a_balance_checkout(self):
         row=self.create()
+        main.db.session.get(Plan, self.booking.id).deposit = Decimal('0')
+        main.db.session.commit()
         expired=self.provider_data(row,status='EXPIRED')
         with patch('sumup_checkout.provider_request',side_effect=[expired,dict(id='def456')]) as api:
             response=self.client.post(f'/client/bookings/{self.booking.id}/pay',
@@ -188,6 +190,37 @@ class SumupCheckoutTest(unittest.TestCase):
         self.assertEqual(response.location,f'/client/bookings/{self.booking.id}/pay/{new.id}')
         self.assertEqual(api.call_args.args[0],'checkouts')
         self.assertEqual(Entry.query.count(),0)
+
+    def test_checkout_uses_saved_booking_preference_without_manual_plan(self):
+        main.db.session.delete(main.db.session.get(Plan, self.booking.id))
+        self.booking.payment_preference = '50% deposit'
+        self.booking.travel_charge = Decimal('11.01')
+        main.db.session.commit()
+        path = f'/client/bookings/{self.booking.id}/pay'
+        with patch('sumup_checkout.provider_request', return_value={'id': 'abc123'}) as api:
+            self.client.post(path, data=dict(csrf_token=self.csrf, purpose='Balance'))
+            api.assert_not_called()
+            self.client.post(path, data=dict(csrf_token=self.csrf, purpose='Deposit', amount='1'))
+            self.assertEqual(api.call_args.args[1]['amount'], 55.51)
+        row = Checkout.query.one()
+        with patch('sumup_checkout.provider_request', return_value=self.provider_data(row)):
+            self.assertTrue(self.client.post(f'/payments/sumup/callback/{row.token}').json['recorded'])
+        with patch('sumup_checkout.provider_request', return_value={'id': 'def456'}) as api:
+            self.client.post(path, data=dict(csrf_token=self.csrf, purpose='Balance'))
+            self.assertEqual(api.call_args.args[1]['amount'], 55.50)
+
+    def test_full_payment_uses_remaining_reviewed_total(self):
+        main.db.session.delete(main.db.session.get(Plan, self.booking.id))
+        self.booking.travel_charge = Decimal('12.00')
+        main.db.session.add(Entry(booking_id=self.booking.id, token='previous-payment', amount=Decimal('20'),
+            kind='payment', method='Cash', paid_date=date.today()))
+        main.db.session.commit()
+        path = f'/client/bookings/{self.booking.id}/pay'
+        with patch('sumup_checkout.provider_request', return_value={'id': 'abc123'}) as api:
+            self.client.post(path, data=dict(csrf_token=self.csrf, purpose='Deposit'))
+            api.assert_not_called()
+            self.client.post(path, data=dict(csrf_token=self.csrf, purpose='Balance', amount='1'))
+            self.assertEqual(api.call_args.args[1]['amount'], 92.00)
 
     def test_superseded_checkout_is_not_looked_up_again(self):
         old=self.create()

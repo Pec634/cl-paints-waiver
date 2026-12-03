@@ -1,10 +1,13 @@
 """Shared booking review and payment eligibility rules."""
+from decimal import Decimal, ROUND_HALF_UP
 from flask import current_app
-from booking_on_behalf import pending_agreement
 
 AWAITING_PAYMENT = 'Awaiting Payment'
 NO_PAYMENT_REQUIRED = 'No payment required'
 PAYMENT_PREFERENCES = ('Full payment', '50% deposit', NO_PAYMENT_REQUIRED)
+
+def standard_deposit(total):
+    return (total / 2).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
 def validate_payment_preference(preference, total, outstanding=0):
@@ -17,6 +20,7 @@ def validate_payment_preference(preference, total, outstanding=0):
 
 
 def payments_allowed(booking):
+    from booking_on_behalf import pending_agreement
     if booking.status not in (AWAITING_PAYMENT, 'Accepted') or pending_agreement(booking):
         return False
     FollowUp = current_app.extensions.get('booking_followup_model')

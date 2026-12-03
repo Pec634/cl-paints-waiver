@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from booking_import import normalize_time
+from payment_workflow import standard_deposit
 
 
 def money(value, label):
@@ -167,7 +168,7 @@ def calculate(booking, raw_events, original_events, data, settings, payment_pref
     quote = dict(event_total=f'{event_total:.2f}', travel=f'{travel:.2f}', total=f'{total:.2f}',
         reward_discount=f'{reward_discount:.2f}',
         extras=f'{extras_total:.2f}', pitch_cost=f'{sum((money(day.get("pitch_fee_amount"), "pitch fee") for day in events), Decimal(0)):.2f}',
-        deposit=f'{(total / 2).quantize(Decimal(".01")):.2f}' if payment_preference == '50% deposit' else None,
+        deposit=f'{standard_deposit(total):.2f}' if payment_preference == '50% deposit' else None,
         outstanding=f'{max(Decimal(0), total - Decimal(paid)):.2f}', rate=str(rules['hourly_rate']),
         notes=notes, recalculated=changed,
         days=[dict(hours=day['duration_hours'], cost=day['estimated_cost'], travel=day['travel_charge']) for day in events])
