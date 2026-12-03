@@ -62,7 +62,12 @@ class ParticipantPhotosTest(unittest.TestCase):
         self.assertEqual(main.photo_library_models[0].query.count(), 0)
 
     def test_admin_upload_and_entry_points(self):
-        response = self.upload(self.admin, self.admin_path, terms_version='2', authority='yes',
+        image = BytesIO()
+        Image.new('RGB', (90, 60), 'purple').save(image, 'JPEG')
+        image.write(b'\0' * (15_000_000 - image.tell()))
+        image.seek(0)
+        response = self.upload(self.admin, self.admin_path, image=(image, 'camera.jpg'),
+                               terms_version='2', authority='yes',
                                social='yes', website='yes', publications='yes')
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.location, self.admin_path)
@@ -73,6 +78,7 @@ class ParticipantPhotosTest(unittest.TestCase):
             page = self.admin.get(path)
             self.assertEqual(page.status_code, 200)
             self.assertIn(b'data-photo-open', page.data)
+            self.assertIn(b'data-photo-limit-mb="15"', page.data)
             self.assertIn(self.admin_path.encode(), page.data)
         for path in ('/client/account', '/client/waivers'):
             page = self.client.get(path)
@@ -112,7 +118,9 @@ class ParticipantPhotosTest(unittest.TestCase):
     def test_csrf_invalid_images_and_delete(self):
         self.assertEqual(self.upload(csrf_token='wrong').status_code, 400)
         self.assertEqual(self.upload(image=(BytesIO(b'<script>not an image</script>'), 'fake.jpg')).status_code, 400)
-        self.assertEqual(self.upload(image=(BytesIO(b'x' * 10_000_001), 'huge.jpg')).status_code, 400)
+        oversized = self.upload(image=(BytesIO(b'x' * 15_000_001), 'huge.jpg'))
+        self.assertEqual(oversized.status_code, 400)
+        self.assertIn(b'Choose a photograph up to 15 MB.', oversized.data)
         self.assertEqual(main.ParticipantPhoto.query.count(), 0)
         self.upload()
         photo = main.ParticipantPhoto.query.one()

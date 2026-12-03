@@ -8,6 +8,9 @@ from flask import abort, flash, redirect, render_template, request, session, url
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy.orm import defer
 
+PHOTO_UPLOAD_LIMIT_MB = 15
+PHOTO_UPLOAD_LIMIT_BYTES = PHOTO_UPLOAD_LIMIT_MB * 1_000_000
+
 
 def define_model(db):
     class ParticipantPhoto(db.Model):
@@ -28,6 +31,8 @@ def lock_photo_query(db, Photo, query):
 
 
 def register(app, db, Photo, Participant, Account, Custodian, current_client, admin_required):
+    app.jinja_env.globals['participant_photo_upload_limit_mb'] = PHOTO_UPLOAD_LIMIT_MB
+
     @app.context_processor
     def photo_context():
         if request.endpoint in ('admin_participants', 'admin_waiver_detail'):
@@ -88,7 +93,7 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
         error = None
         token = session.setdefault('client_csrf', secrets.token_urlsafe(32))
         if request.method == 'POST':
-            if request.content_length and request.content_length > 12_000_000:
+            if request.content_length and request.content_length > PHOTO_UPLOAD_LIMIT_BYTES + 2_000_000:
                 abort(413)
             check_csrf()
             if not owner:
@@ -121,9 +126,9 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
                 upload = request.files.get('image')
                 if not upload or not upload.filename:
                     raise ValueError('Choose a photograph or take one with your camera.')
-                raw = upload.stream.read(10_000_001)
-                if not raw or len(raw) > 10_000_000:
-                    raise ValueError('Choose a photograph under 10 MB.')
+                raw = upload.stream.read(PHOTO_UPLOAD_LIMIT_BYTES + 1)
+                if not raw or len(raw) > PHOTO_UPLOAD_LIMIT_BYTES:
+                    raise ValueError(f'Choose a photograph up to {PHOTO_UPLOAD_LIMIT_MB} MB.')
                 with warnings.catch_warnings():
                     warnings.simplefilter('error', Image.DecompressionBombWarning)
                     with Image.open(BytesIO(raw)) as source:

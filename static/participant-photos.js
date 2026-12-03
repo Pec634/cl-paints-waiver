@@ -6,6 +6,7 @@
       const dialog = control.querySelector('dialog');
       const form = control.querySelector('[data-photo-form]');
       const input = control.querySelector('[data-photo-input]');
+      const limitMb = Number(input.dataset.photoLimitMb);
       const camera = control.querySelector('[data-photo-camera-input]');
       const preview = control.querySelector('[data-photo-preview]');
       const status = control.querySelector('[data-photo-status]');
@@ -24,8 +25,8 @@
         input.setCustomValidity('');
         const file = input.files[0];
         if (!file) { status.textContent = ''; return; }
-        if (file.size > 10000000) {
-          input.setCustomValidity('Choose a photograph under 10 MB.');
+        if (file.size > limitMb * 1_000_000) {
+          input.setCustomValidity(`Choose a photograph up to ${limitMb} MB.`);
           status.textContent = input.validationMessage;
           return;
         }
