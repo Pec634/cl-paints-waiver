@@ -247,7 +247,12 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     @app.context_processor
     def passkey_context():
         configured = configuration()
-        return {'passkeys_enabled': bool(not native_app() and configured and request.host == urlsplit(configured[0]).netloc), 'staff_passkeys_allowed': bool(principal('staff'))}
+        enabled = bool(not native_app() and configured and request.host == urlsplit(configured[0]).netloc)
+        owner = principal('owner') if enabled and request.endpoint == 'admin_dashboard' else None
+        owner_has_passkey = owner is not None and Key.query.filter_by(
+            role='owner', principal_id=owner).with_entities(Key.id).first() is not None
+        return {'passkeys_enabled': enabled, 'staff_passkeys_allowed': bool(principal('staff')),
+                'owner_has_passkey': owner_has_passkey}
 
     @app.route('/account/passkeys/<role>', methods=['GET', 'POST'])
     @guard

@@ -818,7 +818,6 @@ def admin_dashboard():
         client_signup_count=ClientAccount.query.count(),
         client_signup_month_count=ClientAccount.query.filter(
             ClientAccount.created_at >= datetime.combine(today.replace(day=1), datetime.min.time())).count(),
-        upcoming_event_count=Event.query.filter(Event.event_date >= today, Event.status.notin_(["Closed", "Archived"])).count(),
         valid_waiver_count=valid_waivers.count(), reward_count=reward_count,
         pending_bookings=pending_query.order_by(Booking.submitted_at.asc()).limit(5).all(),
         expiring_count=expiring_query.count(),

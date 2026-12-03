@@ -161,6 +161,11 @@ class PortalPasskeysTest(unittest.TestCase):
         self.assertIn(b'Set up biometric sign-in',response.data)
         self.assertIn(b'Biometric sign-in / passkeys',response.data)
         self.assertEqual(self.client.get('/account/passkeys/owner',base_url=ORIGIN,headers={'User-Agent':'CLPaintsAndroid/0.2'}).status_code,200)
+        self.register('owner')
+        response = self.client.get('/admin/dashboard', base_url=ORIGIN)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b'admin-biometric-setup', response.data)
+        self.assertIn(b'Manage passkeys', response.data)
 
     def test_till_only_staff_cannot_enrol_or_use_existing_passkeys(self):
         self.register('staff')

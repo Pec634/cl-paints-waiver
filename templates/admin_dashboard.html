@@ -5,7 +5,7 @@
     {% include '_admin_sidebar.html' %}
     <main class="dashboard-main">
         <header class="top"><div><small>CL PAINTS MANAGEMENT SYSTEM</small><h1>Dashboard</h1><p>Your daily overview, with the next steps ready to hand.</p></div><div class="dashboard-date"><span id="dashboardDate">{{ today.strftime('%A, %d %B %Y') }}</span><time id="dashboardClock" aria-label="Current UK time"></time></div></header>
-        {% if passkeys_enabled %}<section class="panel admin-biometric-setup" aria-label="Biometric sign-in setup"><h2>Fingerprint / Face ID sign-in</h2><p>Set up biometric sign-in for your admin account on this device.</p><a class="btn primary" href="{{ url_for('portal_passkeys', role='owner') }}">Set up biometric sign-in</a></section>{% endif %}
+        {% if passkeys_enabled and not owner_has_passkey %}<section class="panel admin-biometric-setup" aria-label="Biometric sign-in setup"><h2>Fingerprint / Face ID sign-in</h2><p>Set up biometric sign-in for your admin account on this device.</p><a class="btn primary" href="{{ url_for('portal_passkeys', role='owner') }}">Set up biometric sign-in</a></section>{% endif %}
         <details class="dashboard-quick">
             <summary>Quick actions</summary>
             <nav aria-label="Quick actions">
@@ -19,14 +19,13 @@
             </nav>
         </details>
         <section class="stats dashboard-stats" aria-label="Overview">
-            <a href="{{ url_for('admin_clients') }}"><article><span>Client accounts</span><strong>{{ client_signup_count }}</strong><small>{{ client_signup_month_count }} this month · View clients →</small></article></a>
-            <a href="{{ url_for('admin_bookings') }}"><article><span>Bookings awaiting review</span><strong>{{ pending_count }}</strong><small>Review client requests →</small></article></a>
+            <a href="{{ url_for('admin_bookings', filter='review') }}"><article><span>Bookings awaiting review</span><strong>{{ pending_count }}</strong><small>Review client requests →</small></article></a>
             <a href="{{ url_for('admin_bookings', filter='payment') }}"><article><span>Awaiting Payment</span><strong>{{ awaiting_payment_count }}</strong><small>View bookings awaiting payment &rarr;</small></article></a>
-            <a href="{{ url_for('admin_events') }}"><article><span>Upcoming events</span><strong>{{ upcoming_event_count }}</strong><small>Open events from today →</small></article></a>
+            <a href="{{ url_for('admin_clients') }}"><article><span>Client accounts</span><strong>{{ client_signup_count }}</strong><small>{{ client_signup_month_count }} this month · View clients →</small></article></a>
             <a href="{{ url_for('admin_participants') }}"><article><span>Valid waivers</span><strong>{{ valid_waiver_count }}</strong><small>View participant records →</small></article></a>
             <a href="{{ url_for('rewards.dashboard', section='earned') }}"><article><span>Rewards available</span><strong>{{ reward_count }}</strong><small>View earned rewards →</small></article></a>
         </section>
-        <nav class="workspace-shortcuts" aria-label="Daily priorities"><a href="{{ url_for('admin_bookings', filter='review') }}"><strong>Review bookings</strong><span>{{ pending_count }} awaiting a decision</span></a><a href="{{ url_for('payments_overview', filter='outstanding') }}"><strong>Payments &amp; balances</strong><span>£{{ '{:,.2f}'.format(confirmed_outstanding) }} outstanding on accepted bookings</span></a><a href="{{ url_for('event_day_dashboard') }}"><strong>Today's events</strong><span>Check-in, waiver kiosk and loyalty tools</span></a><a href="{{ url_for('admin_reports', view='targets') }}"><strong>Company targets</strong><span>Financial-year progress and comparisons</span></a></nav>
+        <nav class="workspace-shortcuts" aria-label="Daily priorities"><a href="{{ url_for('payments_overview', filter='outstanding') }}"><strong>Payments &amp; balances</strong><span>£{{ '{:,.2f}'.format(confirmed_outstanding) }} outstanding on accepted bookings</span></a><a href="{{ url_for('event_day_dashboard') }}"><strong>Today's events</strong><span>Check-in, waiver kiosk and loyalty tools</span></a><a href="{{ url_for('admin_reports', view='targets') }}"><strong>Company targets</strong><span>Financial-year progress and comparisons</span></a></nav>
         <div class="dashboard-grid dashboard-priority dashboard-work-row">
             {% include '_daily_operations.html' %}
             <section class="panel dashboard-scroll-panel" tabindex="0" aria-labelledby="dashboard-attention-title">
