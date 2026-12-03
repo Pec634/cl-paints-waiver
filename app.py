@@ -814,6 +814,7 @@ def admin_dashboard():
         correspondence_week_count=ClientEnquiry.query.filter(
             ClientEnquiry.created_at >= datetime.now() - timedelta(days=7)).count(),
         pending_count=pending_query.count(),
+        awaiting_payment_count=Booking.query.filter_by(status="Awaiting Payment").count(),
         client_signup_count=ClientAccount.query.count(),
         client_signup_month_count=ClientAccount.query.filter(
             ClientAccount.created_at >= datetime.combine(today.replace(day=1), datetime.min.time())).count(),

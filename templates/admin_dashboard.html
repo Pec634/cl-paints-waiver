@@ -21,6 +21,7 @@
         <section class="stats dashboard-stats" aria-label="Overview">
             <a href="{{ url_for('admin_clients') }}"><article><span>Client accounts</span><strong>{{ client_signup_count }}</strong><small>{{ client_signup_month_count }} this month · View clients →</small></article></a>
             <a href="{{ url_for('admin_bookings') }}"><article><span>Bookings awaiting review</span><strong>{{ pending_count }}</strong><small>Review client requests →</small></article></a>
+            <a href="{{ url_for('admin_bookings', filter='payment') }}"><article><span>Awaiting Payment</span><strong>{{ awaiting_payment_count }}</strong><small>View bookings awaiting payment &rarr;</small></article></a>
             <a href="{{ url_for('admin_events') }}"><article><span>Upcoming events</span><strong>{{ upcoming_event_count }}</strong><small>Open events from today →</small></article></a>
             <a href="{{ url_for('admin_participants') }}"><article><span>Valid waivers</span><strong>{{ valid_waiver_count }}</strong><small>View participant records →</small></article></a>
             <a href="{{ url_for('rewards.dashboard', section='earned') }}"><article><span>Rewards available</span><strong>{{ reward_count }}</strong><small>View earned rewards →</small></article></a>
