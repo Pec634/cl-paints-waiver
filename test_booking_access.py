@@ -125,7 +125,8 @@ class BookingAccessTest(unittest.TestCase):
             assert(document.querySelector('.client-header').textContent.includes('YOUR PRIVATE BOOKING'), 'Private booking heading missing');
             assert(!document.querySelector('#client-navigation'), 'Portal navigation should not be shown');
             const notice = document.getElementById('booking-unconfirmed-notice');
-            if (notice?.open) notice.close();
+            assert(notice?.tagName === 'P' && notice.textContent.includes('Under Review'), 'Inline booking status missing');
+            assert(!document.querySelector('dialog[open]'), 'Booking status should not open a pop-up');
             assert(Array.from(document.querySelectorAll('a')).some(link => link.textContent.includes('Edit booking details')), 'Editing link missing');
             assert(document.querySelector('#client-booking-agreement'), 'Client signature form missing');
         ''', width=390)
