@@ -228,6 +228,27 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertNotIn(self.booking.public_reference.encode(),self.admin.get('/admin/payments?filter=outstanding').data)
         self.assertIn(self.booking.public_reference.encode(),self.admin.get('/admin/payments?filter=all').data)
         self.assertEqual(self.admin.get('/admin/payments?filter=invalid').status_code,400)
+
+    def test_balance_due_defaults_to_event_date_until_overridden(self):
+        summary = main.app.extensions['payment_summary']
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        self.booking.status = 'Accepted'
+        self.booking.event_date = today
+        main.db.session.commit()
+        reference = self.booking.public_reference.encode()
+        self.assertEqual(summary(self.booking)['balance_due'], today)
+        self.assertNotIn(reference, self.admin.get('/admin/payments?filter=overdue').data)
+
+        self.booking.event_date = today - timedelta(days=1)
+        main.db.session.add(Plan(booking_id=self.booking.id, deposit=Decimal('30')))
+        main.db.session.commit()
+        self.assertEqual(summary(self.booking)['balance_due'], self.booking.event_date)
+        self.assertIn(reference, self.admin.get('/admin/payments?filter=overdue').data)
+
+        main.db.session.get(Plan, self.booking.id).balance_due = today + timedelta(days=1)
+        main.db.session.commit()
+        self.assertEqual(summary(self.booking)['balance_due'], today + timedelta(days=1))
+        self.assertNotIn(reference, self.admin.get('/admin/payments?filter=overdue').data)
     def test_enquiry_status_reply_saved_and_emailed_once(self):
         self.client.post('/client/contact',data={'csrf_token':self.fixture.fixture.csrf(),'subject':'Access','message':'Where do we meet?'})
         enquiry=main.ClientEnquiry.query.one()

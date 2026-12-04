@@ -91,10 +91,11 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         paid = sum((e.amount if e.kind == 'payment' else -e.amount for e in entries), Decimal(0))
         from payment_workflow import standard_deposit
         deposit = plan.deposit if plan else standard_deposit(total) if booking.payment_preference == '50% deposit' else Decimal(0)
+        balance_due_override = plan.balance_due if plan else None
         return dict(total=total, paid=paid, outstanding=max(Decimal(0), total-paid), credit=max(Decimal(0), paid-total),
             has_plan=plan is not None,
             deposit=deposit, deposit_due=plan.deposit_due if plan else None,
-            balance_due=plan.balance_due if plan else None, entries=entries)
+            balance_due=balance_due_override or booking.event_date, balance_due_override=balance_due_override, entries=entries)
     def payment_fields(booking):
         data = summary(booking)
         return {'Payments received': f'£{data["paid"]:.2f}', 'Balance outstanding': f'£{data["outstanding"]:.2f}',
@@ -157,7 +158,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                     plan.deposit = deposit
                     plan.deposit_due = parse_date(request.form.get('deposit_due',''))
                     plan.balance_due = parse_date(request.form.get('balance_due',''))
-                    if plan.deposit_due and plan.balance_due and plan.deposit_due > plan.balance_due:
+                    balance_due = plan.balance_due or booking.event_date
+                    if plan.deposit_due and balance_due and plan.deposit_due > balance_due:
                         raise ValueError('The deposit due date must be before the balance due date.')
                 elif request.form.get('action') == 'entry':
                     token = request.form.get('entry_token','')

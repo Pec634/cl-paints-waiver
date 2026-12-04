@@ -113,13 +113,20 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
 
     def save_checkout_receipt(row, data):
         transaction_id = data.get('transaction_id')
+        transaction_code = data.get('transaction_code')
         transactions = data.get('transactions')
-        if not transaction_id and isinstance(transactions, list):
+        if isinstance(transactions, list):
             successful = [item for item in transactions
-                          if isinstance(item, dict) and item.get('status') == 'SUCCESSFUL']
+                          if isinstance(item, dict) and item.get('status') == 'SUCCESSFUL'
+                          and (not transaction_id or item.get('id') == transaction_id)]
             if len(successful) == 1:
-                transaction_id = successful[0].get('id') or successful[0].get('transaction_code')
-        return attach_receipt(app, db, Entry, 'sumup-' + row.token, row.merchant, transaction_id)
+                transaction_id = transaction_id or successful[0].get('id')
+                transaction_code = successful[0].get('transaction_code') or transaction_code
+        token = 'sumup-' + row.token
+        for identity in dict.fromkeys(value for value in (transaction_code, transaction_id) if isinstance(value, str) and value):
+            if attach_receipt(app, db, Entry, token, row.merchant, identity):
+                return True
+        return False
 
     def record_payment(row, data):
         if data.get('status') != 'PAID':
@@ -298,7 +305,8 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         except ValueError:
             db.session.rollback()
             saved = False
-        flash('SumUp receipt is available in Payment history.' if saved else 'SumUp receipt is unavailable. Try again later.',
+        flash('SumUp receipt is available in Payment history.' if saved else
+              'The payment is recorded. The portal could not retrieve the receipt from SumUp. If you have a copy, attach it to the existing payment in Payment history.',
               'success' if saved else 'error')
         return redirect(url_for('admin_payments', booking_id=booking_id))
 

@@ -31,7 +31,7 @@ def attach_receipt(app, db, Entry, token, merchant, transaction_id):
             return False
         content = '\n'.join((
             'SumUp receipt details',
-            f'Receipt number: {receipt.get("receipt_no") or receipt.get("receipt_number") or "Unavailable"}',
+            f'Receipt number: {transaction.get("receipt_no") or receipt.get("receipt_no") or receipt.get("receipt_number") or "Unavailable"}',
             f'Transaction: {transaction.get("transaction_code") or transaction_id}',
             f'Paid on: {paid_date:%d %b %Y}',
             f'Amount paid: GBP {amount:.2f}',

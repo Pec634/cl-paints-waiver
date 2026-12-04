@@ -2,7 +2,7 @@
 {% if sumup_online_ready %}<p>Pay securely with SumUp. The app verifies successful checkouts with SumUp before adding them to the payment ledger.</p>
 {% if sumup_payment_allowed %}
 {% if sumup_amounts.Deposit or sumup_amounts.Balance %}
-{% if sumup_amounts.Deposit %}<p>Deposit due <strong>£{{ '%.2f'|format(sumup_amounts.Deposit) }}</strong></p>{% endif %}
+{% if sumup_amounts.Deposit %}<p>Deposit required to confirm booking <strong>£{{ '%.2f'|format(sumup_amounts.Deposit) }}</strong></p>{% endif %}
 {% if sumup_amounts.Balance %}<p>Amount payable <strong>£{{ '%.2f'|format(sumup_amounts.Balance) }}</strong></p>{% endif %}
 <form method="post" action="{{ url_for('admin_online_payment' if request.endpoint=='admin_payments' else 'client_booking_pay',booking_id=booking.id) }}" class="nav">
     <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
