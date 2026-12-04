@@ -1,0 +1,38 @@
+{% extends 'rewards/base.html' %}
+{% block content %}
+<h1>Event pack library</h1>
+<p><a class="btn" href="{{ url_for('admin_bookings') }}">Back to bookings</a></p>
+<section class="panel">
+    <h2>Shared pack contents</h2>
+    <p>Upload a client-shareable insurance certificate once. Each pack adds the selected booking’s details and instructions for requesting DBS verification.</p>
+    <form method="post" enctype="multipart/form-data" class="client-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        {% if selected_booking %}<input type="hidden" name="booking_id" value="{{ selected_booking }}">{% endif %}
+        {% if library %}<p>Current insurance document: {{ library.insurance_filename }}</p>{% endif %}
+        <label>{{ 'Replace insurance document' if library else 'Insurance document' }}
+            <input type="file" name="insurance" accept=".pdf,.jpg,.jpeg,.png,.webp" {% if not library %}required{% endif %}>
+        </label>
+        <label><input type="checkbox" name="include_checklist" value="yes" {% if library and library.include_checklist %}checked{% endif %}> Include the party checklist by default</label>
+        <button class="btn primary" name="action" value="save_library">Save library</button>
+    </form>
+</section>
+{% if library and bookings %}
+<section class="panel">
+    <h2>Assign to a booking</h2>
+    <p>Assigning copies the library into a draft you can preview and publish for that client.</p>
+    <form method="post" class="client-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <label>Booking
+            <select name="booking_id" required>
+                <option value="">Choose a booking</option>
+                {% for booking in bookings %}
+                <option value="{{ booking.id }}" {% if booking.id == selected_booking %}selected{% endif %}>{{ booking.public_reference }} · {{ booking.first_name }} {{ booking.last_name }} · {{ booking.event_date.strftime('%d %b %Y') }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label><input type="checkbox" name="replace_draft" value="yes"> Replace the existing draft, if there is one</label>
+        <button class="btn primary" name="action" value="assign">Assign as draft</button>
+    </form>
+</section>
+{% endif %}
+{% endblock %}

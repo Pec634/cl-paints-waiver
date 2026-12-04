@@ -8,7 +8,10 @@ Bookings | CL Paints
 <div class="admin">
     {% include '_admin_sidebar.html' %}
 
-    <main>{% if booking_requests %}<section class="panel"><h2>Booking requests awaiting review</h2>{% for item in booking_requests %}<p><a href="{{ url_for('admin_booking_request', request_id=item.id) }}">{{ item.kind|capitalize }} request ? Booking #{{ item.booking_id }}</a></p>{% endfor %}</section>{% endif %}
+    <main>
+        {% if not staff_portal or staff_can('admin_booking_pack_library') %}
+        <p><a class="btn" href="{{ url_for('admin_booking_pack_library') }}">Event pack library</a></p>
+        {% endif %}{% if booking_requests %}<section class="panel"><h2>Booking requests awaiting review</h2>{% for item in booking_requests %}<p><a href="{{ url_for('admin_booking_request', request_id=item.id) }}">{{ item.kind|capitalize }} request ? Booking #{{ item.booking_id }}</a></p>{% endfor %}</section>{% endif %}
         <div class="top bookings-top">
             <div>
                 <small>CL PAINTS MANAGEMENT SYSTEM</small>
@@ -159,6 +162,7 @@ Bookings | CL Paints
                                             <form method="post" action="{{ url_for('admin_create_booking_events', booking_id=booking.id) }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="return_to" value="events"><button class="btn small" type="submit">{{ 'View / create linked events' if row.created_events else 'Create event from booking' }}</button></form>
                                             {% endif %}
                                             <a class="btn small" href="{{ url_for('admin_booking_activity', booking_id=booking.id) }}">Activity &amp; date changes</a>
+                                            {% if not staff_portal or staff_can('admin_booking_pack') %}<a class="btn small" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Event pack</a>{% endif %}
                                             {% if booking.status in ['Under Review', 'Awaiting Payment', 'Accepted'] %}<a class="btn small primary" href="{{ url_for('admin_edit_booking', booking_id=booking.id) }}">Edit booking details</a>{% endif %}
                                             <a class="btn small" href="{{ url_for('admin_booking_messages', booking_id=booking.id) }}">Messages{% if booking_message_counts.get(booking.id) %} &middot; {{ booking_message_counts[booking.id] }} unread{% endif %}</a>
                                         </div>

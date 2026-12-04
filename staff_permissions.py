@@ -56,7 +56,7 @@ MODULE_AREAS = {
 }
 ENDPOINT_AREAS = {}
 for area, names in {
-    'bookings': 'admin_bookings admin_manage_booking admin_create_booking_events admin_booking_on_behalf',
+    'bookings': 'admin_bookings admin_manage_booking admin_create_booking_events admin_booking_on_behalf admin_booking_pack admin_booking_pack_library',
     'events': 'admin_events admin_event_from_booking admin_create_event admin_rename_event admin_set_event_status admin_archive_event admin_restore_event admin_delete_event admin_event_waiver_qr admin_event_waiver_print',
     'moodboards': 'admin_moodboard_upload admin_moodboard_rename admin_moodboard_delete admin_moodboard admin_moodboard_prices admin_event_moodboard admin_event_moodboard_save admin_event_moodboard_qr admin_event_moodboard_print admin_event_account_qr admin_event_public_link_qr',
     'waivers': 'admin_waivers admin_participants admin_archived_waivers admin_waiver_detail archive_waiver delete_waiver participant_photo_image',

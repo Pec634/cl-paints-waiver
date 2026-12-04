@@ -298,7 +298,8 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
     def booking_detail(account, booking_id):
         booking = owned_bookings(account).filter(Booking.id == booking_id).first_or_404()
         return render_template('client/booking_detail.html', booking=booking, events=schedule_events(booking),
-                               proof_ids=app.extensions['payment_proof_ids'](booking.id))
+                               proof_ids=app.extensions['payment_proof_ids'](booking.id),
+                               has_event_pack=app.extensions['has_published_booking_pack'](booking.id))
 
     @portal.get('/bookings/<int:booking_id>/payments/<int:entry_id>/receipt')
     @client_required

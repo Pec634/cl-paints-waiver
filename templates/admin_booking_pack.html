@@ -1,0 +1,40 @@
+{% extends 'rewards/base.html' %}
+{% block content %}
+<h1>Event pack · {{ booking.public_reference }}</h1>
+<p>{{ booking.first_name }} {{ booking.last_name }}</p>
+<div class="nav">
+    <a class="btn" href="{{ url_for('admin_bookings') }}#booking-{{ booking.id }}">Back to booking</a>
+    <a class="btn" href="{{ url_for('admin_booking_pack_library', booking_id=booking.id) }}">Use event pack library</a>
+</div>
+<section class="panel">
+    <h2>Draft pack</h2>
+    <p>Include the insurance certificate you want the client to see. The pack includes booking details and instructions to request DBS verification.</p>
+    <form method="post" enctype="multipart/form-data" class="client-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        {% if draft %}<p>Insurance document: {{ draft.insurance_filename }}</p>{% endif %}
+        <label>{{ 'Replace insurance document' if draft else 'Insurance document' }}
+            <input type="file" name="insurance" accept=".pdf,.jpg,.jpeg,.png,.webp" {% if not draft %}required{% endif %}>
+        </label>
+        <label><input type="checkbox" name="include_checklist" value="yes" {% if draft and draft.include_checklist %}checked{% endif %}> Include the party checklist</label>
+        <button class="btn primary" name="action" value="save">Save draft</button>
+    </form>
+    {% if draft %}
+        <p><a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='draft') }}">Download draft preview</a></p>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <button class="btn primary" name="action" value="publish">{{ 'Publish updated pack' if published else 'Publish to client portal' }}</button>
+        </form>
+    {% endif %}
+</section>
+{% if published %}
+<section class="panel">
+    <h2>Published pack</h2>
+    <p>The client can download this version from their booking. Saving a draft keeps this version available.</p>
+    <a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='published') }}">Download published pack</a>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="btn" name="action" value="unpublish">Unpublish pack</button>
+    </form>
+</section>
+{% endif %}
+{% endblock %}

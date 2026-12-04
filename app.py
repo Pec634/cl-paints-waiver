@@ -544,6 +544,10 @@ from sumup_invoices import define_model as define_invoice_model
 BookingInvoice = define_invoice_model(db)
 from invoice_documents import define_model as define_invoice_document_model
 InvoiceDocument = define_invoice_document_model(db)
+from booking_preparation_pack import define_model as define_booking_pack_model
+from booking_preparation_pack import define_library_model as define_booking_pack_library_model
+BookingPreparationPack = define_booking_pack_model(db)
+BookingPackLibrary = define_booking_pack_library_model(db)
 from booking_cashup import define_model as define_cashup_model
 BookingCashup = define_cashup_model(db)
 from cash_journal import define_model as define_cash_movement_model
@@ -3427,6 +3431,8 @@ from sumup_invoices import register as register_sumup_invoices
 register_sumup_invoices(app, db, BookingInvoice, Booking, admin_required, get_current_client, booking_schedule_events)
 from invoice_documents import register as register_invoice_documents
 register_invoice_documents(app, db, InvoiceDocument, BookingInvoice, Booking, ClientAccount, admin_required, get_current_client)
+from booking_preparation_pack import register as register_booking_pack
+register_booking_pack(app, db, BookingPreparationPack, BookingPackLibrary, Booking, admin_required, get_current_client)
 from sumup_checkout import register as register_sumup_checkout
 register_sumup_checkout(app, db, SumupCheckout, Booking, tool_models[1], get_current_client, admin_required, get_business_settings)
 from pos import register as register_pos
