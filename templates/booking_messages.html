@@ -8,7 +8,24 @@
 {% if older %}<a class="btn" href="{{ thread_url }}?before={{ messages[0].id }}">Older messages</a>{% endif %}
 {% if request.args.get('before') %}<a class="btn" href="{{ thread_url }}">Latest messages</a>{% endif %}
 <div class="booking-conversation" aria-label="Booking conversation">
-{% for message in messages %}<article class="booking-message {{ 'from-admin' if message.sender == 'admin' else 'from-client' }}"><header><strong>{{ 'CL Paints' if message.sender == 'admin' else 'Client' }}</strong><time datetime="{{ message.created_at.isoformat() }}Z">{{ message.created_at.strftime('%d/%m/%Y %H:%M') }} UTC</time></header><p>{{ message.body }}</p></article>
+{% for message in messages %}
+<article class="booking-message {{ 'from-admin' if message.sender == 'admin' else 'from-client' }}">
+    <header><strong>{{ 'CL Paints' if message.sender == 'admin' else 'Client' }}</strong><time datetime="{{ message.created_at.isoformat() }}Z">{{ message.created_at.strftime('%d/%m/%Y %H:%M') }} UTC</time></header>
+    {% if message.body %}<p>{{ message.body }}</p>{% endif %}
+    {% if message.id in attachments %}
+        <p><a href="{{ url_for('admin_booking_message_attachment' if is_admin else 'client_booking_message_attachment', booking_id=booking.id, message_id=message.id) }}">Download {{ attachments[message.id] }}</a></p>
+    {% elif not message.body %}<p>Document available to the signed-in booking owner and CL Paints.</p>{% endif %}
+</article>
 {% else %}<p>No messages yet. Ask a question about this booking below.</p>{% endfor %}</div>
-<form method="post" class="client-form"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="message_token" value="{{ message_token }}"><label for="booking-message-body">{{ 'Reply to client' if is_admin else 'Message CL Paints' }}</label><textarea id="booking-message-body" name="body" rows="4" maxlength="4000" required></textarea><small>Up to 4,000 characters. Messages are visible to the client and CL Paints.</small><button class="btn primary" type="submit">Send message</button></form></section>
+<form method="post" {% if can_upload %}enctype="multipart/form-data"{% endif %} class="client-form">
+    <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+    <input type="hidden" name="message_token" value="{{ message_token }}">
+    <label for="booking-message-body">{{ 'Reply to client' if is_admin else 'Message CL Paints' }}</label>
+    <textarea id="booking-message-body" name="body" rows="4" maxlength="4000" {% if not can_upload %}required{% endif %}></textarea>
+    {% if can_upload %}
+    <label>Attach a booking document <input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png,.webp"></label>
+    <small>PDF, JPG, PNG or WebP, up to 10 MB. You can send the file on its own or add a message.</small>
+    {% endif %}
+    <button class="btn primary" type="submit">{{ 'Send message or document' if can_upload else 'Send message' }}</button>
+</form></section>
 {% endblock %}

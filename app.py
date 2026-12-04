@@ -563,7 +563,9 @@ BookingFinancialCorrection = define_financial_correction_model(db)
 from booking_requests import define_model as define_booking_request_model
 BookingRequest = define_booking_request_model(db)
 from booking_messages import define_model as define_booking_message_model
+from booking_messages import define_attachment_model as define_booking_message_attachment_model
 BookingMessage = define_booking_message_model(db)
+BookingMessageAttachment = define_booking_message_attachment_model(db)
 from booking_lifecycle import define_models as define_booking_lifecycle_models
 booking_lifecycle_models = define_booking_lifecycle_models(db)
 from portal_experience import define_model as define_portal_read_model
@@ -662,6 +664,8 @@ ClientEmailChange = define_email_change(db)
 
 with app.app_context():
     db.create_all()
+    from booking_preparation_pack import ensure_schema as ensure_booking_pack_schema
+    ensure_booking_pack_schema(db, BookingPreparationPack, BookingPackLibrary)
     from portal_passkeys import ensure_schema as ensure_passkey_schema
     ensure_passkey_schema(db)
     with db.engine.begin() as connection:
@@ -2657,7 +2661,8 @@ def admin_manage_booking(booking_id):
     previous_status = booking.status
     action = request.form.get("action", "update")
     from_payments = action == 'accept' and request.form.get('from_payments') == 'yes'
-    if from_payments:
+    with_event_pack = action == 'accept' and request.form.get('select_event_pack') == 'yes'
+    if from_payments or with_event_pack:
         token = session.get('client_csrf', '')
         if not token or not secrets.compare_digest(token, request.form.get('csrf_token', '')):
             abort(400)
@@ -2753,6 +2758,13 @@ def admin_manage_booking(booking_id):
         if not can_confirm:
             db.session.rollback()
             return redirect(url_for('admin_bookings', payment_error='confirmation', payment_booking=booking.id))
+        if with_event_pack:
+            try:
+                app.extensions['publish_confirmation_pack'](booking.id, set(request.form.getlist('event_pack_item')))
+            except ValueError as error:
+                db.session.rollback()
+                flash(str(error), 'error')
+                return redirect(url_for('admin_booking_pack', booking_id=booking.id))
     if booking.status == 'Declined' and previous_status != 'Declined':
         app.extensions['release_booking_reward'](booking)
         app.extensions['release_giveaway_voucher'](booking)
@@ -3479,7 +3491,7 @@ from client_features import register as register_client_features
 register_client_features(app, db, ClientEmailPreference, Booking, BookingInvoice, BookingRequest,
     get_current_client, booking_schedule_events)
 from booking_messages import register as register_booking_messages
-register_booking_messages(app, db, BookingMessage, Booking, BookingRequest, get_current_client, admin_required)
+register_booking_messages(app, db, BookingMessage, BookingMessageAttachment, Booking, BookingRequest, get_current_client, admin_required)
 app.extensions['portal_booking_change_model'] = notification_models[0]
 app.extensions['availability_block_model'] = tool_models[2]
 from booking_lifecycle import register as register_booking_lifecycle

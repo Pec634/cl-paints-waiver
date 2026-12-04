@@ -1,0 +1,15 @@
+<dialog id="booking-confirmation-documents" class="panel" aria-labelledby="booking-confirmation-documents-title" data-csrf="{{ event_pack_csrf }}">
+    <form method="dialog" class="client-form">
+        <h2 id="booking-confirmation-documents-title">Choose event pack documents</h2>
+        <p>Selected items will be available to the client with their booking details when you confirm.</p>
+        <p>Publishing a selection replaces any event pack already shared for this booking.</p>
+        <label><input type="checkbox" name="item" value="insurance"> Public liability insurance <span data-insurance-filename></span></label>
+        <label><input type="checkbox" name="item" value="checklist"> Party checklist</label>
+        <label><input type="checkbox" name="item" value="dbs"> DBS verification instructions</label>
+        <div class="nav">
+            <button type="button" class="btn" data-cancel-confirmation>Cancel</button>
+            <button type="submit" class="btn primary" data-confirm-with-documents>Confirm without publishing a pack</button>
+        </div>
+    </form>
+</dialog>
+<script src="{{ url_for('static', filename='booking-confirmation-documents.js') }}" defer></script>

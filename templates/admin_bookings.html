@@ -147,7 +147,7 @@ Bookings | CL Paints
                                         <div class="booking-manage-actions">
                                             <button class="btn small primary" type="submit" name="action" value="update">Save changes</button>
                                             {% if can_request_payment %}<button class="btn small" type="submit" name="action" value="request_payment">Request payment</button>{% endif %}
-                                            {% if booking.status in ['Under Review', 'Awaiting Payment'] and not booking_pending_agreement(booking) %}<button class="btn small" type="submit" name="action" value="accept">Confirm booking</button>{% endif %}
+                                            {% if booking.status in ['Under Review', 'Awaiting Payment'] and not booking_pending_agreement(booking) %}<button class="btn small" type="submit" name="action" value="accept" data-booking-confirmation data-insurance-filename="{{ event_pack_draft_insurance.get(booking.id, event_pack_library_insurance) }}">Confirm booking</button>{% endif %}
                                             {% if booking.status in ['Under Review', 'Awaiting Payment', 'Accepted'] %}<button class="btn small booking-decline" type="submit" name="action" value="decline">Decline</button>{% endif %}
                                         </div>
                                     </form>
@@ -196,4 +196,5 @@ Bookings | CL Paints
 
 <dialog id="calendar-event-dialog" class="booking-review-dialog calendar-event-dialog" aria-labelledby="calendar-dialog-title"><div class="calendar-dialog-heading"><h2 id="calendar-dialog-title">Full booking details</h2><button type="button" class="btn" data-calendar-close autofocus>Close</button></div><div id="calendar-dialog-content"></div></dialog>
 <script src="{{ url_for('static',filename='admin-calendar.js') }}" defer></script>
+{% include '_booking_confirmation_documents.html' %}
 {% endblock %}

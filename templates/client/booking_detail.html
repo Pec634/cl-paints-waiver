@@ -2,7 +2,7 @@
 {% with notice_booking=booking %}{% include '_booking_unconfirmed_notice.html' %}{% endwith %}
 {% if request.args.get('submitted') == 'yes' %}<p class="booking-admin-notice" role="status">Your request has been received. We will review availability and contact you.</p>{% endif %}
 <p><a class="btn" href="{{ url_for('booking_response_pdf',booking_id=booking.id) }}">Download booking PDF</a></p>
-<p><a class="btn primary" href="{{ url_for('client_booking_messages', booking_id=booking.id) }}">Booking messages{% if booking_message_counts.get(booking.id) %} &middot; {{ booking_message_counts[booking.id] }} unread{% endif %}</a></p>
+<p><a class="btn primary" href="{{ url_for('client_booking_messages', booking_id=booking.id) }}">{{ 'Booking messages' if private_booking_access else 'Booking messages & documents' }}{% if booking_message_counts.get(booking.id) %} &middot; {{ booking_message_counts[booking.id] }} unread{% endif %}</a></p>
 {% if not private_booking_access %}<p><a class="btn" href="{{ url_for('booking_request',repeat=booking.id) }}">Book another event using these details</a></p>{% endif %}
 {% if not private_booking_access %}{% include '_date_proposals.html' %}{% endif %}
 {% if booking_followup %}<section class="panel"><h2>Event completed</h2><p>Thank you for choosing CL Paints.</p>{% if booking_followup.requested_at %}<a class="btn primary" href="{{ url_for('client_booking_feedback',booking_id=booking.id) }}">{{ 'View your feedback' if booking_followup.responded_at else 'Leave private feedback' }}</a>{% endif %}</section>{% endif %}

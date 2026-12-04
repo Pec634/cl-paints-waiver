@@ -67,6 +67,10 @@ def register(app, db, Booking, admin_required):
             # Keep import receipts/batches for duplicate detection without a broken FK.
             receipts = db.metadata.tables['record_import_receipt']
             db.session.execute(receipts.update().where(receipts.c.booking_id == booking.id).values(booking_id=None))
+            messages = db.metadata.tables['booking_message']
+            attachments = db.metadata.tables['booking_message_attachment']
+            db.session.execute(attachments.delete().where(attachments.c.message_id.in_(
+                select(messages.c.id).where(messages.c.booking_id == booking.id))))
             # Reverse dependency order removes audit links before their change records.
             for table in reversed(db.metadata.sorted_tables):
                 if table.name in REQUEST_TABLES:

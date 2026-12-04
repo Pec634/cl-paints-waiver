@@ -10,7 +10,7 @@
             <input type="hidden" name="action" value="accept">
             <input type="hidden" name="from_payments" value="yes">
             <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
-            <button type="submit" class="btn primary">Confirm booking</button>
+            <button type="submit" class="btn primary" data-booking-confirmation data-insurance-filename="{{ event_pack_draft_insurance.get(booking.id, event_pack_library_insurance) }}">Confirm booking</button>
         </form>
     {% endif %}
 </section>
@@ -27,4 +27,5 @@
         <button class="btn small">{{ 'Replace payment proof' if entry.id in proof_ids else 'Attach payment proof' }}</button>
     </form>
 {% endif %}
-</article>{% else %}<p>No payments recorded.</p>{% endfor %}<p>Entries are retained. Correct an incorrect payment with a refund entry rather than deleting it.</p></section>{% endblock %}
+</article>{% else %}<p>No payments recorded.</p>{% endfor %}<p>Entries are retained. Correct an incorrect payment with a refund entry rather than deleting it.</p></section>{% if show_confirmation and not confirmation_blocker %}{% include '_booking_confirmation_documents.html' %}{% endif %}
+{% endblock %}

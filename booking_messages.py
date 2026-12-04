@@ -1,12 +1,14 @@
 """Private booking conversations and dashboard next steps."""
 from datetime import datetime, timedelta
+from io import BytesIO
 import secrets
 from zoneinfo import ZoneInfo
 
-from flask import abort, flash, redirect, render_template, request, session, url_for
+from flask import abort, flash, g, redirect, render_template, request, send_file, session, url_for
 from itsdangerous import URLSafeTimedSerializer, BadSignature
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
+from invoice_documents import read_document_upload
 
 
 def define_model(db):
@@ -21,7 +23,17 @@ def define_model(db):
     return BookingMessage
 
 
-def register(app, db, Message, Booking, Change, current_client, admin_required):
+def define_attachment_model(db):
+    class BookingMessageAttachment(db.Model):
+        message_id = db.Column(db.Integer, db.ForeignKey('booking_message.id', ondelete='CASCADE'), primary_key=True)
+        filename = db.Column(db.String(150), nullable=False)
+        mime = db.Column(db.String(50), nullable=False)
+        content = db.deferred(db.Column(db.LargeBinary, nullable=False))
+
+    return BookingMessageAttachment
+
+
+def register(app, db, Message, Attachment, Booking, Change, current_client, admin_required):
     signer = URLSafeTimedSerializer(app.secret_key, salt='booking-message')
 
     def unread(role, ids=None):
@@ -32,6 +44,7 @@ def register(app, db, Message, Booking, Change, current_client, admin_required):
 
     def thread(booking, role, account=None):
         csrf = session.setdefault('client_csrf', secrets.token_urlsafe(32))
+        can_upload = role == 'client' and not getattr(g, 'private_booking', None)
         endpoint = 'admin_booking_messages' if role == 'admin' else 'client_booking_messages'
         target = url_for(endpoint, booking_id=booking.id)
         if request.method == 'POST':
@@ -46,12 +59,26 @@ def register(app, db, Message, Booking, Change, current_client, admin_required):
             if Message.query.filter_by(submission_key=submission['key']).first():
                 return redirect(target)
             body = request.form.get('body', '').strip()
-            if not body or len(body) > 4000:
+            attachment = None
+            upload = request.files.get('attachment')
+            if upload and upload.filename:
+                if not can_upload:
+                    abort(403)
+                try:
+                    attachment = read_document_upload(upload, 'booking-document')
+                except ValueError:
+                    flash('Choose a PDF, JPG, PNG or WebP file up to 10 MB.', 'error')
+                    return redirect(target)
+            if len(body) > 4000 or (not body and attachment is None):
                 flash('Enter a message of up to 4,000 characters.', 'error')
             else:
-                db.session.add(Message(booking_id=booking.id, sender=role, body=body,
-                                       submission_key=submission['key']))
+                message = Message(booking_id=booking.id, sender=role, body=body, submission_key=submission['key'])
+                db.session.add(message)
                 try:
+                    if attachment:
+                        filename, mime, content = attachment
+                        db.session.flush()
+                        db.session.add(Attachment(message_id=message.id, filename=filename, mime=mime, content=content))
                     db.session.commit()
                 except IntegrityError:
                     db.session.rollback()
@@ -61,8 +88,9 @@ def register(app, db, Message, Booking, Change, current_client, admin_required):
                     if not sent:
                         flash('Message saved, but its email notification could not be sent.', 'error')
                 elif notify := app.extensions.get('admin_booking_email'):
-                    notify(booking, 'New booking message', 'admin_booking_messages', booking_id=booking.id)
-                flash('Message saved in this booking conversation.', 'success')
+                    notify(booking, 'New booking document' if attachment else 'New booking message',
+                           'admin_booking_messages', booking_id=booking.id)
+                flash('Document sent to CL Paints.' if attachment else 'Message saved in this booking conversation.', 'success')
                 return redirect(target)
         query = Message.query.filter_by(booking_id=booking.id)
         before = request.args.get('before', type=int)
@@ -71,6 +99,10 @@ def register(app, db, Message, Booking, Change, current_client, admin_required):
         recent = query.order_by(Message.id.desc()).limit(101).all()
         older = len(recent) > 100
         messages = list(reversed(recent[:100]))
+        attachments = {}
+        if messages and (can_upload or role == 'admin'):
+            attachments = dict(db.session.execute(db.select(Attachment.message_id, Attachment.filename).where(
+                Attachment.message_id.in_([message.id for message in messages]))).all())
         now = datetime.utcnow()
         for message in messages:
             if message.sender != role and message.read_at is None:
@@ -79,7 +111,8 @@ def register(app, db, Message, Booking, Change, current_client, admin_required):
         token = signer.dumps(dict(booking=booking.id, role=role, csrf=csrf, key=secrets.token_hex(32)))
         response = app.make_response(render_template('booking_messages.html', booking=booking,
             messages=messages, older=older, thread_url=target, is_admin=role == 'admin',
-            client_account=account, client_csrf=csrf, message_token=token))
+            client_account=account, client_csrf=csrf, message_token=token, can_upload=can_upload,
+            attachments=attachments))
         response.headers['Cache-Control'] = 'private, no-store'
         return response
 
@@ -96,6 +129,28 @@ def register(app, db, Message, Booking, Change, current_client, admin_required):
     @admin_required
     def admin_booking_messages(booking_id):
         return thread(db.get_or_404(Booking, booking_id), 'admin')
+
+    def download_attachment(booking_id, message_id):
+        attachment = Attachment.query.join(Message).filter(
+            Message.booking_id == booking_id, Attachment.message_id == message_id).first_or_404()
+        response = send_file(BytesIO(attachment.content), mimetype=attachment.mime, as_attachment=True,
+                             download_name=attachment.filename)
+        response.headers['Cache-Control'] = 'private, no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+    @app.get('/admin/bookings/<int:booking_id>/messages/<int:message_id>/attachment')
+    @admin_required
+    def admin_booking_message_attachment(booking_id, message_id):
+        return download_attachment(booking_id, message_id)
+
+    @app.get('/client/bookings/<int:booking_id>/messages/<int:message_id>/attachment')
+    def client_booking_message_attachment(booking_id, message_id):
+        account = current_client()
+        if account is None:
+            abort(404)
+        booking = Booking.query.filter(Booking.id == booking_id, func.lower(Booking.email) == account.email).first_or_404()
+        return download_attachment(booking.id, message_id)
 
     @app.context_processor
     def next_steps():

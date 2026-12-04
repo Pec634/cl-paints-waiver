@@ -4,8 +4,18 @@ import secrets
 from zipfile import ZipFile
 
 from flask import abort, flash, redirect, render_template, request, send_file, session, url_for
+from sqlalchemy import inspect
 
 from invoice_documents import read_document_upload
+
+DEFAULT_CHECKLIST = '\n'.join((
+    'Check the venue address, face-painting start time and guest numbers.',
+    'Send us parking, unloading and venue-access instructions.',
+    'Agree the setup space with us. For outdoor events, plan a sheltered alternative.',
+    'Share the venue contact and let us know about access needs.',
+    'Ask parents or guardians to tell the painter about any relevant allergies or skin sensitivities.',
+    'Let us know if any timings or arrangements change.',
+))
 
 
 def define_model(db):
@@ -15,6 +25,8 @@ def define_model(db):
         insurance_filename = db.Column(db.String(150), nullable=False)
         insurance = db.deferred(db.Column(db.LargeBinary, nullable=False))
         include_checklist = db.Column(db.Boolean, nullable=False)
+        include_dbs = db.Column(db.Boolean, nullable=False, server_default=db.true())
+        checklist = db.Column(db.Text)
 
     return BookingPreparationPack
 
@@ -25,8 +37,21 @@ def define_library_model(db):
         insurance_filename = db.Column(db.String(150), nullable=False)
         insurance = db.deferred(db.Column(db.LargeBinary, nullable=False))
         include_checklist = db.Column(db.Boolean, nullable=False)
+        checklist = db.Column(db.Text)
 
     return BookingPackLibrary
+
+
+def ensure_schema(db, *models):
+    with db.engine.begin() as connection:
+        schema = inspect(connection)
+        for model in models:
+            table = model.__tablename__
+            columns = {column['name'] for column in schema.get_columns(table)}
+            if 'checklist' not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN checklist TEXT')
+            if 'include_dbs' in model.__table__.c and 'include_dbs' not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN include_dbs BOOLEAN NOT NULL DEFAULT TRUE')
 
 
 def register(app, db, Pack, Library, Booking, admin_required, current_client):
@@ -43,6 +68,15 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
             flash('Choose a PDF, JPG, PNG or WebP insurance document up to 10 MB.', 'error')
             return None
 
+    def read_checklist(existing):
+        text = request.form.get('checklist', existing or DEFAULT_CHECKLIST)
+        if len(text) > 4000:
+            raise ValueError('Keep the checklist to 4,000 characters or fewer.')
+        items = [item.strip() for item in text.splitlines() if item.strip()]
+        if not items and request.form.get('include_checklist') == 'yes':
+            raise ValueError('Enter at least one item to include the party checklist.')
+        return '\n'.join(items)
+
     def download(booking, pack):
         payment = app.extensions['payment_summary'](booking)
         events = app.extensions['booking_schedule'](booking)
@@ -53,27 +87,52 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
             lines.append(f'Outstanding balance: £{payment["outstanding"]:.2f}')
             if payment['balance_due']:
                 lines.append(f'Due: {payment["balance_due"]:%d %B %Y}')
-        lines.extend(('', 'DBS verification', 'If your venue needs to verify DBS status, contact CL Paints before the event.'))
-
         output = BytesIO()
         with ZipFile(output, 'w') as archive:
-            archive.writestr('Booking and DBS information.txt', '\n'.join(lines) + '\n')
-            archive.writestr('Insurance - ' + pack.insurance_filename, pack.insurance)
+            archive.writestr('Booking details.txt', '\n'.join(lines) + '\n')
+            if pack.include_dbs:
+                archive.writestr('DBS verification.txt', 'If your venue needs to verify DBS status, contact CL Paints before the event.\n')
+            if pack.insurance_filename:
+                archive.writestr('Insurance - ' + pack.insurance_filename, pack.insurance)
             if pack.include_checklist:
-                archive.writestr('Party checklist.txt', '\n'.join((
-                    'CL Paints party checklist', '',
-                    '[ ] Check the venue address, face-painting start time and guest numbers.',
-                    '[ ] Send us parking, unloading and venue-access instructions.',
-                    '[ ] Agree the setup space with us. For outdoor events, plan a sheltered alternative.',
-                    '[ ] Share the venue contact and let us know about access needs.',
-                    '[ ] Ask parents or guardians to tell the painter about any relevant allergies or skin sensitivities.',
-                    '[ ] Let us know if any timings or arrangements change.', '',
-                )))
+                items = (pack.checklist or DEFAULT_CHECKLIST).splitlines()
+                archive.writestr('Party checklist.txt', 'CL Paints party checklist\n\n' +
+                                 ''.join(f'[ ] {item}\n' for item in items))
         output.seek(0)
         response = send_file(output, mimetype='application/zip', as_attachment=True, download_name='CL-Paints-event-pack.zip')
         response.headers['Cache-Control'] = 'private, no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         return response
+
+    @app.context_processor
+    def confirmation_pack_options():
+        if request.endpoint not in ('admin_bookings', 'admin_payments'):
+            return {}
+        filenames = db.select(Pack.booking_id, Pack.insurance_filename).where(Pack.published.is_(False))
+        if request.endpoint == 'admin_payments':
+            filenames = filenames.where(Pack.booking_id == request.view_args['booking_id'])
+        library = db.session.get(Library, 1)
+        return dict(event_pack_draft_insurance=dict(db.session.execute(filenames).all()),
+                    event_pack_library_insurance=library.insurance_filename if library else '',
+                    event_pack_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)))
+
+    def publish_confirmation_pack(booking_id, selections):
+        if not selections:
+            return
+        if not selections <= {'insurance', 'checklist', 'dbs'}:
+            raise ValueError('Choose only the documents listed for the event pack.')
+        draft = db.session.get(Pack, (booking_id, False))
+        source = draft or db.session.get(Library, 1)
+        include_insurance = 'insurance' in selections
+        if include_insurance and (source is None or not source.insurance_filename):
+            raise ValueError('The insurance document is unavailable. Review the event pack before confirming.')
+        db.session.merge(Pack(booking_id=booking_id, published=True,
+                              insurance_filename=source.insurance_filename if include_insurance else '',
+                              insurance=source.insurance if include_insurance else b'',
+                              checklist=source.checklist if source else None,
+                              include_checklist='checklist' in selections, include_dbs='dbs' in selections))
+
+    app.extensions['publish_confirmation_pack'] = publish_confirmation_pack
 
     @app.route('/admin/bookings/event-pack-library', methods=['GET', 'POST'])
     @admin_required
@@ -86,6 +145,11 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         if request.method == 'POST':
             action = request.form.get('action')
             if action == 'save_library':
+                try:
+                    checklist = read_checklist(library.checklist if library else None)
+                except ValueError as error:
+                    flash(str(error), 'error')
+                    return redirect(url_for('admin_booking_pack_library', booking_id=request.form.get('booking_id', type=int)))
                 upload = request.files.get('insurance')
                 if (upload and upload.filename) or library is None:
                     insurance = read_insurance()
@@ -94,6 +158,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                     filename, _, content = insurance
                     library = db.session.merge(Library(id=1, insurance_filename=filename, insurance=content))
                 library.include_checklist = request.form.get('include_checklist') == 'yes'
+                library.checklist = checklist
                 db.session.commit()
                 flash('Event pack library saved.', 'success')
                 return redirect(url_for('admin_booking_pack_library', booking_id=request.form.get('booking_id', type=int)))
@@ -103,14 +168,16 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                     flash('This booking already has a draft. Confirm replacement to use the shared library.', 'error')
                     return redirect(url_for('admin_booking_pack_library', booking_id=booking.id))
                 db.session.merge(Pack(booking_id=booking.id, published=False, insurance_filename=library.insurance_filename,
-                                      insurance=library.insurance, include_checklist=library.include_checklist))
+                                      insurance=library.insurance, include_checklist=library.include_checklist,
+                                      checklist=library.checklist))
                 db.session.commit()
                 flash('Library pack assigned as a draft. Preview it before publishing.', 'success')
                 return redirect(url_for('admin_booking_pack', booking_id=booking.id))
             abort(400)
         return render_template('admin_booking_pack_library.html', library=library, csrf=token,
                                bookings=bookings.order_by(Booking.event_date, Booking.id).all(),
-                               selected_booking=request.args.get('booking_id', type=int))
+                               selected_booking=request.args.get('booking_id', type=int),
+                               checklist=library.checklist if library and library.checklist is not None else DEFAULT_CHECKLIST)
 
     @app.route('/admin/bookings/<int:booking_id>/event-pack', methods=['GET', 'POST'])
     @admin_required
@@ -123,6 +190,11 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         if request.method == 'POST':
             action = request.form.get('action')
             if action == 'save':
+                try:
+                    checklist = read_checklist(draft.checklist if draft else None)
+                except ValueError as error:
+                    flash(str(error), 'error')
+                    return redirect(url_for('admin_booking_pack', booking_id=booking_id))
                 upload = request.files.get('insurance')
                 if upload and upload.filename:
                     insurance = read_insurance()
@@ -135,11 +207,13 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                     flash('Upload the insurance certificate to save this draft.', 'error')
                     return redirect(url_for('admin_booking_pack', booking_id=booking_id))
                 db.session.merge(Pack(booking_id=booking_id, published=False, insurance_filename=filename,
-                                      insurance=content, include_checklist=request.form.get('include_checklist') == 'yes'))
+                                      insurance=content, include_checklist=request.form.get('include_checklist') == 'yes',
+                                      checklist=checklist))
                 flash('Draft saved.', 'success')
             elif action == 'publish' and draft:
                 db.session.merge(Pack(booking_id=booking_id, published=True, insurance_filename=draft.insurance_filename,
-                                      insurance=draft.insurance, include_checklist=draft.include_checklist))
+                                      insurance=draft.insurance, include_checklist=draft.include_checklist,
+                                      checklist=draft.checklist))
                 flash('Event pack published to the client portal.', 'success')
             elif action == 'unpublish' and published:
                 db.session.delete(published)
@@ -152,7 +226,8 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
             return download(booking, draft)
         if request.args.get('preview') == 'published' and published:
             return download(booking, published)
-        return render_template('admin_booking_pack.html', booking=booking, draft=draft, published=published, csrf=csrf)
+        return render_template('admin_booking_pack.html', booking=booking, draft=draft, published=published, csrf=csrf,
+                               checklist=draft.checklist if draft and draft.checklist is not None else DEFAULT_CHECKLIST)
 
     @app.get('/client/bookings/<int:booking_id>/event-pack')
     def client_booking_pack(booking_id):
