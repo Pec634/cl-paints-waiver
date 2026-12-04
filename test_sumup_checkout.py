@@ -129,18 +129,24 @@ class SumupCheckoutTest(unittest.TestCase):
         self.assertEqual(Entry.query.count(),0)
         data=self.provider_data(row, transaction_id='sale',
             transactions=[dict(id='sale', status='SUCCESSFUL', timestamp='2025-04-05T23:30:00Z')])
-        with patch('sumup_checkout.provider_request',return_value=data):
+        receipt = dict(transaction_data=dict(transaction_id='sale', merchant_code=row.merchant,
+                       amount=str(row.amount), currency='GBP', status='SUCCESSFUL'))
+        with patch('sumup_checkout.provider_request', return_value=data), \
+                patch('sumup_receipts.provider_get', return_value=receipt) as receipt_api:
             approved = self.client.get(path+'?returned=1')
             self.assertEqual(approved.status_code, 200)
             self.assertIn(b'Payment approved', approved.data)
             self.assertIn(b'booking-payment-checkmark', approved.data)
             self.assertNotIn(b'gateway/ecom/card/v2/sdk.js', approved.data)
+            receipt_api.assert_called_once()
         with patch('sumup_checkout.provider_request') as api:
             self.assertIn(b'Payment approved', self.client.get(path).data)
             self.assertEqual(main.app.test_client().get(path).status_code, 404)
             api.assert_not_called()
         self.assertEqual(Entry.query.count(),1)
         self.assertEqual(Entry.query.one().paid_date,date(2025,4,6))
+        proof = main.db.session.get(main.tool_models[-1], Entry.query.one().id)
+        self.assertIn(f'GBP {row.amount:.2f}'.encode(), proof.content)
 
     def test_widget_refresh_shows_approval_only_after_provider_verifies(self):
         row = self.create()
@@ -279,7 +285,6 @@ class SumupCheckoutTest(unittest.TestCase):
         self.admin.post(path, data=dict(action='update', status='Accepted'))
         self.assertEqual(self.booking.status, 'Under Review', 'Payment alone cannot bypass admin review')
         with patch.object(main, 'send_client_email', return_value=True):
-            self.admin.post(path, data=dict(action='request_payment'))
             self.admin.post(path, data=dict(action='accept'))
         self.assertEqual(self.booking.status, 'Accepted')
         self.assertIsNone(main.db.session.get(main.booking_lifecycle_models[2], self.booking.id))

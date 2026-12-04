@@ -7,6 +7,21 @@ from flask import abort, flash, redirect, request, send_file, session, url_for
 from werkzeug.utils import secure_filename
 
 
+def read_document_upload(upload, fallback):
+    if not upload or not upload.filename:
+        raise ValueError()
+    content = upload.stream.read(10_000_001)
+    if not content or len(content) > 10_000_000:
+        raise ValueError()
+    if content.startswith(b'%PDF-'): mime, ext = 'application/pdf', 'pdf'
+    elif content.startswith(b'\x89PNG\r\n\x1a\n'): mime, ext = 'image/png', 'png'
+    elif content.startswith(b'\xff\xd8\xff'): mime, ext = 'image/jpeg', 'jpg'
+    elif content[:4] == b'RIFF' and content[8:12] == b'WEBP': mime, ext = 'image/webp', 'webp'
+    else: raise ValueError()
+    filename = (secure_filename(upload.filename).rsplit('.', 1)[0][:135] or fallback) + '.' + ext
+    return filename, mime, content
+
+
 def define_model(db):
     class InvoiceDocument(db.Model):
         id = db.Column(db.Integer, primary_key=True)
@@ -46,17 +61,7 @@ def register(app, db, Document, Invoice, Booking, Account, admin_required, curre
             abort(403)
         upload = request.files.get('invoice_document')
         try:
-            if not upload or not upload.filename:
-                raise ValueError()
-            content = upload.stream.read(10_000_001)
-            if not content or len(content) > 10_000_000:
-                raise ValueError()
-            if content.startswith(b'%PDF-'): mime, ext = 'application/pdf', 'pdf'
-            elif content.startswith(b'\x89PNG\r\n\x1a\n'): mime, ext = 'image/png', 'png'
-            elif content.startswith(b'\xff\xd8\xff'): mime, ext = 'image/jpeg', 'jpg'
-            elif content[:4] == b'RIFF' and content[8:12] == b'WEBP': mime, ext = 'image/webp', 'webp'
-            else: raise ValueError()
-            filename = (secure_filename(upload.filename).rsplit('.', 1)[0][:135] or 'invoice') + '.' + ext
+            filename, mime, content = read_document_upload(upload, 'invoice')
             db.session.add(Document(booking_id=booking.id, filename=filename, mime=mime, content=content))
             db.session.commit()
             flash('Invoice uploaded and available in the client portal.', 'success')

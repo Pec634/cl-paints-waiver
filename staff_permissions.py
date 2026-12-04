@@ -64,7 +64,7 @@ for area, names in {
     'calendar': 'admin_calendar delete_availability_block admin_shared_calendar',
     'communications': 'communications_messages communications_history communications_outgoing email_history update_enquiry',
     'email_templates': 'communications_templates email_preview',
-    'payments': 'admin_payments payments_overview invoice_document sumup_payment_refresh',
+    'payments': 'admin_payments admin_payment_proof payments_overview invoice_document sumup_payment_refresh sumup_booking_receipt',
     'loyalty': 'reverse_loyalty',
     'notifications': 'admin_notification_centre admin_phone_notifications',
     'photos': 'admin_photo_upload admin_photo_asset admin_photo_library admin_photo_image admin_website_stories',

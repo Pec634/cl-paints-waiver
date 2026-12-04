@@ -39,11 +39,14 @@ class SumupInvoiceSyncTest(unittest.TestCase):
 
     def test_preview_record_and_repeat_preserve_amount_date_and_booking_status(self):
         original_status = self.booking.status
-        with patch('sumup_invoice_sync.provider_get', side_effect=self.provider):
+        receipt = dict(transaction_data=dict(self.row, transaction_id=self.row['id']))
+        with patch('sumup_invoice_sync.provider_get', side_effect=self.provider), \
+                patch('sumup_receipts.provider_get', return_value=receipt) as receipt_api:
             self.assertEqual(self.sync()['matched'], 1)
             self.assertEqual(Entry.query.count(), 0)
             self.assertEqual(self.sync(apply=True)['recorded'], 1)
             self.assertEqual(self.sync(apply=True)['already_recorded'], 1)
+            receipt_api.assert_called_once()
         entry = Entry.query.one()
         self.assertEqual(entry.amount, Decimal('45'))
         self.assertEqual(entry.paid_date, datetime.now().date())

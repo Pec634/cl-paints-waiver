@@ -18,13 +18,13 @@ BASE = 'https://api.sumup.com'
 PREFIX = 'si-'
 
 
-def provider_get(path):
+def provider_get(path, *, timeout=20):
     key = os.getenv('SUMUP_API_KEY', '')
     if not key or not os.getenv('SUMUP_MERCHANT_CODE'):
         raise ValueError('Configure the SumUp API key and merchant code first.')
     req = Request(BASE + path, headers={'Authorization': 'Bearer ' + key, 'Accept': 'application/json'})
     try:
-        with urlopen(req, timeout=20) as response:
+        with urlopen(req, timeout=timeout) as response:
             raw = response.read(2000001)
         if len(raw) > 2000000:
             raise ValueError()
@@ -89,6 +89,7 @@ def register(app, db, Invoice, Booking, Entry, admin_required):
             return report
         transactions = history(merchant, days)
         candidates = {}
+        receipt_transactions = []
         for row in transactions:
             reference = invoice_reference(row)
             if reference not in invoices:
@@ -125,6 +126,8 @@ def register(app, db, Invoice, Booking, Entry, admin_required):
                     continue
                 if existing:
                     report['already_recorded'] += 1
+                    if apply and existing.booking_id == booking.id:
+                        receipt_transactions.append((token, row['id']))
                     continue
                 entries = Entry.query.filter_by(booking_id=booking.id).all()
                 # Existing manual/checkout money may already include this invoice payment.
@@ -141,6 +144,7 @@ def register(app, db, Invoice, Booking, Entry, admin_required):
                         method='SumUp', note=f'Verified invoice {reference}; transaction {detail.get("transaction_code", row["id"])}'[:500],
                         paid_date=paid_at.astimezone(ZoneInfo('Europe/London')).date()))
                     db.session.flush()
+                    receipt_transactions.append((token, row['id']))
                     report['recorded'] += 1
             if apply:
                 db.session.commit()
@@ -149,6 +153,10 @@ def register(app, db, Invoice, Booking, Entry, admin_required):
         except Exception:
             db.session.rollback()
             raise
+        if receipt_transactions:
+            from sumup_receipts import attach_receipt
+            for token, transaction_id in receipt_transactions:
+                attach_receipt(app, db, Entry, token, merchant, transaction_id)
         return report
 
     app.extensions['sumup_invoice_sync'] = sync

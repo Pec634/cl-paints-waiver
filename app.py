@@ -2729,12 +2729,13 @@ def admin_manage_booking(booking_id):
     from payment_workflow import confirmation_ready
     if booking.status == 'Accepted' and previous_status != 'Accepted':
         if previous_status == 'Under Review':
-            can_confirm = app.extensions['payment_summary'](booking)['total'] == 0
+            can_confirm = (app.extensions['payment_summary'](booking)['total'] == 0 or
+                           (action == 'accept' and confirmation_ready(booking)))
         else:
             can_confirm = previous_status == 'Awaiting Payment' and confirmation_ready(booking)
         if not can_confirm:
             db.session.rollback()
-            return redirect(url_for('admin_bookings', payment_error='confirmation'))
+            return redirect(url_for('admin_bookings', payment_error='confirmation', payment_booking=booking.id))
     if booking.status == 'Declined' and previous_status != 'Declined':
         app.extensions['release_booking_reward'](booking)
         app.extensions['release_giveaway_voucher'](booking)

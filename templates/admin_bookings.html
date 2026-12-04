@@ -47,7 +47,7 @@ Bookings | CL Paints
 
         {% if request.args.get('status_email') == 'sent' %}<p class="booking-admin-notice">The client has been emailed about the booking update.</p>{% elif request.args.get('status_email') == 'failed' %}<p class="booking-admin-error">The booking is saved, but its update email could not be sent. Contact the client to let them know.</p>{% endif %}
 
-        {% if request.args.get('payment_error') %}<p class="booking-admin-error" role="alert">Bookings with a £0 total can be confirmed directly from Under Review. If payment is due, mark the booking Awaiting Payment first and record the deposit or full payment on the booking's Payments page.</p>{% endif %}
+        {% if request.args.get('payment_error') %}<p class="booking-admin-error" role="alert">Confirmation requires the agreed deposit or the full total when no deposit is set. {% if request.args.get('payment_booking', type=int) %}<a href="{{ url_for('admin_payments', booking_id=request.args.get('payment_booking', type=int)) }}">Check the booking's payment schedule and recorded payments</a>.{% endif %}</p>{% endif %}
         {% if request.args.get('deleted') %}<p class="booking-admin-notice" role="status">Booking request {{ request.args.get('deleted') }} deleted.</p>{% endif %}
         {% if request.args.get('deletion_error') %}<p class="booking-admin-error" role="alert">{{ request.args.get('deletion_error') }}</p>{% endif %}
         <section class="stats">

@@ -1,4 +1,6 @@
 from io import BytesIO
+from datetime import date
+from decimal import Decimal
 import unittest
 import test_loyalty as fixtures
 import test_native_form_browser as browser_helpers
@@ -54,6 +56,34 @@ class InvoiceDocumentsTest(unittest.TestCase):
         self.assertEqual(self.upload(booking_id=str(other.id)).status_code, 403)
         self.upload(b'<html>not an invoice</html>')
         self.upload(b'%PDF-' + b'x' * 10_000_000)
+        self.assertEqual(main.InvoiceDocument.query.count(), 0)
+
+    def test_payment_proof_is_available_to_the_booking_owner_without_recording_another_payment(self):
+        Entry = main.tool_models[1]
+        entry = Entry(booking_id=self.booking.id, token='receipt-test', kind='payment',
+                      amount=Decimal('45.00'), method='SumUp', paid_date=date.today())
+        main.db.session.add(entry)
+        main.db.session.commit()
+        path = f'/admin/bookings/{self.booking.id}/payments'
+        content = b'%PDF-1.4\nreceipt'
+        response = self.fixture.admin.post(path, data=dict(
+            action='proof', entry_id=entry.id, csrf_token=self.token,
+            payment_proof=(BytesIO(content), 'receipt.pdf')))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(b'Download payment proof', self.fixture.admin.get(path).data)
+        download = f'{path}/{entry.id}/proof'
+        self.assertEqual(self.fixture.admin.get(download).data, content)
+        self.assertNotEqual(self.fixture.client.get(download).status_code, 200)
+        client_booking = f'/client/bookings/{self.booking.id}'
+        receipt = f'{client_booking}/payments/{entry.id}/receipt'
+        self.assertIn(receipt.encode(), self.fixture.client.get(client_booking).data)
+        response = self.fixture.client.get(receipt)
+        self.assertEqual(response.data, content)
+        self.assertIn('no-store', response.headers['Cache-Control'])
+        self.assertEqual(main.app.test_client().get(receipt).status_code, 302)
+        other = self.fixture.fixture.booking('other@example.com')
+        self.assertEqual(self.fixture.client.get(f'/client/bookings/{other.id}/payments/{entry.id}/receipt').status_code, 404)
+        self.assertEqual(Entry.query.count(), 1)
         self.assertEqual(main.InvoiceDocument.query.count(), 0)
 
     @unittest.skipUnless(browser_helpers.EDGE.is_file(), 'Microsoft Edge is not installed')

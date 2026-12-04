@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from flask import abort, flash, jsonify, make_response, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError
 from sumup_invoices import validate_link
+from sumup_receipts import attach_receipt
 from payment_workflow import AWAITING_PAYMENT, payments_allowed
 
 
@@ -110,6 +111,16 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
             raise ValueError('Payment details did not match this booking. Contact CL Paints to investigate.')
         return data
 
+    def save_checkout_receipt(row, data):
+        transaction_id = data.get('transaction_id')
+        transactions = data.get('transactions')
+        if not transaction_id and isinstance(transactions, list):
+            successful = [item for item in transactions
+                          if isinstance(item, dict) and item.get('status') == 'SUCCESSFUL']
+            if len(successful) == 1:
+                transaction_id = successful[0].get('id') or successful[0].get('transaction_code')
+        return attach_receipt(app, db, Entry, 'sumup-' + row.token, row.merchant, transaction_id)
+
     def record_payment(row, data):
         if data.get('status') != 'PAID':
             return False
@@ -125,6 +136,8 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
             db.session.rollback()
             if not Entry.query.filter_by(token=token).first():
                 raise
+        if claimed:
+            save_checkout_receipt(row, data)
         return True
 
     def verify(row):
@@ -273,6 +286,21 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         row=Checkout.query.filter_by(token=token).first_or_404()
         try:return jsonify(recorded=verify(row))
         except ValueError:db.session.rollback();return jsonify(error='Payment could not be verified. Retry later.'),503
+
+    @app.post('/admin/bookings/<int:booking_id>/online-payment/<int:checkout_id>/receipt')
+    @admin_required
+    def sumup_booking_receipt(booking_id, checkout_id):
+        check()
+        row = Checkout.query.filter_by(id=checkout_id, booking_id=booking_id, recorded=True).first_or_404()
+        try:
+            data = checkout_data(row)
+            saved = data.get('status') == 'PAID' and save_checkout_receipt(row, data)
+        except ValueError:
+            db.session.rollback()
+            saved = False
+        flash('SumUp receipt is available in Payment history.' if saved else 'SumUp receipt is unavailable. Try again later.',
+              'success' if saved else 'error')
+        return redirect(url_for('admin_payments', booking_id=booking_id))
 
     @app.post('/bookings/<int:booking_id>/online-payment/<int:checkout_id>/refresh')
     def sumup_payment_refresh(booking_id,checkout_id):

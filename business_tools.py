@@ -58,11 +58,17 @@ def define_models(db):
         visit_id = db.Column(db.Integer, db.ForeignKey('loyalty_visit.id'), primary_key=True)
         reason = db.Column(db.String(500), nullable=False)
         corrected_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
-    return PaymentPlan, PaymentEntry, AvailabilityBlock, EnquiryWorkflow, ReminderSend, LoyaltyCorrection
+    class BookingPaymentProof(db.Model):
+        entry_id = db.Column(db.Integer, db.ForeignKey('payment_entry.id'), primary_key=True)
+        filename = db.Column(db.String(150), nullable=False)
+        mime = db.Column(db.String(50), nullable=False)
+        content = db.deferred(db.Column(db.LargeBinary, nullable=False))
+    return PaymentPlan, PaymentEntry, AvailabilityBlock, EnquiryWorkflow, ReminderSend, LoyaltyCorrection, BookingPaymentProof
 
 def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loyalty_models, notification_models,
                    current_client, admin_required, settings, send_email, schedule):
-    Plan, Entry, Block, Workflow, Reminder, Correction = models
+    Plan, Entry, Block, Workflow, Reminder, Correction, Proof = models
+    app.extensions['booking_payment_proof_model'] = Proof
     _, Balance, Visit, Custodian, _ = loyalty_models
     _, Notice = notification_models
     app.extensions['loyalty_correction_model'] = Correction
@@ -97,6 +103,12 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
     app.extensions['payment_summary'] = summary
     app.extensions['payment_fields'] = payment_fields
 
+    def payment_proof_ids(booking_id):
+        return set(db.session.scalars(db.select(Proof.entry_id).join(Entry).where(
+            Entry.booking_id == booking_id, Entry.kind == 'payment')))
+
+    app.extensions['payment_proof_ids'] = payment_proof_ids
+
     @app.context_processor
     def tools_context():
         result = {}
@@ -120,6 +132,17 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         booking = Booking.query.filter_by(id=booking_id).with_for_update().first_or_404()
         if request.method == 'POST':
             check()
+            if request.form.get('action') == 'proof':
+                from invoice_documents import read_document_upload
+                entry = Entry.query.filter_by(id=request.form.get('entry_id', type=int), booking_id=booking.id, kind='payment').first_or_404()
+                try:
+                    filename, mime, content = read_document_upload(request.files.get('payment_proof'), 'payment-proof')
+                    db.session.merge(Proof(entry_id=entry.id, filename=filename, mime=mime, content=content))
+                    db.session.commit()
+                    flash('Payment proof saved.', 'success')
+                except ValueError:
+                    flash('Choose a PDF, JPG, PNG or WebP receipt up to 10 MB.', 'error')
+                return redirect(url_for('admin_payments', booking_id=booking.id))
             from client_notifications import booking_snapshot
             before = booking_snapshot(booking, schedule)
             try:
@@ -172,7 +195,23 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         invoices = app.extensions['booking_invoices_by_id']([booking_id]).get(booking_id, ())
         warnings = app.extensions['invoice_amount_warnings'](invoices, payment)
         return render_template('admin_payments.html', booking=booking, payment=payment, client_csrf=csrf(),
-            entry_token=token, today=datetime.now(ZoneInfo('Europe/London')).date(), invoice_amount_warnings=warnings)
+            entry_token=token, today=datetime.now(ZoneInfo('Europe/London')).date(), invoice_amount_warnings=warnings,
+            proof_ids=payment_proof_ids(booking.id))
+
+    @app.get('/admin/bookings/<int:booking_id>/payments/<int:entry_id>/proof')
+    @admin_required
+    def admin_payment_proof(booking_id, entry_id):
+        return download_payment_proof(booking_id, entry_id)
+
+    def download_payment_proof(booking_id, entry_id):
+        Entry.query.filter_by(id=entry_id, booking_id=booking_id, kind='payment').first_or_404()
+        proof = db.get_or_404(Proof, entry_id)
+        response = send_file(BytesIO(proof.content), mimetype=proof.mime, download_name=proof.filename, as_attachment=True)
+        response.headers['Cache-Control'] = 'private, no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+    app.extensions['download_payment_proof'] = download_payment_proof
 
     @app.get('/admin/payments')
     @admin_required
