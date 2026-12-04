@@ -1,0 +1,41 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Import SumUp transactions | CL Paints{% endblock %}
+{% block content %}
+<a class="btn" href="{{ url_for('admin_income') }}">Back to income records</a>
+<h1>Import SumUp transactions</h1>
+<section class="panel">
+    <p>Upload a GBP CSV with one row per transaction. Include a date, an amount and a unique transaction or bill reference. A mixed file also needs a Type column with Income, Refund or Expenditure.</p>
+    <p>You can preview up to 500 rows from a file up to 1 MB.</p>
+    {% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" enctype="multipart/form-data" class="client-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <input type="hidden" name="action" value="preview">
+        <label>Report type<select name="mode">{% for value, label in modes.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+        <label>SumUp CSV<input type="file" name="report" accept=".csv,text/csv" required></label>
+        <div><button class="btn primary">Preview import</button></div>
+    </form>
+</section>
+{% if ready or skipped %}
+<section class="panel">
+    <h2>Import preview</h2>
+    <p>{{ ready|length }} ready to import · {{ skipped|length }} skipped</p>
+    {% if skipped %}
+    <details open><summary>Review skipped rows</summary><ul>{% for line, reason in skipped %}<li>Line {{ line }} · {{ reason }}</li>{% endfor %}</ul></details>
+    {% endif %}
+    {% if ready %}
+    <div class="admin-table-scroll" tabindex="0" role="region" aria-label="Transactions to import">
+        <table>
+            <thead><tr><th scope="col">Date</th><th scope="col">Reference</th><th scope="col">Description</th><th scope="col">Type</th><th scope="col">Amount (GBP)</th></tr></thead>
+            <tbody>{% for row in ready %}<tr><td>{{ row.paid_date }}</td><td>{{ row.reference }}</td><td>{{ row.description }}</td><td>{{ row.kind|capitalize }}</td><td>{{ '−' if row.kind != 'payment' else '' }}£{{ row.amount }}</td></tr>{% endfor %}</tbody>
+        </table>
+    </div>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <input type="hidden" name="action" value="confirm">
+        <input type="hidden" name="preview" value="{{ preview }}">
+        <button class="btn primary">Import {{ ready|length }} transactions</button>
+    </form>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}

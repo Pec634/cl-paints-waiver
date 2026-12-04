@@ -20,10 +20,11 @@
         <header class="top">
             <div>
                 <h1>Income records</h1>
-                <p>Review business payments received and refunds issued.</p>
+                <p>Review business payments, refunds and imported expenditure.</p>
             </div>
             <div class="client-action-row">
                 {% if manual_url %}<a class="btn" href="{{ manual_url }}">Record income or refund</a>{% endif %}
+                <a class="btn" href="{{ url_for('admin_income_import_sumup') }}">Import SumUp CSV</a>
                 {% if export_url and not error %}<a class="btn primary" href="{{ export_url }}">Export filtered CSV</a>{% endif %}
             </div>
         </header>
@@ -69,6 +70,10 @@
             <article><span>{{ 'Undated receipts' if filters.tax_year == 'undated' else 'Gross receipts' }}</span><strong>{{ money(totals.received) }}</strong></article>
             <article><span>Refunds issued</span><strong>{{ money(totals.refunds) }}</strong></article>
             <article><span>Income after refunds</span><strong>{{ money(totals.net) }}</strong></article>
+            {% if filters.tax_year != 'undated' %}
+            <article><span>Recorded expenditure</span><strong>{{ money(totals.expenses) }}</strong></article>
+            <article><span>After recorded expenditure</span><strong>{{ money(totals.after_expenses) }}</strong></article>
+            {% endif %}
             <article><span>Transactions</span><strong>{{ '{:,}'.format(totals.count) }}</strong></article>
         </section>
 
@@ -113,8 +118,8 @@
                             </td>
                             <td>{{ row.source }}</td>
                             <td>{{ row.method }}</td>
-                            <td><span class="workspace-badge" data-tone="{{ 'warning' if row.kind == 'Refund' else 'success' }}">{{ row.kind }}</span></td>
-                            <td><strong>{{ money(-row.amount if row.kind == 'Refund' else row.amount) }}</strong></td>
+                            <td><span class="workspace-badge" data-tone="{{ 'success' if row.kind == 'Payment' else 'warning' }}">{{ row.kind }}</span></td>
+                            <td><strong>{{ money(row.amount if row.kind == 'Payment' else -row.amount) }}</strong></td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -130,7 +135,7 @@
             {% else %}
             <p class="workspace-empty">No transactions match these filters.</p>
             {% endif %}
-            <p class="report-note">This report uses recorded payment and refund dates. Keep processor fees and other business expenses in your expense records, and reconcile receipts with your bank, till and provider statements.</p>
+            <p class="report-note">Totals use recorded transaction dates and include expenditure imported into the portal.</p>
         </section>
         {% endif %}
     </main>

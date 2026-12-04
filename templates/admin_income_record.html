@@ -6,9 +6,11 @@
     <main class="reports-main" id="portal-main">
         <header class="top">
             <div>
-                <h1>{{ 'Add a payment date' if order_id else 'Record income or refund' }}</h1>
+                <h1>{{ 'Add a payment date' if order_id else 'Record a SumUp correction' if sumup_correction else 'Record income or refund' }}</h1>
                 {% if order_id %}
                 <p>{{ source }} order #{{ order_id }} · £{{ '{:,.2f}'.format(remaining|abs if remaining > 0 else 0) }} left to match to a payment date.</p>
+                {% elif sumup_correction %}
+                <p>Record the corrected transaction from your SumUp report.</p>
                 {% else %}
                 <p>Add a payment or refund made outside the booking, till, cash-up and order records.</p>
                 {% endif %}
@@ -29,6 +31,7 @@
             <label>Type <select name="kind" required>
                 <option value="payment" {% if fields.kind == 'payment' %}selected{% endif %}>Payment received</option>
                 <option value="refund" {% if fields.kind == 'refund' %}selected{% endif %}>Refund issued</option>
+                {% if sumup_correction %}<option value="expense" {% if fields.kind == 'expense' %}selected{% endif %}>Expenditure</option>{% endif %}
             </select></label>
             {% endif %}
             <label>Date <input type="date" name="paid_date" value="{{ fields.paid_date }}" max="{{ today }}" required></label>

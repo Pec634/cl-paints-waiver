@@ -1,8 +1,9 @@
 import csv
 from datetime import date, datetime
 from decimal import Decimal
-from io import StringIO
+from io import BytesIO, StringIO
 import json
+import re
 import unittest
 
 from flask import template_rendered
@@ -47,6 +48,40 @@ class IncomeReportTest(unittest.TestCase):
         data.update(fields)
         return self.admin.post(path, data=data), path, data
 
+    def test_sumup_preview_checks_duplicates_and_imports_income_and_expenses_once(self):
+        main.db.session.add(main.tool_models[1](booking_id=self.booking.id, token='sumup-prior', kind='payment',
+            amount=Decimal('12.00'), method='SumUp', paid_date=date(2025, 4, 6)))
+        main.db.session.commit()
+        path = '/admin/income/import-sumup'
+        self.assertEqual(main.app.test_client().get(path).status_code, 302)
+        data = b'''Date,Amount,Transaction ID,Type,Description,Currency,Status
+06/04/2025,12.00,SUM-PRIOR,Income,Already recorded,GBP,Completed
+06/04/2025,40.00,SUM-IN,Income,Event income,GBP,Paid
+06/04/2025,-7.50,SUM-OUT,Expenditure,Supplies,GBP,Completed
+06/04/2025,-5.00,SUM-REF,Refund,Refund sent,GBP,Refunded
+06/04/2025,20.00,SUM-PENDING,Income,Pending,GBP,Pending
+'''
+        with self.admin.session_transaction() as state:
+            csrf = state['client_csrf']
+        page = self.admin.post(path, data={'csrf_token': csrf, 'action': 'preview', 'mode': 'mixed',
+            'report': (BytesIO(data), 'sumup.csv')})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'3 ready to import', page.data)
+        self.assertIn(b'Possible duplicate', page.data)
+        self.assertIn(b'not marked as completed', page.data)
+        self.assertEqual(main.IncomeReceipt.query.count(), 0)
+        token = re.search(rb'name="preview" value="([^"]+)"', page.data)[1].decode()
+        confirm = {'csrf_token': csrf, 'action': 'confirm', 'preview': token}
+        self.assertEqual(self.admin.post(path, data={**confirm, 'preview': 'changed'}).status_code, 400)
+        for _ in range(2):
+            self.assertEqual(self.admin.post(path, data=confirm).status_code, 302)
+        self.assertEqual(main.IncomeReceipt.query.count(), 3)
+        totals = self.report(tax_year='2025', source='sumup')['totals']
+        self.assertEqual((totals['received'], totals['refunds'], totals['expenses'], totals['after_expenses']),
+                         (Decimal(40), Decimal(5), Decimal('7.50'), Decimal('27.50')))
+        expense_file = self.admin.get('/admin/income/export.csv?tax_year=2025&kind=expense')
+        self.assertIn(b'7.50,-7.50', expense_file.data)
+
     def test_tax_year_totals_use_receipts_and_refunds_once(self):
         self.booking.status = 'Awaiting Payment'
         old_date, new_date = date(2025, 4, 5), date(2025, 4, 6)
@@ -69,7 +104,8 @@ class IncomeReportTest(unittest.TestCase):
                                           invoice_cash_till='60.00', till_other_in='140.00', share_till='10.00'))))
         main.db.session.commit()
         report = self.report(tax_year='2025', sort='highest')
-        self.assertEqual(report['totals'], dict(received=Decimal(110), refunds=Decimal(9), net=Decimal(101), count=5))
+        self.assertEqual(report['totals'], dict(received=Decimal(110), refunds=Decimal(9), net=Decimal(101),
+            expenses=Decimal(0), after_expenses=Decimal(101), count=5))
         self.assertEqual([item['amount'] for item in report['rows']], [60, 30, 20, 5, 4])
         self.assertEqual(self.report(tax_year='2024')['totals']['received'], 34)
         self.assertEqual(self.report(tax_year='custom', start='2025-04-06', end='2025-04-06', source='pos',

@@ -22,7 +22,7 @@
             <h2>Voided record</h2>
             <p>{{ record.void_reason }}</p>
             <p>Voided by {{ record.voided_by }} on {{ record.voided_at.strftime('%d %b %Y') }}.</p>
-            <a class="btn" href="{{ url_for('admin_income_record', source=record.source, order_id=record.order_id) }}">Record the corrected payment</a>
+            <a class="btn" href="{{ url_for('admin_income_record', source=record.source, order_id=record.order_id) }}">Record the corrected transaction</a>
             {% else %}
             <h2>Correct a recording error</h2>
             <p>Voiding removes this entry from totals and retains it in your records. To record a refund the customer received, add a refund entry.</p>

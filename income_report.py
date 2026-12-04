@@ -15,9 +15,9 @@ from income_sources import load_sources
 UK = ZoneInfo('Europe/London')
 ZERO = Decimal('0.00')
 SOURCES = {'booking': 'Booking payments', 'pos': 'Till sales', 'cashup': 'Event cash-up',
-           'creates': 'CL Creates', 'moodboard': 'Moodboard orders', 'other': 'Other income'}
+           'creates': 'CL Creates', 'moodboard': 'Moodboard orders', 'other': 'Other income', 'sumup': 'SumUp import'}
 METHODS = ('Card', 'Cash', 'Bank transfer', 'Cheque', 'Other', 'Unknown')
-KINDS = {'payment': 'Payment', 'refund': 'Refund'}
+KINDS = {'payment': 'Payment', 'refund': 'Refund', 'expense': 'Expenditure'}
 SORTS = {'newest': 'Newest first', 'oldest': 'Oldest first', 'highest': 'Highest amount',
          'lowest': 'Lowest amount', 'source': 'Income source', 'method': 'Payment method',
          'reference': 'Reference'}
@@ -132,7 +132,7 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
         return [row for row in rows if row['amount'] > ZERO]
 
     def recorded_rows(start, end, source):
-        if source and source not in ('other', *retail_models):
+        if source and source not in ('other', 'sumup', *retail_models):
             return
         query = Receipt.query.filter(Receipt.voided_at.is_(None))
         if source:
@@ -150,6 +150,13 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
             yield dict(date=item.paid_date, source=item.source, kind=item.kind, method=item.method,
                        reference=item.reference, description=description, amount=item.amount,
                        url=url_for('admin_income_receipt', receipt_id=item.id))
+
+    from sumup_report_import import register as register_sumup_import
+    def existing_import_rows(start, end):
+        yield from load_sources(db, Booking, Entry, Sale, Refund, Cashup, Creates, Moodboard, start, end, '')
+        yield from recorded_rows(start, end, '')
+
+    register_sumup_import(app, db, Receipt, existing_import_rows, UK, normalize_method, admin_required)
 
     def report_data():
         current = tax_year(datetime.now(UK).date())
@@ -204,10 +211,12 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
         tax_years.extend((('custom', 'Custom dates'), ('all', 'All dated receipts'), ('undated', 'Needs a date')))
         received = sum((row['amount'] for row in rows if row['kind'] == 'Payment'), ZERO)
         refunds = sum((row['amount'] for row in rows if row['kind'] == 'Refund'), ZERO)
+        expenses = sum((row['amount'] for row in rows if row['kind'] == 'Expenditure'), ZERO)
         return dict(filters=filters, tax_years=tax_years, sources=[('', 'All sources'), *SOURCES.items()],
                     methods=[('', 'All methods'), *((method, method) for method in METHODS)],
-                    kinds=[('', 'Payments and refunds'), *KINDS.items()], sorts=SORTS.items(),
-                    rows=rows, totals=dict(received=received, refunds=refunds, net=received-refunds, count=len(rows)),
+                    kinds=[('', 'All transaction types'), *KINDS.items()], sorts=SORTS.items(),
+                    rows=rows, totals=dict(received=received, refunds=refunds, net=received-refunds, expenses=expenses,
+                                          after_expenses=received-refunds-expenses, count=len(rows)),
                     undated_count=len(undated), undated_total=sum((row['amount'] for row in undated), ZERO), error=error)
 
     def filter_url(endpoint, filters, **updates):
@@ -245,7 +254,7 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
         writer.writerow(('Payment date', 'Income source', 'Type', 'Payment method', 'Reference', 'Description',
                          'Amount (GBP)', 'Signed amount (GBP)'))
         for row in data['rows']:
-            signed = -row['amount'] if row['kind'] == 'Refund' else row['amount']
+            signed = row['amount'] if row['kind'] == 'Payment' else -row['amount']
             writer.writerow((row['date'] or '', row['source'], row['kind'], row['method'],
                              csv_text(row['reference']), csv_text(row['description']), f"{row['amount']:.2f}", f'{signed:.2f}'))
         response = make_response('\ufeff' + output.getvalue())
@@ -259,7 +268,8 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
     def admin_income_record():
         source = request.args.get('source', 'other')
         order_id = request.args.get('order_id', type=int)
-        if (source == 'other' and order_id is not None) or (source != 'other' and (source not in retail_models or not order_id)):
+        standalone = source in ('other', 'sumup')
+        if (standalone and order_id is not None) or (not standalone and (source not in retail_models or not order_id)):
             abort(400)
         today = datetime.now(UK).date()
         csrf = session.setdefault('client_csrf', secrets.token_urlsafe(32))
@@ -288,11 +298,12 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
                         raise ValueError()
                 except (InvalidOperation, ValueError):
                     raise ValueError('Enter a positive amount with up to two decimal places.') from None
-                if fields['kind'] not in KINDS or fields['method'] not in METHODS:
+                allowed_kinds = KINDS if source == 'sumup' else ('payment', 'refund')
+                if fields['kind'] not in allowed_kinds or fields['method'] not in METHODS:
                     raise ValueError('Choose a payment type and method.')
                 if not 1 <= len(fields['reference']) <= 120 or not 1 <= len(fields['description']) <= 300:
                     raise ValueError('Enter an evidence reference and description within the character limits.')
-                if source != 'other':
+                if not standalone:
                     remaining = historical_remaining(source, order_id, lock=True)
                     if fields['kind'] != 'payment' or amount > remaining:
                         raise ValueError(f'The remaining amount to date for this order is £{max(ZERO, remaining):,.2f}.')
@@ -313,12 +324,12 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
                 flash('Income record saved.', 'success')
                 return redirect(url_for('admin_income', tax_year=tax_year(paid_date), source=source))
         remaining = None
-        if source != 'other':
+        if not standalone:
             remaining = historical_remaining(source, order_id)
         recent = Receipt.query.filter_by(source=source, order_id=order_id).order_by(Receipt.id.desc()).limit(10).all()
         response = make_response(render_template('admin_income_record.html', csrf=csrf, today=today.isoformat(),
             fields=fields, entry_token=entry_token, error=error, methods=METHODS, source=SOURCES[source],
-            remaining=remaining, order_id=order_id, recent=recent), 400 if error else 200)
+            remaining=remaining, order_id=order_id, recent=recent, sumup_correction=source == 'sumup'), 400 if error else 200)
         response.cache_control.no_store = True
         return response
 
