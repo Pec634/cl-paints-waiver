@@ -166,9 +166,23 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
                         terms=source.terms,fields_json=source.fields_json,enabled=False)
                     db.session.add(form)
                     db.session.flush();records['set_settings'](form,records['settings'](source))
+                elif request.form.get('action') == 'delete_draft':
+                    if request.form.get('confirm_delete') != 'yes':
+                        raise ValueError('Confirm that you want to delete this draft.')
+                    form = Form.query.filter_by(id=request.form.get('id', type=int)).with_for_update().first_or_404()
+                    if not delete_draft(form):
+                        raise ValueError('Only unpublished drafts without publication or response history can be deleted.')
+                    try:
+                        db.session.commit()
+                    except IntegrityError:
+                        raise ValueError('This draft has linked records and cannot be deleted.') from None
+                    flash('Draft form deleted.', 'success')
+                    return redirect(url_for('native_forms_admin'))
                 elif request.form.get('action')=='toggle':
-                    form=db.get_or_404(Form,request.form.get('id',type=int))
-                    if not form.enabled:
+                    form=Form.query.filter_by(id=request.form.get('id',type=int)).with_for_update().first_or_404()
+                    if form.enabled:
+                        records['record_version'](form)
+                    else:
                         result=publish_checks(form)
                         if not result['ready']:raise ValueError('Before publishing: '+' '.join(result['errors']))
                     form.enabled=not form.enabled
@@ -231,9 +245,34 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
         edit_form=db.get_or_404(Form,edit_id) if edit_id else None
         def local(value):return value.replace(tzinfo=ZoneInfo('UTC')).astimezone(ZoneInfo('Europe/London')).strftime('%Y-%m-%dT%H:%M') if value else ''
         builder_fields=submitted.get('fields_json','') if submitted is not None else (edit_form.fields_json if edit_form else '[]')
-        return render_template('admin_native_forms.html',forms=Form.query.order_by(Form.id.desc()).all(),csrf=csrf(),edit_form=edit_form,submitted=submitted,available=available,now=datetime.utcnow(),builder_fields=builder_fields,
+        forms = Form.query.order_by(Form.id.desc()).all()
+        draft_ids = {form.id for form in forms if not form.enabled}
+        return render_template('admin_native_forms.html',forms=forms,deletable_drafts=draft_ids - protected_forms(draft_ids),csrf=csrf(),edit_form=edit_form,submitted=submitted,available=available,now=datetime.utcnow(),builder_fields=builder_fields,
             form_settings=records['settings'](edit_form) if edit_form else {},versions=records['versions'](edit_form) if edit_form else [],builder_revision=revision(edit_form) if edit_form else '',
             edit_fields='\n'.join(f"{f['label']} | {f['type']} | {'required' if f['required'] else 'optional'}"+(' | '+', '.join(f['options']) if f.get('options') else '') for f in json.loads(edit_form.fields_json)) if edit_form else '',local=local)
+
+    Settings, Version, *_ = db._native_extra_models
+    draft_tables = (Settings.__table__, Version.__table__)
+    linked_form_tables = [table for table in db.metadata.tables.values()
+                          if table not in draft_tables and 'form_id' in table.c
+                          and any(key.target_fullname == 'native_form.id' for key in table.c.form_id.foreign_keys)]
+
+    def protected_forms(form_ids):
+        if not form_ids:
+            return set()
+        versions = db.session.execute(db.select(Version.form_id, Version.snapshot_json).where(Version.form_id.in_(form_ids)))
+        protected = {form_id for form_id, snapshot in versions if json.loads(snapshot).get('enabled')}
+        for table in linked_form_tables:
+            protected.update(db.session.scalars(db.select(table.c.form_id).where(table.c.form_id.in_(form_ids)).distinct()))
+        return protected
+
+    def delete_draft(form):
+        if form.enabled or protected_forms({form.id}):
+            return False
+        for table in draft_tables:
+            db.session.execute(table.delete().where(table.c.form_id == form.id))
+        db.session.delete(form)
+        return True
 
     @app.get('/forms/<int:form_id>')
     def native_form_open(form_id):

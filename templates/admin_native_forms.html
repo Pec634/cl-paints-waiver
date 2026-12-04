@@ -127,7 +127,19 @@
 {% if state == 'open' %}<a class="btn" href="{{ url_for('native_form_open', form_id=form.id) }}" target="_blank" rel="noopener">Open public form</a>{% endif %}
 {% if form.enabled %}<button type="button" class="btn builder-copy-link" data-url="{{ url_for('native_form_open', form_id=form.id, _external=True) }}" hidden>Copy link</button>{% endif %}
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ form.id }}"><button class="btn" name="action" value="toggle">{{ 'Unpublish' if form.enabled else 'Publish' }}</button><button class="btn" name="action" value="duplicate">Duplicate as draft</button></form>
-</div></article>
+</div>
+{% if form.id in deletable_drafts %}
+<details>
+    <summary>Delete draft</summary>
+    <form method="post" class="client-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <input type="hidden" name="id" value="{{ form.id }}">
+        <label><input type="checkbox" name="confirm_delete" value="yes" required> Permanently delete {{ form.title }}.</label>
+        <button class="btn" type="submit" name="action" value="delete_draft">Delete draft</button>
+    </form>
+</details>
+{% endif %}
+</article>
 {% else %}<p>Create your first draft using a template or the builder above.</p>{% endfor %}
 </div><p id="builder-library-status" role="status"></p>
 </section>

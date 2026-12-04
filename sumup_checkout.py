@@ -85,7 +85,8 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
     def widget_page(booking, checkout, account, *, payment_approved=False):
         response = make_response(render_template('client/booking_checkout.html', booking=booking, checkout=checkout,
             client_account=account, client_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
-            payment_approved=payment_approved))
+            payment_approved=payment_approved,
+            payment=None if payment_approved else app.extensions['payment_summary'](booking)))
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Referrer-Policy'] = 'no-referrer'
         return response

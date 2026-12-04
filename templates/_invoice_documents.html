@@ -1,3 +1,6 @@
-<section class="panel"><h2>Invoice documents</h2>
-{% for document in invoice_documents(booking) %}<p><a class="btn" href="{{ url_for('invoice_document',document_id=document.id) }}">Download {{ document.filename }}</a></p>{% else %}<p>No invoice documents uploaded.</p>{% endfor %}
+{% set files = documents if documents is defined else invoice_documents(booking) %}
+{% if files or request.endpoint.startswith('admin_') %}
+<section{% if not invoice_documents_in_group %} class="panel"{% endif %}><h2>Invoice documents</h2>
+{% for document in files %}<p><a class="btn" href="{{ url_for('invoice_document',document_id=document.id) }}">Download {{ document.filename }}</a></p>{% else %}<p>No invoice documents uploaded.</p>{% endfor %}
 </section>
+{% endif %}

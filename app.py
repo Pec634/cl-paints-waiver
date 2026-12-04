@@ -777,6 +777,7 @@ def generate_customer_number():
 @app.get("/admin/dashboard")
 @admin_required
 def admin_dashboard():
+    from payment_workflow import ACTIVE_PAYMENT_STATUSES
     from rewards import fetch_one
     from zoneinfo import ZoneInfo
     today = datetime.now(ZoneInfo('Europe/London')).date()
@@ -789,9 +790,16 @@ def admin_dashboard():
     expiring_query = valid_waivers.filter(Waiver.expiry_date < expiry_limit)
     pending_query = Booking.query.filter_by(status="Under Review")
     upcoming = []
-    confirmed_outstanding = Decimal(0)
-    for booking in Booking.query.filter_by(status="Accepted").all():
-        confirmed_outstanding += app.extensions['payment_summary'](booking)['outstanding']
+    outstanding_balance = overdue_balance = Decimal(0)
+    overdue_booking_count = 0
+    for booking in Booking.query.filter(Booking.status.in_(ACTIVE_PAYMENT_STATUSES)).all():
+        payment = app.extensions['payment_summary'](booking)
+        outstanding_balance += payment['outstanding']
+        if payment['outstanding'] > 0 and payment['balance_due'] and payment['balance_due'] < today:
+            overdue_balance += payment['outstanding']
+            overdue_booking_count += 1
+        if booking.status != 'Accepted':
+            continue
         for event in booking_schedule_events(booking):
             try:
                 event_date = datetime.strptime(event["date"], "%Y-%m-%d").date()
@@ -806,7 +814,8 @@ def admin_dashboard():
         ClientAccount, ClientAccount.id == ClientEnquiry.client_id).order_by(
         ClientEnquiry.created_at.desc(), ClientEnquiry.id.desc()).limit(5).all()
     return render_template(
-        "admin_dashboard.html", today=today, confirmed_outstanding=confirmed_outstanding,
+        "admin_dashboard.html", today=today, outstanding_balance=outstanding_balance,
+        overdue_balance=overdue_balance, overdue_booking_count=overdue_booking_count,
         website_enquiry_new_count=website_enquiry_models[0].query.filter_by(status='new').count(),
         creates_attention_count=creates_models[0].query.filter(creates_models[0].status.notin_(['Shipped', 'Ready for collection'])).count(),
         creates_attention=creates_models[0].query.filter(creates_models[0].status.notin_(['Shipped', 'Ready for collection'])).order_by(creates_models[0].created_at.asc()).limit(5).all(),
@@ -2643,9 +2652,16 @@ def admin_manage_booking(booking_id):
     previous_snapshot = booking_snapshot(booking, booking_schedule_events)
     previous_status = booking.status
     action = request.form.get("action", "update")
+    from_payments = action == 'accept' and request.form.get('from_payments') == 'yes'
+    if from_payments:
+        token = session.get('client_csrf', '')
+        if not token or not secrets.compare_digest(token, request.form.get('csrf_token', '')):
+            abort(400)
+        if previous_status not in ('Under Review', 'Awaiting Payment'):
+            return redirect(url_for('admin_payments', booking_id=booking.id))
     if (action in ('accept', 'request_payment') or
             (action == 'update' and request.form.get('status') in ('Accepted', 'Awaiting Payment'))):
-        pending_edit = BookingRequest.query.filter_by(pending_key=f'{booking.id}:edit', status='Pending').first()
+        pending_edit = pending_booking_confirmation_edit(booking)
         if pending_edit:
             return redirect(url_for('admin_booking_request', request_id=pending_edit.id))
     from booking_on_behalf import pending_agreement
@@ -2687,13 +2703,9 @@ def admin_manage_booking(booking_id):
         schedule_data = {"same_details": False, "events": schedule_events}
 
     if booking.status in ('Awaiting Payment', 'Accepted') and booking.status != previous_status:
-        client_id = app.extensions['booking_calendar_client_id'](booking)
-        for event in booking_schedule_events(booking):
-            start = datetime.fromisoformat(event['date'] + 'T' + event['start_time'])
-            end = datetime.fromisoformat(event['date'] + 'T' + event['finish_time'])
-            if app.extensions['blocked_booking_time'](start, end, client_id):
-                db.session.rollback()
-                return redirect(url_for('admin_bookings', update_error='blocked'))
+        if booking_confirmation_time_blocked(booking):
+            db.session.rollback()
+            return redirect(url_for('admin_bookings', update_error='blocked'))
 
     from business_settings import DEFAULTS
     pricing_rules = dict(DEFAULTS, **schedule_data.get("pricing_rules", {}))
@@ -2718,7 +2730,8 @@ def admin_manage_booking(booking_id):
     schedule_data["events"] = schedule_events
     booking.event_schedule = json.dumps(schedule_data)
     booking.travel_charge = total_travel_charge.quantize(Decimal("0.01"))
-    booking.internal_notes = request.form.get("internal_notes", "").strip() or None
+    if not from_payments:
+        booking.internal_notes = request.form.get("internal_notes", "").strip() or None
 
     if request.form.get("sign_on_behalf") == "yes":
         company_signature = request.form.get("company_signature", "").strip()
@@ -2749,6 +2762,40 @@ def admin_manage_booking(booking_id):
         updated=booking.id,
         status_email="sent" if status_email_sent else ("failed" if status_email_sent is False else None),
     ))
+
+
+def pending_booking_confirmation_edit(booking):
+    return BookingRequest.query.filter_by(pending_key=f'{booking.id}:edit', status='Pending').first()
+
+
+def booking_confirmation_time_blocked(booking):
+    client_id = app.extensions['booking_calendar_client_id'](booking)
+    for event in booking_schedule_events(booking):
+        start = datetime.fromisoformat(event['date'] + 'T' + event['start_time'])
+        end = datetime.fromisoformat(event['date'] + 'T' + event['finish_time'])
+        if app.extensions['blocked_booking_time'](start, end, client_id):
+            return True
+    return False
+
+
+def booking_confirmation_blocker(booking, payment):
+    from booking_on_behalf import pending_agreement
+    from payment_workflow import confirmation_payment_remaining
+
+    if pending_booking_confirmation_edit(booking):
+        return 'Review the pending booking change before confirming.'
+    if pending_agreement(booking):
+        return 'Client agreement awaiting signature.'
+    remaining = confirmation_payment_remaining(payment)
+    if remaining and payment['total'] > 0:
+        label = 'deposit' if payment['deposit'] > 0 else 'full payment'
+        return f'£{remaining:.2f} of the {label} still needed to confirm.'
+    if booking_confirmation_time_blocked(booking):
+        return 'The booking overlaps unavailable time. Review the event schedule before confirming.'
+    return None
+
+
+app.extensions['booking_confirmation_blocker'] = booking_confirmation_blocker
 
 
 @app.post("/admin/bookings/<int:booking_id>/create-events")

@@ -1,0 +1,20 @@
+<details class="waiver-terms" open>
+    <summary>Payment terms and conditions</summary>
+    <div class="waiver-terms-content">
+        {% if booking.status in ('Under Review', 'Awaiting Payment') %}
+            <p><strong>Booking confirmation.</strong>
+                {% if payment.deposit > 0 and payment.paid < ([payment.deposit, payment.total]|min) %}
+                    Pay the remaining deposit before CL Paints can confirm your booking. The deposit has no separate deadline.
+                {% elif payment.deposit > 0 %}
+                    Your deposit is recorded. CL Paints still needs to confirm your booking.
+                {% else %}
+                    Pay the full amount before CL Paints can confirm your booking.
+                {% endif %}
+                The portal shows <strong>Accepted</strong> once CL Paints confirms your booking.
+            </p>
+        {% endif %}
+        <p><strong>Outstanding balance.</strong> Pay any remaining balance by {% if payment.balance_due %}<strong>{{ payment.balance_due.strftime('%d %B %Y') }}</strong>{% else %}the event date{% endif %}. Payments already recorded on your booking count towards the total.</p>
+        <p><strong>Failure to pay.</strong> If a balance remains unpaid after its due date, CL Paints may contact you to arrange payment. If the balance remains unpaid, CL Paints may take lawful steps to recover the amount owed, including referring it to a debt recovery agency where appropriate.</p>
+        <p><strong>Online payments and receipts.</strong> SumUp processes online payments. Once the portal verifies a payment, it updates your balance. When your receipt is available, you can download it under <strong>Payments &amp; balance</strong> on your booking.</p>
+    </div>
+</details>

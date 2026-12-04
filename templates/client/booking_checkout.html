@@ -28,6 +28,7 @@
   <h2 id="booking-card-payment">Card payment</h2>
   <p><strong>£{{ '%.2f'|format(checkout.amount) }}</strong> for booking {{ booking.public_reference }}</p>
   <p>SumUp processes your card payment. Your bank may ask you to verify it.</p>
+  {% include '_booking_payment_terms.html' %}
   <p id="booking-payment-status" role="status">Loading the secure card form…</p>
   <div id="sumup-card" data-checkout-id="{{ checkout.provider_id }}" data-amount="{{ '%.2f'|format(checkout.amount) }}"></div>
   <noscript><p>Enable JavaScript to use this card form. Contact CL Paints if you need another way to pay.</p></noscript>

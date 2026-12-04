@@ -3,6 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from flask import current_app
 
 AWAITING_PAYMENT = 'Awaiting Payment'
+ACTIVE_PAYMENT_STATUSES = ('Under Review', AWAITING_PAYMENT, 'Accepted')
 NO_PAYMENT_REQUIRED = 'No payment required'
 PAYMENT_PREFERENCES = ('Full payment', '50% deposit', NO_PAYMENT_REQUIRED)
 
@@ -32,7 +33,10 @@ def payments_allowed(booking):
     return True
 
 
-def confirmation_ready(booking):
-    payment = current_app.extensions['payment_summary'](booking)
+def confirmation_payment_remaining(payment):
     required = min(payment['deposit'], payment['total']) if payment['deposit'] > 0 else payment['total']
-    return payment['paid'] >= required
+    return max(Decimal(0), required - payment['paid'])
+
+
+def confirmation_ready(booking):
+    return confirmation_payment_remaining(current_app.extensions['payment_summary'](booking)) == 0

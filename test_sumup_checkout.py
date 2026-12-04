@@ -274,6 +274,10 @@ class SumupCheckoutTest(unittest.TestCase):
 
     def test_confirmation_requires_review_and_recorded_deposit(self):
         path = f'/admin/bookings/{self.booking.id}/manage'
+        payments = f'/admin/bookings/{self.booking.id}/payments'
+        page = self.admin.get(payments)
+        self.assertIn(b'of the deposit still needed to confirm', page.data)
+        self.assertNotIn(b'>Confirm booking</button>', page.data)
         self.admin.post(path, data=dict(action='accept'))
         self.assertEqual(self.booking.status, 'Awaiting Payment')
         row = self.create()
@@ -284,9 +288,16 @@ class SumupCheckoutTest(unittest.TestCase):
         main.db.session.commit()
         self.admin.post(path, data=dict(action='update', status='Accepted'))
         self.assertEqual(self.booking.status, 'Under Review', 'Payment alone cannot bypass admin review')
+        self.booking.internal_notes = 'Keep existing notes'
+        main.db.session.commit()
+        page = self.admin.get(payments)
+        self.assertIn(b'Deposit paid', page.data)
+        self.assertIn(b'>Confirm booking</button>', page.data)
+        self.assertEqual(self.admin.post(path, data=dict(action='accept', from_payments='yes')).status_code, 400)
         with patch.object(main, 'send_client_email', return_value=True):
-            self.admin.post(path, data=dict(action='accept'))
+            self.admin.post(path, data=dict(action='accept', from_payments='yes', csrf_token='admin-payment-token'))
         self.assertEqual(self.booking.status, 'Accepted')
+        self.assertEqual(self.booking.internal_notes, 'Keep existing notes')
         self.assertIsNone(main.db.session.get(main.booking_lifecycle_models[2], self.booking.id))
 
     def test_no_deposit_requires_full_payment_and_completed_bookings_cannot_pay(self):

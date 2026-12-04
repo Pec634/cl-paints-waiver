@@ -196,9 +196,12 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         payment = summary(booking)
         invoices = app.extensions['booking_invoices_by_id']([booking_id]).get(booking_id, ())
         warnings = app.extensions['invoice_amount_warnings'](invoices, payment)
+        can_manage = not session.get('pos_staff_id') or app.extensions['pos_access'].allowed('admin_manage_booking')
+        show_confirmation = can_manage and booking.status in ('Under Review', 'Awaiting Payment')
+        blocker = app.extensions['booking_confirmation_blocker'](booking, payment) if show_confirmation else None
         return render_template('admin_payments.html', booking=booking, payment=payment, client_csrf=csrf(),
             entry_token=token, today=datetime.now(ZoneInfo('Europe/London')).date(), invoice_amount_warnings=warnings,
-            proof_ids=payment_proof_ids(booking.id))
+            proof_ids=payment_proof_ids(booking.id), show_confirmation=show_confirmation, confirmation_blocker=blocker)
 
     @app.get('/admin/bookings/<int:booking_id>/payments/<int:entry_id>/proof')
     @admin_required
@@ -218,6 +221,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
     @app.get('/admin/payments')
     @admin_required
     def payments_overview():
+        from payment_workflow import ACTIVE_PAYMENT_STATUSES
+
         today = datetime.now(ZoneInfo('Europe/London')).date()
         selected = request.args.get('filter', 'outstanding')
         if selected not in ('all','outstanding','deposit','overdue','invoice_mismatch'): abort(400)
@@ -227,7 +232,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         invoices = app.extensions['booking_invoices_by_id']([booking.id for booking in bookings])
         for booking in bookings:
             payment = summary(booking)
-            active = booking.status in ('Accepted', 'Under Review', 'Awaiting Payment')
+            active = booking.status in ACTIVE_PAYMENT_STATUSES
             remaining = min(payment['outstanding'], max(Decimal(0), payment['deposit']-payment['paid'])) if active else Decimal(0)
             deposit_due = bool(remaining and payment['deposit_due'] and payment['deposit_due'] <= today)
             overdue = active and payment['outstanding'] > 0 and bool(payment['balance_due']) and payment['balance_due'] < today

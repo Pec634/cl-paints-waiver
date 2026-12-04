@@ -340,6 +340,27 @@ class NativeFormsTest(unittest.TestCase):
         self.assertIn(b'Question',self.admin.get(response.location).data)
         self.assertEqual(self.client.get('/forms/'+str(copy.id)).status_code,404)
 
+    def test_delete_draft_preserves_previously_published_form(self):
+        path = '/admin/native-forms'
+        original = self.create('giveaway')
+        original_id = original.id
+        self.admin.post(path, data=dict(csrf_token='admin-token', action='duplicate', id=original_id))
+        draft_id = Form.query.order_by(Form.id.desc()).first().id
+        delete = dict(csrf_token='admin-token', action='delete_draft', id=draft_id)
+        self.assertIn(b'Delete draft', self.admin.get(path).data)
+        self.admin.post(path, data=delete)
+        self.assertIsNotNone(main.db.session.get(Form, draft_id))
+
+        self.admin.post(path, data=dict(delete, confirm_delete='yes'))
+        self.assertIsNone(main.db.session.get(Form, draft_id))
+        self.assertIsNone(main.db.session.get(main.db._native_extra_models[0], draft_id))
+        self.assertEqual(main.db._native_extra_models[1].query.filter_by(form_id=draft_id).count(), 0)
+
+        self.admin.post(path, data=dict(csrf_token='admin-token', action='toggle', id=original_id))
+        self.assertNotIn(b'Delete draft', self.admin.get(path).data)
+        self.admin.post(path, data=dict(delete, id=original_id, confirm_delete='yes'))
+        self.assertIsNotNone(main.db.session.get(Form, original_id))
+
     def test_editor_preserves_invalid_input_and_displays_availability(self):
         response=self.admin.post('/admin/native-forms',data=dict(csrf_token='admin-token',kind='giveaway',
             title='Keep my draft title',description='Keep my introduction',terms='Entry rules',
