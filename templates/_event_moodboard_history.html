@@ -1,0 +1,65 @@
+{% set moodboard_history_messages = get_flashed_messages(with_categories=true, category_filter=['moodboard-history-error', 'moodboard-history-success']) %}
+<details class="panel settings-fold" id="event-moodboard-history"{% if moodboard_history_event or moodboard_history_messages %} open{% endif %}>
+    <summary>Moodboard history</summary>
+    <div class="settings-fold-body">
+        {% for category, message in moodboard_history_messages %}
+        <p class="{{ 'booking-admin-error' if category == 'moodboard-history-error' else 'booking-admin-notice' }}" role="{{ 'alert' if category == 'moodboard-history-error' else 'status' }}">{{ message }}</p>
+        {% endfor %}
+        {% if moodboard_history %}
+        <form method="get" action="{{ url_for('admin_events', _anchor='event-moodboard-history') }}" class="client-form">
+            {% if archived_view %}<input type="hidden" name="view" value="archived">{% endif %}
+            <label>Saved moodboard
+                <select name="moodboard_history_id" required>
+                    <option value="">Choose an event</option>
+                    {% for event, design_count in moodboard_history %}
+                    <option value="{{ event.id }}"{% if moodboard_history_event and moodboard_history_event.id == event.id %} selected{% endif %}>{{ event.name }} &middot; {{ event.event_date.strftime('%d/%m/%Y') if event.event_date else 'No date' }} &middot; {{ event.status }} &middot; {{ design_count }} {{ 'design' if design_count == 1 else 'designs' }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <div><button class="btn" type="submit">View moodboard</button></div>
+        </form>
+        {% else %}
+        <p>No saved event moodboards yet.</p>
+        {% endif %}
+
+        {% if moodboard_history_event %}
+        <h2>{{ moodboard_history_event.name }}</h2>
+        <div class="paint-actions">
+            <a class="btn" href="{{ url_for('admin_event_moodboard_print', event_id=moodboard_history_event.id) }}">Open printable sheets</a>
+            <a class="btn" href="{{ url_for('admin_event_moodboard', event_id=moodboard_history_event.id) }}">Edit event designs</a>
+        </div>
+        {% if moodboard_history_images and moodboard_copy_targets %}
+        <form method="post" action="{{ url_for('admin_event_moodboard_copy', event_id=moodboard_history_event.id) }}" class="client-form">
+            <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+            {% if archived_view %}<input type="hidden" name="view" value="archived">{% endif %}
+            <label>Copy designs to
+                <select name="destination_event_id" required>
+                    <option value="">Choose a destination event</option>
+                    {% for event in moodboard_copy_targets %}
+                    <option value="{{ event.id }}">{{ event.name }} &middot; {{ event.event_date.strftime('%d/%m/%Y') if event.event_date else 'No date' }} &middot; {{ event.status }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="native-consent-choice"><input type="checkbox" name="replace" value="yes">Replace existing designs in the destination event</label>
+            <div><button class="btn primary" type="submit">Copy moodboard</button></div>
+        </form>
+        {% elif moodboard_history_images %}
+        <p>Create another event to copy these designs to it.</p>
+        {% endif %}
+
+        {% if moodboard_history_images %}
+        <h3>Saved designs</h3>
+        <div class="moodboard-admin-grid">
+            {% for image in moodboard_history_images %}
+            <article class="moodboard-admin-card">
+                <img src="{{ image.image_url }}" alt="" loading="lazy" style="object-fit:contain">
+                <strong>{{ image.title }}</strong>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p>No designs from this moodboard are available in the library.</p>
+        {% endif %}
+        {% endif %}
+    </div>
+</details>

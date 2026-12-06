@@ -905,14 +905,18 @@ def waiver_event(event_id):
     responsible_account=get_current_client()
     )
 
+def saved_event_moodboard_images(event_id):
+    return MoodboardImage.query.join(EventMoodboardImage).filter(
+        EventMoodboardImage.event_id == event_id, MoodboardImage.active.is_(True)
+    ).order_by(EventMoodboardImage.sort_order, EventMoodboardImage.id).all()
+
+
 @app.get('/moodboard/event/<int:event_id>')
 def event_moodboard(event_id):
     event = db.get_or_404(Event, event_id)
     if event.status == 'Archived':
         return 'This event has finished. Its moodboard link is closed.', 410
-    rows = EventMoodboardImage.query.filter_by(event_id=event.id).order_by(
-        EventMoodboardImage.sort_order.asc(), EventMoodboardImage.id.asc()).all()
-    images = [row.image for row in rows if row.image is not None and row.image.active]
+    images = saved_event_moodboard_images(event.id)
     basket_key = 'moodboard_basket_' + str(event.id)
     previous = session.get(basket_key)
     if not previous or MoodboardOrder.query.filter_by(token=previous).first():
@@ -1254,50 +1258,80 @@ def admin_event_moodboard(event_id):
         selected_image_ids=selected_image_ids
     )
 
+def lock_event_moodboard(event_id, *, allow_archived):
+    events = Event.query.filter_by(id=event_id)
+    if not allow_archived:
+        events = events.filter(Event.status != 'Archived')
+    # An update serialises moodboard edits and copies on PostgreSQL and SQLite.
+    return events.update({Event.status: Event.status}, synchronize_session=False)
+
+
+def replace_event_moodboard(event_id, image_ids):
+    EventMoodboardImage.query.filter_by(event_id=event_id).delete()
+    db.session.add_all([
+        EventMoodboardImage(event_id=event_id, image_id=image_id, sort_order=index)
+        for index, image_id in enumerate(image_ids)
+    ])
+
+
 @app.post("/admin/events/<int:event_id>/moodboard")
 @admin_required
 def admin_event_moodboard_save(event_id):
-    event = db.session.get(Event, event_id)
-
-    if event is None:
-        return redirect(url_for("admin_events"))
-
-    selected_ids = request.form.getlist("image_ids")
-
-    # Remove the event's existing selections
-    EventMoodboardImage.query.filter_by(
-        event_id=event.id
-    ).delete()
-
-    # Save the newly selected images
-    for sort_order, image_id in enumerate(selected_ids):
-
-        try:
-            image_id = int(image_id)
-        except ValueError:
-            continue
-
-        image = db.session.get(MoodboardImage, image_id)
-
-        if image is None or not image.active:
-            continue
-
-        assignment = EventMoodboardImage(
-            event_id=event.id,
-            image_id=image.id,
-            sort_order=sort_order
-        )
-
-        db.session.add(assignment)
-
+    if not lock_event_moodboard(event_id, allow_archived=True):
+        return redirect(url_for('admin_events'))
+    selected_ids = dict.fromkeys(request.form.getlist('image_ids', type=int))
+    available_ids = set(db.session.scalars(db.select(MoodboardImage.id).where(
+        MoodboardImage.id.in_(selected_ids), MoodboardImage.active.is_(True)
+    )))
+    replace_event_moodboard(event_id, [image_id for image_id in selected_ids if image_id in available_ids])
     db.session.commit()
+    return redirect(url_for('admin_event_moodboard', event_id=event_id))
 
-    return redirect(
-        url_for(
-            "admin_event_moodboard",
-            event_id=event.id
-        )
-    )
+
+@app.post('/admin/events/<int:event_id>/moodboard/copy')
+@admin_required
+def admin_event_moodboard_copy(event_id):
+    csrf = session.get('client_csrf')
+    if not csrf or not secrets.compare_digest(csrf, request.form.get('csrf_token', '')):
+        abort(400)
+    destination_id = request.form.get('destination_event_id', type=int)
+    if not destination_id or destination_id == event_id:
+        abort(400)
+
+    source = db.get_or_404(Event, event_id)
+    if not lock_event_moodboard(destination_id, allow_archived=False):
+        abort(404)
+    destination = db.session.get(Event, destination_id)
+    image_ids = [image.id for image in saved_event_moodboard_images(source.id)]
+    destination_ids = list(db.session.scalars(db.select(EventMoodboardImage.image_id).where(
+        EventMoodboardImage.event_id == destination_id
+    ).order_by(EventMoodboardImage.sort_order, EventMoodboardImage.id)))
+    view = 'archived' if request.form.get('view') == 'archived' else None
+    history_url = url_for('admin_events', view=view, moodboard_history_id=event_id,
+                          _anchor='event-moodboard-history')
+
+    if not image_ids:
+        flash('This moodboard has no available designs to copy.', 'moodboard-history-error')
+        return redirect(history_url)
+    if destination_ids != image_ids and destination_ids and request.form.get('replace') != 'yes':
+        flash(f'{destination.name} already has saved designs. Tick Replace existing designs to copy over them.',
+              'moodboard-history-error')
+        return redirect(history_url)
+
+    source_name, destination_name = source.name, destination.name
+    try:
+        if destination_ids != image_ids:
+            replace_event_moodboard(destination_id, image_ids)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        flash('The selected designs changed while copying. Review the moodboard and try again.',
+              'moodboard-history-error')
+        return redirect(history_url)
+
+    flash(f'Copied the moodboard from {source_name} to {destination_name}.', 'moodboard-history-success')
+    return redirect(url_for('admin_events', moodboard_history_id=destination_id,
+                            _anchor='event-moodboard-history'))
 
 @app.post('/api/waivers/account')
 @app.post("/api/waivers/event/<int:event_id>")
@@ -3152,6 +3186,33 @@ def delete_waiver(waiver_id):
         "message": "Waiver permanently deleted."
     })
 
+
+def event_cashup_destination(event):
+    if event.booking_id:
+        return 'admin_booking_cashup', {
+            'booking_id': event.booking_id,
+            'day': (event.booking_day_number or 1) - 1,
+        }
+    return 'admin_cash_movements', {'closed_event': event.id}
+
+
+def event_moodboard_history(selected_id):
+    date_order = (Event.event_date.is_(None), Event.event_date.desc(), Event.id.desc())
+    history = db.session.query(Event, db.func.count(MoodboardImage.id)).select_from(Event).join(
+        EventMoodboardImage, EventMoodboardImage.event_id == Event.id
+    ).outerjoin(MoodboardImage, db.and_(
+        MoodboardImage.id == EventMoodboardImage.image_id, MoodboardImage.active.is_(True)
+    )).group_by(Event.id).order_by(*date_order).all()
+    selected = next((event for event, _ in history if event.id == selected_id), None)
+    return dict(
+        moodboard_history=history,
+        moodboard_history_event=selected,
+        moodboard_history_images=saved_event_moodboard_images(selected.id) if selected else [],
+        moodboard_copy_targets=Event.query.filter(Event.status != 'Archived', Event.id != selected.id)
+            .order_by(*date_order).all() if selected else [],
+    )
+
+
 @app.get("/admin/events")
 @admin_required
 def admin_events():
@@ -3162,6 +3223,9 @@ def admin_events():
     loyalty_code = db.session.get(loyalty_models[0], loyalty_event.id) if loyalty_event else None
     moodboard_event_id = request.args.get('moodboard_event_id', type=int)
     moodboard_event = next((event for event in events if event.id == moodboard_event_id), None)
+    moodboard_history_context = {}
+    if app.extensions['pos_access'].allowed('admin_event_moodboard_copy'):
+        moodboard_history_context = event_moodboard_history(request.args.get('moodboard_history_id', type=int))
     waiver_event_id = request.args.get('waiver_event_id', type=int)
     waiver_qr_event = next((event for event in events if event.id == waiver_event_id), None)
 
@@ -3184,6 +3248,7 @@ def admin_events():
                 booking_choices.append(booking)
                 break
     event_finances = {}
+    event_cashup_urls = {}
     for event in events:
         booking = db.session.get(Booking, event.booking_id) if event.booking_id else None
         days = booking_schedule_events(booking) if booking else []
@@ -3195,6 +3260,10 @@ def admin_events():
         event_finances[event.id] = dict(booking=booking, day=day, due=due, paid=paid,
             remaining=max(Decimal('0'), due-paid) if due is not None else None,
             payment=app.extensions['payment_summary'](booking) if booking else None, entries=payments)
+        if not archived_view and app.extensions['kiosk_public_event'](event):
+            endpoint, args = event_cashup_destination(event)
+            if app.extensions['pos_access'].allowed(endpoint):
+                event_cashup_urls[event.id] = url_for(endpoint, **args)
 
     return render_template(
         "admin_events.html",
@@ -3202,8 +3271,9 @@ def admin_events():
         current_event=current_event, archived_view=archived_view,
         loyalty_event=loyalty_event, loyalty_code=loyalty_code,
         moodboard_event=moodboard_event, waiver_qr_event=waiver_qr_event,
-        booking_choices=booking_choices, event_finances=event_finances,
-        client_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32))
+        booking_choices=booking_choices, event_finances=event_finances, event_cashup_urls=event_cashup_urls,
+        client_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
+        **moodboard_history_context,
     )
 
 
@@ -3279,11 +3349,11 @@ def admin_set_event_status(event_id):
         event.status = new_status
         db.session.commit()
         if closing_public:
-            flash('Event closed. Complete the cash workflow below.', 'success')
-            if event.booking_id:
-                return redirect(url_for('admin_booking_cashup', booking_id=event.booking_id,
-                    day=(event.booking_day_number or 1) - 1))
-            return redirect(url_for('admin_cash_movements', closed_event=event.id))
+            if request.form.get('cash_up') == 'later':
+                return redirect(url_for('admin_events', _anchor=f'event-{event.id}'))
+            flash('Event closed.', 'success')
+            endpoint, args = event_cashup_destination(event)
+            return redirect(url_for(endpoint, **args))
 
     return redirect(url_for("admin_events"))
 

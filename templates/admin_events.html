@@ -92,6 +92,9 @@ Event Management | CL Paints
             {% endif %}
         </section>
         </div></details>
+        {% if moodboard_history is defined %}
+        {% include '_event_moodboard_history.html' %}
+        {% endif %}
         <style>
             .admin main .event-printables > summary { padding: 12px 16px; }
             .event-printables-types { margin-inline-start: .5em; color: var(--muted); font-size: .85rem; font-weight: 400; }
@@ -169,171 +172,110 @@ Event Management | CL Paints
             <div class="table-wrap events-table-wrap">
 
                 <table class="waiver-table events-table" data-workspace-list>
-
                     <thead>
                         <tr>
-                            <th>Event</th>
-                            <th>Event Date</th>
-                            <th>Rename</th>
-                            <th>Waiver Status</th>
-                            <th>Waiver Link</th>
-                            <th>Waiver, moodboard &amp; loyalty</th>
-                            <th>Archive / delete</th>
+                            <th scope="col">Event</th>
+                            <th scope="col">Waiver status</th>
+                            <th scope="col">Actions</th>
                         </tr>
                     </thead>
-
                     <tbody>
-
                     {% for event in events %}
-
+                        {% set cashup_url = event_cashup_urls.get(event.id) %}
+                        {% set can_close_with_cashup = cashup_url and event.status in ('Open', 'Closing Soon') %}
+                        {% set status_url = url_for('admin_set_event_status', event_id=event.id) %}
+                        {% set waiver_url = url_for('waiver_event', event_id=event.id) %}
                         <tr id="event-{{ event.id }}" data-record-status="{{ event.status }}">
-
                             <td data-label="Event">
                                 <strong>{{ event.name }}</strong>
+                                {% if event.event_date %}
+                                <time class="event-row-date" datetime="{{ event.event_date.isoformat() }}">{{ event.event_date.strftime('%d/%m/%Y') }}</time>
+                                {% else %}
+                                <span class="event-row-date">No date</span>
+                                {% endif %}
                                 {% set finance = event_finances[event.id] %}{% include '_event_finances.html' %}
                             </td>
-                            <td data-label="Event date">
-                                {{ event.event_date.strftime("%d/%m/%Y") if event.event_date else "No date" }}
-                            </td>
-                            <td data-label="Rename">
-
-                                <form
-                                    method="post"
-                                    action="/admin/events/{{ event.id }}/rename"
-                                >
-                                    <input
-                                        type="text"
-                                        name="name"
-                                        value="{{ event.name }}"
-                                        maxlength="200"
-                                        required
-                                    >
-
-                                    <button
-                                        class="btn small"
-                                        type="submit"
-                                    >
-                                        Save
-                                    </button>
-                                </form>
-
-                            </td>
-
                             <td data-label="Waiver status">
-                                {% set badge_status = event.status %}{% include '_status_badge.html' %}
-
-                                <form
-                                    method="post"
-                                    action="/admin/events/{{ event.id }}/status"
-                                >
-
-                                    <select name="status">
-
-                                        <option
-                                            value="Open"
-                                            {% if event.status == "Open" %}
-                                            selected
-                                            {% endif %}
-                                        >
-                                            Open
-                                        </option>
-
-                                        <option
-                                            value="Closing Soon"
-                                            {% if event.status == "Closing Soon" %}
-                                            selected
-                                            {% endif %}
-                                        >
-                                            Closing Soon
-                                        </option>
-
-                                        <option
-                                            value="Closed"
-                                            {% if event.status == "Closed" %}
-                                            selected
-                                            {% endif %}
-                                        >
-                                            Closed
-                                        </option>
-
-                                    </select>
-
-                                    <button
-                                        class="btn small"
-                                        type="submit"
-                                    >
-                                        Update
-                                    </button>
-
-                                </form>
-
+                                <div class="event-row-actions">
+                                    {% set badge_status = event.status %}{% include '_status_badge.html' %}
+                                    {% if cashup_url and event.status == 'Closed' %}
+                                    <a class="btn small" href="{{ cashup_url }}">Cash up</a>
+                                    {% endif %}
+                                    <details class="event-row-disclosure">
+                                        <summary>Change status</summary>
+                                        <form class="event-row-editor" method="post" action="{{ status_url }}">
+                                            <input type="hidden" name="cash_up" value="later">
+                                            <select name="status" aria-label="Waiver status for {{ event.name }}">
+                                                <option value="Open"{% if event.status == 'Open' %} selected{% endif %}>Open</option>
+                                                <option value="Closing Soon"{% if event.status == 'Closing Soon' %} selected{% endif %}>Closing Soon</option>
+                                                {% if not can_close_with_cashup %}
+                                                <option value="Closed"{% if event.status == 'Closed' %} selected{% endif %}>Closed</option>
+                                                {% endif %}
+                                            </select>
+                                            <button class="btn small" type="submit">Update status</button>
+                                        </form>
+                                    </details>
+                                    {% if can_close_with_cashup %}
+                                    <details class="event-row-disclosure">
+                                        <summary>Close event</summary>
+                                        <form class="event-row-actions event-cashup-actions" method="post" action="{{ status_url }}">
+                                            <input type="hidden" name="status" value="Closed">
+                                            <button class="btn small" type="submit" name="cash_up" value="now">Close &amp; cash up now</button>
+                                            <button class="btn small" type="submit" name="cash_up" value="later">Close now, cash up later</button>
+                                        </form>
+                                    </details>
+                                    {% endif %}
+                                </div>
                             </td>
-                            <td data-label="Waiver link">
-                                <a
-                                    class="btn small"
-                                    href="/waiver/event/{{ event.id }}"
-                                    target="_blank"
-                                >
-                                    View Waiver
-                                </a>
-
-                                <button
-                                    class="btn small"
-                                    type="button"
-                                    onclick="
-                                        navigator.clipboard.writeText(
-                                            window.location.origin + '/waiver/event/{{ event.id }}'
-                                        );
-                                        this.textContent='Copied!';
-                                        setTimeout(() => this.textContent='Copy Link', 1500);
-                                    "
-                                >
-                                    Copy Link
-                                </button>
-                            </td>
-
-                            <td data-label="Waiver, moodboard & loyalty">
-                                <a
-                                    class="btn small"
-                                    href="/admin/events/{{ event.id }}/moodboard"
-                                >
-                                    Manage Moodboard
-                                </a>
-                                <a class="btn small" href="{{ url_for('admin_event_waiver_print', event_id=event.id) }}">Print waiver QR</a><a class="btn small" href="{{ url_for('admin_events', waiver_event_id=event.id, _anchor='event-waiver-qr') }}">Waiver QR &amp; download</a><a class="btn small" href="{{ url_for('admin_event_moodboard_print', event_id=event.id) }}">Edit A4 moodboard sheets</a>
-                                <a class="btn small" href="{{ url_for('loyalty.event_admin', event_id=event.id) }}">Loyalty QR &amp; visits</a>
-                            </td>
-
-                            <td data-label="Archive / delete">
-                                <form method="post" action="{{ url_for('admin_archive_event', event_id=event.id) }}" onsubmit="return confirm('Archive this event? Its public links and kiosk check-in will close. Saved records are retained.');">
-                                    <input type="hidden" name="csrf_token" value="{{ client_csrf }}"><button class="btn small" type="submit">Archive</button>
-                                </form>
-                                <form
-                                    method="post"
-                                    action="/admin/events/{{ event.id }}/delete"
-                                    onsubmit="return confirm('Delete this event? Existing waiver records will remain in the database, but this event and its public waiver link will be removed.');"
-                                >
-                                    <button
-                                        class="btn small"
-                                        type="submit"
-                                    >
-                                        Delete
-                                    </button>
-                                </form>
+                            <td data-label="Actions">
+                                <div class="event-row-actions">
+                                    <a class="btn small" href="{{ waiver_url }}" target="_blank" rel="noopener">View waiver</a>
+                                    <a class="btn small" href="{{ url_for('admin_event_moodboard', event_id=event.id) }}">Moodboard</a>
+                                    <details class="event-row-disclosure">
+                                        <summary>More actions</summary>
+                                        <div class="event-row-options">
+                                            <section>
+                                                <h3>Links &amp; printables</h3>
+                                                <div class="event-row-actions">
+                                                    <button class="btn small" type="button" data-waiver-url="{{ waiver_url }}" onclick="
+                                                        navigator.clipboard.writeText(new window.URL(this.dataset.waiverUrl, window.location.href).href).then(
+                                                            () => this.textContent = 'Copied!',
+                                                            () => this.textContent = 'Could not copy'
+                                                        ).finally(() => setTimeout(() => this.textContent = 'Copy waiver link', 1500));
+                                                    ">Copy waiver link</button>
+                                                    <a class="btn small" href="{{ url_for('admin_event_waiver_print', event_id=event.id) }}">Print waiver QR</a>
+                                                    <a class="btn small" href="{{ url_for('admin_events', waiver_event_id=event.id, _anchor='event-waiver-qr') }}">Waiver QR &amp; download</a>
+                                                    <a class="btn small" href="{{ url_for('admin_event_moodboard_print', event_id=event.id) }}">Edit A4 moodboard sheets</a>
+                                                    <a class="btn small" href="{{ url_for('loyalty.event_admin', event_id=event.id) }}">Loyalty QR &amp; visits</a>
+                                                </div>
+                                            </section>
+                                            <section>
+                                                <h3>Event settings</h3>
+                                                <form class="event-row-editor" method="post" action="{{ url_for('admin_rename_event', event_id=event.id) }}">
+                                                    <input type="text" name="name" value="{{ event.name }}" maxlength="200" aria-label="Event name" required>
+                                                    <button class="btn small" type="submit">Rename</button>
+                                                </form>
+                                                <div class="event-row-actions">
+                                                    <form method="post" action="{{ url_for('admin_archive_event', event_id=event.id) }}" onsubmit="return confirm('Archive this event? Its public links and kiosk check-in will close. Saved records are retained.');">
+                                                        <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+                                                        <button class="btn small" type="submit">Archive</button>
+                                                    </form>
+                                                    <form method="post" action="{{ url_for('admin_delete_event', event_id=event.id) }}" onsubmit="return confirm('Delete this event? Existing waiver records will remain in the database, but this event and its public waiver link will be removed.');">
+                                                        <button class="btn small danger" type="submit">Delete</button>
+                                                    </form>
+                                                </div>
+                                            </section>
+                                        </div>
+                                    </details>
+                                </div>
                             </td>
                         </tr>
-
                     {% else %}
-
                         <tr>
-                            <td colspan="7">
-                                No events have been created.
-                            </td>
+                            <td colspan="3">No events have been created.</td>
                         </tr>
-
                     {% endfor %}
-
                     </tbody>
-
                 </table>
 
             </div>
@@ -354,17 +296,6 @@ Event Management | CL Paints
 
 .event-create-form input {
     flex: 1;
-}
-
-.waiver-table form {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-}
-
-.waiver-table input,
-.waiver-table select {
-    min-width: 140px;
 }
 </style>
 

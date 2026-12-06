@@ -121,6 +121,29 @@ class EventDayTest(unittest.TestCase):
         self.assertEqual(self.admin.post(path, data={'status': 'Closed'}).location, '/admin/events')
         self.assertEqual(main.CashMovement.query.count(), 0)
 
+    def test_public_event_can_close_and_cash_up_later(self):
+        self.event.status = 'Closing Soon'
+        main.db.session.commit()
+        events = '/admin/events'
+        cashup_path = f'/admin/cash-movements?closed_event={self.event.id}'
+        open_list = self.admin.get(events).data
+        self.assertIn(b'Close &amp; cash up now', open_list)
+        self.assertIn(b'Close now, cash up later', open_list)
+        self.assertNotIn(cashup_path.encode(), open_list)
+
+        response = self.admin.post(f'{events}/{self.event.id}/status', data={'status': 'Closed', 'cash_up': 'later'})
+        self.assertEqual(response.location, f'{events}#event-{self.event.id}')
+        self.assertEqual(main.db.session.get(main.Event, self.event.id).status, 'Closed')
+        self.assertEqual(main.CashMovement.query.count(), 0)
+        self.assertEqual(main.BookingCashup.query.count(), 0)
+
+        closed_list = self.admin.get(events).data
+        self.assertIn(f'href="{cashup_path}">Cash up</a>'.encode(), closed_list)
+        self.assertNotIn(b'Close now, cash up later', closed_list)
+        cashup = self.admin.get(cashup_path)
+        self.assertEqual(cashup.status_code, 200)
+        self.assertIn(self.event.name.encode(), cashup.data)
+
     def test_linked_public_close_opens_correct_booking_day_and_private_close_does_not(self):
         booking = self.fixture.booking
         booking.status = 'Accepted'
@@ -129,12 +152,16 @@ class EventDayTest(unittest.TestCase):
         self.event.booking_day_number = 2
         main.db.session.commit()
         path = f'/admin/events/{self.event.id}/status'
-        response = self.admin.post(path, data={'status': 'Closed'})
-        self.assertIn(f'/admin/bookings/{booking.id}/cash-up?day=1', response.location)
+        response = self.admin.post(path, data={'status': 'Closed', 'cash_up': 'now'})
+        cashup_path = f'/admin/bookings/{booking.id}/cash-up?day=1'
+        self.assertEqual(response.location, cashup_path)
+        cashup_link = f'href="{cashup_path}">Cash up</a>'.encode()
+        self.assertIn(cashup_link, self.admin.get('/admin/events').data)
         self.event.status = 'Open'
         booking.event_schedule = '[{"date":"2026-11-01","publicity_type":"Private"},{"date":"2026-11-02","publicity_type":"Private"}]'
         main.db.session.commit()
         self.assertEqual(self.admin.post(path, data={'status': 'Closed'}).location, '/admin/events')
+        self.assertNotIn(cashup_link, self.admin.get('/admin/events').data)
 
     def test_close_workflow_requires_admin_and_a_closed_public_event(self):
         path = f'/admin/events/{self.event.id}/status'

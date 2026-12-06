@@ -45,6 +45,135 @@ class EventMoodboardTest(unittest.TestCase):
         self.assertEqual(self.client.get(path).status_code, 410)
         self.assertEqual(self.client.get('/moodboard/event/99999').status_code, 404)
 
+    def saved_designs(self, event):
+        assignments = main.EventMoodboardImage.query.filter_by(event_id=event.id).order_by(
+            main.EventMoodboardImage.sort_order, main.EventMoodboardImage.id,
+        )
+        return [assignment.image.title for assignment in assignments]
+
+    def test_events_history_includes_archived_moodboards(self):
+        self.event.status = 'Archived'
+        main.db.session.commit()
+        with self.client.session_transaction() as session:
+            session['admin_authenticated'] = True
+
+        events = self.client.get('/admin/events')
+        self.assertEqual(events.status_code, 200)
+        self.assertIn(b'Moodboard history', events.data)
+        page = self.client.get(f'/admin/events?moodboard_history_id={self.event.id}')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'Summer fair', page.data)
+        self.assertIn(b'Butterfly', page.data)
+        self.assertNotIn(b'Hidden design', page.data)
+        self.assertEqual(self.client.get(f'/moodboard/event/{self.event.id}').status_code, 410)
+
+    def test_copy_moodboard_requires_confirmation_to_replace_and_keeps_source_order(self):
+        self.event.status = 'Archived'
+        butterfly = main.MoodboardImage.query.filter_by(title='Butterfly').one()
+        assignment = main.EventMoodboardImage.query.filter_by(event_id=self.event.id, image_id=butterfly.id).one()
+        assignment.sort_order = 20
+        zebra = main.MoodboardImage(title='Zebra', image_url='/zebra.png')
+        main.db.session.add(zebra)
+        main.db.session.flush()
+        main.db.session.add(main.EventMoodboardImage(event_id=self.event.id, image_id=zebra.id, sort_order=10))
+        main.db.session.commit()
+        with self.client.session_transaction() as session:
+            session['admin_authenticated'] = True
+        self.client.get('/admin/events')
+        data = {'csrf_token': self.fixture.csrf(), 'destination_event_id': self.other.id}
+        path = f'/admin/events/{self.event.id}/moodboard/copy'
+
+        needs_confirmation = self.client.post(path, data=data)
+        self.assertEqual(needs_confirmation.location,
+                         f'/admin/events?moodboard_history_id={self.event.id}#event-moodboard-history')
+        self.assertEqual(self.saved_designs(self.other), ['Other design'])
+
+        copied = self.client.post(path, data={**data, 'replace': 'yes'})
+        destination = f'/admin/events?moodboard_history_id={self.other.id}#event-moodboard-history'
+        self.assertEqual(copied.location, destination)
+        self.assertEqual(self.saved_designs(self.other), ['Zebra', 'Butterfly'])
+        self.assertEqual(self.saved_designs(self.event), ['Hidden design', 'Zebra', 'Butterfly'])
+        self.assertEqual(self.client.post(path, data=data).location, destination)
+        self.assertEqual(self.saved_designs(self.other), ['Zebra', 'Butterfly'])
+
+        gallery = self.client.get(f'/moodboard/event/{self.other.id}')
+        self.assertEqual(gallery.status_code, 200)
+        self.assertLess(gallery.data.index(b'Zebra'), gallery.data.index(b'Butterfly'))
+        self.assertNotIn(b'Hidden design', gallery.data)
+        self.assertNotIn(b'Other design', gallery.data)
+        import qrcode
+        with patch('qrcode.make', wraps=qrcode.make) as make:
+            qr = self.client.get(f'/admin/events/{self.other.id}/moodboard/qr')
+            self.assertEqual(qr.mimetype, 'image/svg+xml')
+            self.assertTrue(make.call_args.args[0].endswith(f'/moodboard/event/{self.other.id}'))
+
+    def test_copy_moodboard_validates_permissions_and_target(self):
+        target = main.Event(name='New fair', status='Closed')
+        self.other.status = 'Archived'
+        main.db.session.add(target)
+        main.db.session.commit()
+        path = f'/admin/events/{self.event.id}/moodboard/copy'
+        self.assertEqual(self.client.post(path, data={'destination_event_id': target.id}).status_code, 302)
+        self.assertEqual(self.saved_designs(target), [])
+        with self.client.session_transaction() as session:
+            session['admin_authenticated'] = True
+        self.client.get('/admin/events')
+        token = self.fixture.csrf()
+        for destination, csrf, status in [
+            (target.id, 'wrong-token', 400),
+            (self.event.id, token, 400),
+            (self.other.id, token, 404),
+            (99999, token, 404),
+        ]:
+            with self.subTest(destination=destination, status=status):
+                result = self.client.post(path, data={'csrf_token': csrf, 'destination_event_id': destination})
+                self.assertEqual(result.status_code, status)
+        self.assertEqual(self.saved_designs(target), [])
+        self.assertEqual(self.saved_designs(self.other), ['Other design'])
+        copied = self.client.post(path, data={'csrf_token': token, 'destination_event_id': target.id})
+        self.assertEqual(copied.location,
+                         f'/admin/events?moodboard_history_id={target.id}#event-moodboard-history')
+        self.assertEqual(self.saved_designs(target), ['Butterfly'])
+
+    def test_event_staff_need_moodboard_permission_to_view_history_and_copy(self):
+        staff = main.pos_staff_models[0](username='event-editor', name='Event editor',
+            role='cashier', password_hash='unused', permissions_json='["events"]')
+        main.db.session.add(staff)
+        main.db.session.commit()
+        with self.client.session_transaction() as session:
+            now = datetime.utcnow().timestamp()
+            session.update(pos_staff_id=staff.id, pos_signed_in_at=now, pos_last_activity=now)
+
+        events_path = f'/admin/events?moodboard_history_id={self.event.id}'
+        copy_path = f'/admin/events/{self.event.id}/moodboard/copy'
+        page = self.client.get(events_path)
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn(b'Moodboard history', page.data)
+        data = {'csrf_token': self.fixture.csrf(), 'destination_event_id': self.other.id, 'replace': 'yes'}
+        self.assertEqual(self.client.post(copy_path, data=data).status_code, 403)
+        self.assertEqual(self.saved_designs(self.other), ['Other design'])
+
+        staff.permissions_json = '["events", "moodboards"]'
+        main.db.session.commit()
+        page = self.client.get(events_path)
+        self.assertIn(b'Moodboard history', page.data)
+        self.assertIn(b'Copy moodboard', page.data)
+        self.assertEqual(self.client.post(copy_path, data=data).status_code, 302)
+        self.assertEqual(self.saved_designs(self.other), ['Butterfly'])
+
+    def test_copying_a_moodboard_without_active_designs_preserves_destination(self):
+        main.MoodboardImage.query.filter_by(title='Butterfly').one().active = False
+        main.db.session.commit()
+        with self.client.session_transaction() as session:
+            session['admin_authenticated'] = True
+        self.client.get('/admin/events')
+        copied = self.client.post(f'/admin/events/{self.event.id}/moodboard/copy',
+            data={'csrf_token': self.fixture.csrf(), 'destination_event_id': self.other.id, 'replace': 'yes'},
+            follow_redirects=True)
+        self.assertEqual(copied.status_code, 200)
+        self.assertIn(b'This moodboard has no available designs to copy.', copied.data)
+        self.assertEqual(self.saved_designs(self.other), ['Other design'])
+
     def test_admin_qr_preview_and_print(self):
         root = f'/admin/events/{self.event.id}/moodboard'
         for suffix in ('', '/qr', '/print'):

@@ -13,7 +13,7 @@ from restore_database import validate, restore
 from test_admin_polish_browser import BrowserChecks, EDGE
 
 main=loyalty_tests.main
-Plan, Entry, Block, Workflow, Reminder, Correction=main.tool_models
+Plan, Entry, Block, Workflow, Reminder, Correction, _ = main.tool_models
 
 class BusinessToolsTest(unittest.TestCase):
     def test_calendar_today_shortcut(self):
