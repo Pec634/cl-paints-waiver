@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ design.title }}</title>
+    {% include '_party_checklist_styles.html' %}
+    <style>
+        @page { size: {{ 'A5' if design.paper == 'a5' else 'A4' }} portrait; margin: 10mm; }
+        body { margin:0; padding:1rem; background:#e9e6ed; font-family:system-ui,sans-serif; }
+        .party-print-help { max-width:210mm; margin:0 auto .75rem; }
+        @media print {
+            body { padding:0; background:white; }
+            .party-print-help { display:none; }
+            .party-sheet { max-width:none; min-height:0; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+        }
+    </style>
+</head>
+<body>
+    <p class="party-print-help">Use your browser’s Print option to print this checklist or save it as a PDF.</p>
+    {% include '_party_checklist_sheet.html' %}
+</body>
+</html>

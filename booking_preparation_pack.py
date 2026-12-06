@@ -1,5 +1,7 @@
 """Draft and published event packs for a booking."""
 from io import BytesIO
+import json
+import re
 import secrets
 from zipfile import ZipFile
 
@@ -16,6 +18,24 @@ DEFAULT_CHECKLIST = '\n'.join((
     'Ask parents or guardians to tell the painter about any relevant allergies or skin sensitivities.',
     'Let us know if any timings or arrangements change.',
 ))
+DEFAULT_DESIGN = dict(title='Party checklist', subtitle='Get ready for your CL Paints event', footer='CL Paints',
+                      accent='#8c2855', layout='banner', font='sans', columns='one', paper='a4')
+DESIGN_CHOICES = dict(layout=('banner', 'frame', 'minimal'), font=('sans', 'serif'),
+                      columns=('one', 'two'), paper=('a4', 'a5'))
+
+
+def checklist_design(saved=None, submitted=None):
+    design = dict(DEFAULT_DESIGN)
+    if saved:
+        values = json.loads(saved)
+        design.update({key: values[key] for key in design if key in values})
+    if submitted is not None:
+        design.update({key: submitted.get('design_' + key, value).strip() for key, value in design.items()})
+    if (not design['title'] or len(design['title']) > 80 or len(design['subtitle']) > 160
+            or len(design['footer']) > 100 or not re.fullmatch(r'#[0-9a-fA-F]{6}', design['accent'])
+            or any(design[key] not in options for key, options in DESIGN_CHOICES.items())):
+        raise ValueError('Check the checklist title, text lengths and design options.')
+    return design
 
 
 def define_model(db):
@@ -27,6 +47,7 @@ def define_model(db):
         include_checklist = db.Column(db.Boolean, nullable=False)
         include_dbs = db.Column(db.Boolean, nullable=False, server_default=db.true())
         checklist = db.Column(db.Text)
+        checklist_design = db.Column(db.Text)
 
     return BookingPreparationPack
 
@@ -38,6 +59,7 @@ def define_library_model(db):
         insurance = db.deferred(db.Column(db.LargeBinary, nullable=False))
         include_checklist = db.Column(db.Boolean, nullable=False)
         checklist = db.Column(db.Text)
+        checklist_design = db.Column(db.Text)
 
     return BookingPackLibrary
 
@@ -50,6 +72,8 @@ def ensure_schema(db, *models):
             columns = {column['name'] for column in schema.get_columns(table)}
             if 'checklist' not in columns:
                 connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN checklist TEXT')
+            if 'checklist_design' not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN checklist_design TEXT')
             if 'include_dbs' in model.__table__.c and 'include_dbs' not in columns:
                 connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN include_dbs BOOLEAN NOT NULL DEFAULT TRUE')
 
@@ -77,7 +101,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
             raise ValueError('Enter at least one item to include the party checklist.')
         return '\n'.join(items)
 
-    def download(booking, pack):
+    def booking_details(booking):
         payment = app.extensions['payment_summary'](booking)
         events = app.extensions['booking_schedule'](booking)
         lines = ['CL Paints event pack', f'Booking: {booking.public_reference}', '']
@@ -87,17 +111,25 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
             lines.append(f'Outstanding balance: £{payment["outstanding"]:.2f}')
             if payment['balance_due']:
                 lines.append(f'Due: {payment["balance_due"]:%d %B %Y}')
+        return '\n'.join(lines) + '\n'
+
+    def pack_files(details, pack):
+        files = [('Booking details.txt', details)]
+        if pack.include_dbs:
+            files.append(('DBS verification.txt', 'If your venue needs to verify DBS status, contact CL Paints before the event.\n'))
+        if pack.insurance_filename:
+            files.append(('Insurance - ' + pack.insurance_filename, None))
+        if pack.include_checklist:
+            items = (pack.checklist or DEFAULT_CHECKLIST).splitlines()
+            sheet = app.jinja_env.get_template('party_checklist_print.html')
+            files.append(('Party checklist.html', sheet.render(design=checklist_design(pack.checklist_design), items=items)))
+        return files
+
+    def download(booking, pack):
         output = BytesIO()
         with ZipFile(output, 'w') as archive:
-            archive.writestr('Booking details.txt', '\n'.join(lines) + '\n')
-            if pack.include_dbs:
-                archive.writestr('DBS verification.txt', 'If your venue needs to verify DBS status, contact CL Paints before the event.\n')
-            if pack.insurance_filename:
-                archive.writestr('Insurance - ' + pack.insurance_filename, pack.insurance)
-            if pack.include_checklist:
-                items = (pack.checklist or DEFAULT_CHECKLIST).splitlines()
-                archive.writestr('Party checklist.txt', 'CL Paints party checklist\n\n' +
-                                 ''.join(f'[ ] {item}\n' for item in items))
+            for filename, content in pack_files(booking_details(booking), pack):
+                archive.writestr(filename, pack.insurance if content is None else content)
         output.seek(0)
         response = send_file(output, mimetype='application/zip', as_attachment=True, download_name='CL-Paints-event-pack.zip')
         response.headers['Cache-Control'] = 'private, no-store'
@@ -130,6 +162,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                               insurance_filename=source.insurance_filename if include_insurance else '',
                               insurance=source.insurance if include_insurance else b'',
                               checklist=source.checklist if source else None,
+                              checklist_design=source.checklist_design if source else None,
                               include_checklist='checklist' in selections, include_dbs='dbs' in selections))
 
     app.extensions['publish_confirmation_pack'] = publish_confirmation_pack
@@ -147,6 +180,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
             if action == 'save_library':
                 try:
                     checklist = read_checklist(library.checklist if library else None)
+                    design = checklist_design(library.checklist_design if library else None, request.form)
                 except ValueError as error:
                     flash(str(error), 'error')
                     return redirect(url_for('admin_booking_pack_library', booking_id=request.form.get('booking_id', type=int)))
@@ -159,6 +193,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                     library = db.session.merge(Library(id=1, insurance_filename=filename, insurance=content))
                 library.include_checklist = request.form.get('include_checklist') == 'yes'
                 library.checklist = checklist
+                library.checklist_design = json.dumps(design)
                 db.session.commit()
                 flash('Event pack library saved.', 'success')
                 return redirect(url_for('admin_booking_pack_library', booking_id=request.form.get('booking_id', type=int)))
@@ -169,7 +204,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                     return redirect(url_for('admin_booking_pack_library', booking_id=booking.id))
                 db.session.merge(Pack(booking_id=booking.id, published=False, insurance_filename=library.insurance_filename,
                                       insurance=library.insurance, include_checklist=library.include_checklist,
-                                      checklist=library.checklist))
+                                      checklist=library.checklist, checklist_design=library.checklist_design))
                 db.session.commit()
                 flash('Library pack assigned as a draft. Preview it before publishing.', 'success')
                 return redirect(url_for('admin_booking_pack', booking_id=booking.id))
@@ -177,7 +212,8 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         return render_template('admin_booking_pack_library.html', library=library, csrf=token,
                                bookings=bookings.order_by(Booking.event_date, Booking.id).all(),
                                selected_booking=request.args.get('booking_id', type=int),
-                               checklist=library.checklist if library and library.checklist is not None else DEFAULT_CHECKLIST)
+                               checklist=library.checklist if library and library.checklist is not None else DEFAULT_CHECKLIST,
+                               design=checklist_design(library.checklist_design if library else None))
 
     @app.route('/admin/bookings/<int:booking_id>/event-pack', methods=['GET', 'POST'])
     @admin_required
@@ -192,6 +228,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
             if action == 'save':
                 try:
                     checklist = read_checklist(draft.checklist if draft else None)
+                    design = checklist_design(draft.checklist_design if draft else None, request.form)
                 except ValueError as error:
                     flash(str(error), 'error')
                     return redirect(url_for('admin_booking_pack', booking_id=booking_id))
@@ -208,12 +245,12 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                     return redirect(url_for('admin_booking_pack', booking_id=booking_id))
                 db.session.merge(Pack(booking_id=booking_id, published=False, insurance_filename=filename,
                                       insurance=content, include_checklist=request.form.get('include_checklist') == 'yes',
-                                      checklist=checklist))
+                                      checklist=checklist, checklist_design=json.dumps(design)))
                 flash('Draft saved.', 'success')
             elif action == 'publish' and draft:
                 db.session.merge(Pack(booking_id=booking_id, published=True, insurance_filename=draft.insurance_filename,
                                       insurance=draft.insurance, include_checklist=draft.include_checklist,
-                                      checklist=draft.checklist))
+                                      checklist=draft.checklist, checklist_design=draft.checklist_design))
                 flash('Event pack published to the client portal.', 'success')
             elif action == 'unpublish' and published:
                 db.session.delete(published)
@@ -226,8 +263,14 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
             return download(booking, draft)
         if request.args.get('preview') == 'published' and published:
             return download(booking, published)
-        return render_template('admin_booking_pack.html', booking=booking, draft=draft, published=published, csrf=csrf,
-                               checklist=draft.checklist if draft and draft.checklist is not None else DEFAULT_CHECKLIST)
+        details = booking_details(booking) if draft or published else None
+        response = app.make_response(render_template('admin_booking_pack.html', booking=booking, draft=draft,
+            published=published, csrf=csrf, checklist=draft.checklist if draft and draft.checklist is not None else DEFAULT_CHECKLIST,
+            design=checklist_design(draft.checklist_design if draft else None),
+            draft_files=pack_files(details, draft) if draft else [],
+            published_files=pack_files(details, published) if published else []))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
 
     @app.get('/client/bookings/<int:booking_id>/event-pack')
     def client_booking_pack(booking_id):

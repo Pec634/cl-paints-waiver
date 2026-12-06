@@ -1,0 +1,10 @@
+<article class="party-sheet" data-layout="{{ design.layout }}" data-font="{{ design.font }}" data-columns="{{ design.columns }}" data-paper="{{ design.paper }}" style="--party-accent: {{ design.accent }}">
+    <header class="party-sheet-heading">
+        <h1 data-sheet-title>{{ design.title }}</h1>
+        <p data-sheet-subtitle>{{ design.subtitle }}</p>
+    </header>
+    <ul class="party-sheet-items" data-sheet-items>
+        {% for item in items %}<li><span class="party-sheet-box" aria-hidden="true"></span><span>{{ item }}</span></li>{% endfor %}
+    </ul>
+    <footer data-sheet-footer>{{ design.footer }}</footer>
+</article>

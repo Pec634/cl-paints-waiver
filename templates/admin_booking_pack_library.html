@@ -13,9 +13,7 @@
             <input type="file" name="insurance" accept=".pdf,.jpg,.jpeg,.png,.webp" {% if not library %}required{% endif %}>
         </label>
         <label><input type="checkbox" name="include_checklist" value="yes" {% if library and library.include_checklist %}checked{% endif %}> Include the party checklist by default</label>
-        <label>Party checklist (one item per line)
-            <textarea name="checklist" rows="7" maxlength="4000">{{ checklist }}</textarea>
-        </label>
+        {% include '_party_checklist_designer.html' %}
         <button class="btn primary" name="action" value="save_library">Save library</button>
     </form>
 </section>

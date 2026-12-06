@@ -1,5 +1,21 @@
 {% extends 'rewards/base.html' %}
 {% block content %}
+{% macro preview_files(files) %}
+    {% for filename, content in files %}
+        {% if filename == 'Party checklist.html' %}
+            <details><summary>Party checklist</summary>
+                <iframe class="party-saved-preview" title="Saved party checklist preview" sandbox srcdoc="{{ content }}"></iframe>
+            </details>
+        {% elif content is not none %}
+            <details{% if loop.first %} open{% endif %}>
+                <summary>{{ filename }}</summary>
+                <div>{% for line in content.splitlines() %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>
+            </details>
+        {% else %}
+            <p><strong>{{ filename }}</strong> &middot; Included in the ZIP</p>
+        {% endif %}
+    {% endfor %}
+{% endmacro %}
 <h1>Event pack · {{ booking.public_reference }}</h1>
 <p>{{ booking.first_name }} {{ booking.last_name }}</p>
 <div class="nav">
@@ -16,13 +32,13 @@
             <input type="file" name="insurance" accept=".pdf,.jpg,.jpeg,.png,.webp" {% if not draft %}required{% endif %}>
         </label>
         <label><input type="checkbox" name="include_checklist" value="yes" {% if draft and draft.include_checklist %}checked{% endif %}> Include the party checklist</label>
-        <label>Party checklist (one item per line)
-            <textarea name="checklist" rows="7" maxlength="4000">{{ checklist }}</textarea>
-        </label>
+        {% include '_party_checklist_designer.html' %}
         <button class="btn primary" name="action" value="save">Save draft</button>
     </form>
     {% if draft %}
-        <p><a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='draft') }}">Download draft preview</a></p>
+        <h3>Draft preview</h3>
+        {{ preview_files(draft_files) }}
+        <p><a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='draft') }}">Download draft ZIP</a></p>
         <form method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf }}">
             <button class="btn primary" name="action" value="publish">{{ 'Publish updated pack' if published else 'Publish to client portal' }}</button>
@@ -33,6 +49,10 @@
 <section class="panel">
     <h2>Published pack</h2>
     <p>The client can download this version from their booking. Saving a draft keeps this version available.</p>
+    <details>
+        <summary>Preview published pack</summary>
+        {{ preview_files(published_files) }}
+    </details>
     <a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='published') }}">Download published pack</a>
     <form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">

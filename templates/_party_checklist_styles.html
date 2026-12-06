@@ -1,0 +1,24 @@
+<style>
+    .party-designer { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap:1.25rem; align-items:start; }
+    .party-designer-controls { display:grid; gap:.65rem; }
+    .party-designer-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; }
+    .party-paper-preview { padding:1rem; background:#e9e6ed; border-radius:.5rem; color:#221a25; }
+    .party-sheet { box-sizing:border-box; width:100%; max-width:210mm; min-height:24rem; margin:0 auto; background:#fff; color:#241c28; font:16px/1.5 system-ui,sans-serif; overflow-wrap:anywhere; }
+    .party-sheet[data-paper="a5"] { max-width:148mm; }
+    .party-sheet[data-font="serif"] { font-family:Georgia,serif; }
+    .party-sheet-heading { padding:1.35rem 1.5rem; border-top:7px solid var(--party-accent); }
+    .party-sheet-heading h1 { margin:0; color:#241c28; font-family:inherit; font-size:1.85em; font-weight:700; line-height:1.15; }
+    .party-sheet-heading p { margin:.45rem 0 0; }
+    .party-sheet-heading p:empty, .party-sheet footer:empty { display:none; }
+    .party-sheet[data-layout="banner"] .party-sheet-heading { background:#f4f0f4; }
+    .party-sheet[data-layout="frame"] { border:2px solid var(--party-accent); }
+    .party-sheet[data-layout="frame"] .party-sheet-heading { border-top:0; border-bottom:1px solid var(--party-accent); }
+    .party-sheet[data-layout="minimal"] .party-sheet-heading { border-top:0; border-bottom:2px solid var(--party-accent); }
+    .party-sheet-items { list-style:none; padding:0 1.5rem; margin:1.2rem 0; }
+    .party-sheet[data-columns="two"] .party-sheet-items { columns:2; column-gap:1.2rem; }
+    .party-sheet-items li { display:flex; gap:.65rem; align-items:baseline; padding:.55rem 0; break-inside:avoid; border-bottom:1px solid #e1dbe2; }
+    .party-sheet-box { flex:0 0 .85em; width:.85em; height:.85em; border:1.5px solid var(--party-accent); align-self:flex-start; margin-top:.3em; }
+    .party-sheet footer { margin:1.35rem 1.5rem 0; padding:.75rem 0; border-top:1px solid var(--party-accent); font-size:.85em; }
+    .party-saved-preview { width:100%; min-height:30rem; border:1px solid #ddd7df; }
+    @media screen and (max-width:780px) { .party-designer { grid-template-columns:1fr; } }
+</style>
