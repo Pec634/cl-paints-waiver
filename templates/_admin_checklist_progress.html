@@ -1,0 +1,10 @@
+{% if checklist_progress %}
+<details>
+    <summary>Client checklist · {{ checklist_progress.completed|length }} of {{ checklist_progress['items']|length }} complete</summary>
+    <ul>
+        {% for item in checklist_progress['items'] %}
+        <li><strong>{{ 'Complete' if loop.index0 in checklist_progress.completed else 'To do' }}</strong> · {{ item }}</li>
+        {% endfor %}
+    </ul>
+</details>
+{% endif %}

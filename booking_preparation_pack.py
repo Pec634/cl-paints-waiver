@@ -1,11 +1,13 @@
 """Draft and published event packs for a booking."""
 from io import BytesIO
+from hashlib import sha256
+from collections import defaultdict, deque
 import json
 import re
 import secrets
 from zipfile import ZipFile
 
-from flask import abort, flash, redirect, render_template, request, send_file, session, url_for
+from flask import abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from sqlalchemy import inspect
 
 from invoice_documents import read_document_upload
@@ -38,6 +40,55 @@ def checklist_design(saved=None, submitted=None):
     return design
 
 
+def checklist_rows(text):
+    rows = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line:
+            kind = {'# ': 'heading', '> ': 'note'}.get(line[:2], 'task')
+            rows.append((kind, line if kind == 'task' else line[2:].strip()))
+    return rows
+
+
+def checklist_tasks(text):
+    return [label for kind, label in checklist_rows(text) if kind == 'task']
+
+
+def pack_tasks(pack):
+    if pack is None:
+        return []
+    labels = checklist_tasks(pack.checklist or DEFAULT_CHECKLIST)
+    saved = getattr(pack, 'checklist_task_ids', None)
+    if saved:
+        ids = json.loads(saved)
+        if len(ids) == len(labels) and len(set(ids)) == len(ids):
+            return list(zip(ids, labels))
+    occurrences = defaultdict(int)
+    tasks = []
+    for label in labels:
+        occurrences[label] += 1
+        identity = sha256(f'{occurrences[label]}:{label}'.encode()).hexdigest()[:32]
+        tasks.append((identity, label))
+    return tasks
+
+
+def match_task_ids(labels, existing, submitted=()):
+    known = dict(existing)
+    hints = submitted if len(submitted) == len(labels) else [None] * len(labels)
+    ids, used = [], set()
+    for hint in hints:
+        identity = hint if isinstance(hint, str) and hint in known and hint not in used else None
+        ids.append(identity)
+        if identity:
+            used.add(identity)
+    matches = defaultdict(deque)
+    for identity, label in existing:
+        if identity not in used:
+            matches[label].append(identity)
+    return [identity or (matches[label].popleft() if hint != '' and matches[label] else secrets.token_hex(16))
+            for identity, label, hint in zip(ids, labels, hints)]
+
+
 def define_model(db):
     class BookingPreparationPack(db.Model):
         booking_id = db.Column(db.Integer, db.ForeignKey('booking.id'), primary_key=True)
@@ -48,6 +99,9 @@ def define_model(db):
         include_dbs = db.Column(db.Boolean, nullable=False, server_default=db.true())
         checklist = db.Column(db.Text)
         checklist_design = db.Column(db.Text)
+        checklist_progress = db.Column(db.Text)
+        checklist_task_ids = db.Column(db.Text)
+        unpublished = db.Column(db.Boolean, nullable=False, server_default=db.false())
 
     return BookingPreparationPack
 
@@ -76,9 +130,82 @@ def ensure_schema(db, *models):
                 connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN checklist_design TEXT')
             if 'include_dbs' in model.__table__.c and 'include_dbs' not in columns:
                 connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN include_dbs BOOLEAN NOT NULL DEFAULT TRUE')
+            if 'checklist_progress' in model.__table__.c and 'checklist_progress' not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN checklist_progress TEXT')
+            if 'checklist_task_ids' in model.__table__.c and 'checklist_task_ids' not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN checklist_task_ids TEXT')
+            if 'unpublished' in model.__table__.c and 'unpublished' not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN unpublished BOOLEAN NOT NULL DEFAULT FALSE')
 
 
 def register(app, db, Pack, Library, Booking, admin_required, current_client):
+    app.jinja_env.globals['party_checklist_rows'] = checklist_rows
+
+    def checklist_state(pack):
+        if not pack or not pack.include_checklist:
+            return None
+        text = pack.checklist or DEFAULT_CHECKLIST
+        tasks = pack_tasks(pack)
+        items = [label for _, label in tasks]
+        revision = sha256(json.dumps(tasks).encode()).hexdigest()
+        saved = json.loads(pack.checklist_progress) if pack.checklist_progress else {}
+        done = saved.get('done', {})
+        completed = [index for index, (identity, label) in enumerate(tasks) if done.get(identity) == label]
+        if 'done' not in saved and saved.get('revision') == sha256('\n'.join(items).encode()).hexdigest():
+            completed = [index for index in saved.get('completed', []) if type(index) is int and 0 <= index < len(tasks)]
+        return dict(items=items, rows=checklist_rows(text), tasks=tasks, revision=revision, completed=completed,
+                    unpublished=pack.unpublished)
+
+    def booking_checklists(booking_ids):
+        packs = Pack.query.filter(Pack.booking_id.in_(booking_ids), Pack.published.is_(True),
+                                  Pack.include_checklist.is_(True))
+        return {pack.booking_id: checklist_state(pack) for pack in packs}
+
+    app.extensions['booking_checklists'] = booking_checklists
+
+    def tasks_for_publish(pack, previous):
+        tasks = pack_tasks(pack)
+        if previous and not pack.checklist_task_ids:
+            labels = [label for _, label in tasks]
+            tasks = list(zip(match_task_ids(labels, previous), labels))
+        return tasks
+
+    def publish_pack(pack):
+        query = Pack.query.filter_by(booking_id=pack.booking_id, published=True)
+        if db.engine.dialect.name == 'sqlite':
+            query.update({Pack.checklist_progress: Pack.checklist_progress}, synchronize_session=False)
+        previous = query.populate_existing().with_for_update().first()
+        before = checklist_state(previous)
+        after = tasks_for_publish(pack, before['tasks'] if before else [])
+        pack.checklist_task_ids = json.dumps([identity for identity, _ in after])
+        done = dict(before['tasks'][index] for index in before['completed']) if before else {}
+        pack.checklist_progress = json.dumps(dict(done={identity: label for identity, label in after
+            if pack.include_checklist and done.get(identity) == label}))
+        pack.unpublished = False
+        db.session.merge(pack)
+
+    def review_pack(draft, published):
+        before = dict(pack_tasks(published)) if published and published.include_checklist else {}
+        after = dict(tasks_for_publish(draft, list(before.items()))) if draft.include_checklist else {}
+        shared = before.keys() & after.keys()
+        return dict(added=[label for identity, label in after.items() if identity not in before],
+                    removed=[label for identity, label in before.items() if identity not in after],
+                    edited=[(before[identity], label) for identity, label in after.items()
+                            if identity in before and before[identity] != label],
+                    reordered=[identity for identity in before if identity in shared] !=
+                              [identity for identity in after if identity in shared],
+                    layout_changed=bool(published and draft.include_checklist and published.include_checklist and
+                        ([row for row in checklist_rows(draft.checklist or DEFAULT_CHECKLIST) if row[0] != 'task'] !=
+                         [row for row in checklist_rows(published.checklist or DEFAULT_CHECKLIST) if row[0] != 'task']
+                         or checklist_design(draft.checklist_design) != checklist_design(published.checklist_design))))
+
+    def publish_token(draft, published):
+        def version(pack):
+            return [pack.insurance_filename, sha256(pack.insurance).hexdigest(), pack.include_checklist,
+                    pack.include_dbs, pack.checklist, pack.checklist_design, pack.checklist_task_ids,
+                    pack.unpublished] if pack else None
+        return sha256(json.dumps([draft.booking_id, version(draft), version(published)]).encode()).hexdigest()
+
     def csrf_token():
         token = session.setdefault('client_csrf', secrets.token_urlsafe(32))
         if request.method == 'POST' and not secrets.compare_digest(token, request.form.get('csrf_token', '')):
@@ -97,7 +224,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         if len(text) > 4000:
             raise ValueError('Keep the checklist to 4,000 characters or fewer.')
         items = [item.strip() for item in text.splitlines() if item.strip()]
-        if not items and request.form.get('include_checklist') == 'yes':
+        if not checklist_tasks('\n'.join(items)) and request.form.get('include_checklist') == 'yes':
             raise ValueError('Enter at least one item to include the party checklist.')
         return '\n'.join(items)
 
@@ -120,9 +247,9 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         if pack.insurance_filename:
             files.append(('Insurance - ' + pack.insurance_filename, None))
         if pack.include_checklist:
-            items = (pack.checklist or DEFAULT_CHECKLIST).splitlines()
+            rows = checklist_rows(pack.checklist or DEFAULT_CHECKLIST)
             sheet = app.jinja_env.get_template('party_checklist_print.html')
-            files.append(('Party checklist.html', sheet.render(design=checklist_design(pack.checklist_design), items=items)))
+            files.append(('Party checklist.html', sheet.render(design=checklist_design(pack.checklist_design), rows=rows)))
         return files
 
     def download(booking, pack):
@@ -158,11 +285,12 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         include_insurance = 'insurance' in selections
         if include_insurance and (source is None or not source.insurance_filename):
             raise ValueError('The insurance document is unavailable. Review the event pack before confirming.')
-        db.session.merge(Pack(booking_id=booking_id, published=True,
+        publish_pack(Pack(booking_id=booking_id, published=True,
                               insurance_filename=source.insurance_filename if include_insurance else '',
                               insurance=source.insurance if include_insurance else b'',
                               checklist=source.checklist if source else None,
                               checklist_design=source.checklist_design if source else None,
+                              checklist_task_ids=getattr(source, 'checklist_task_ids', None),
                               include_checklist='checklist' in selections, include_dbs='dbs' in selections))
 
     app.extensions['publish_confirmation_pack'] = publish_confirmation_pack
@@ -204,7 +332,9 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                     return redirect(url_for('admin_booking_pack_library', booking_id=booking.id))
                 db.session.merge(Pack(booking_id=booking.id, published=False, insurance_filename=library.insurance_filename,
                                       insurance=library.insurance, include_checklist=library.include_checklist,
-                                      checklist=library.checklist, checklist_design=library.checklist_design))
+                                      checklist=library.checklist, checklist_design=library.checklist_design,
+                                      checklist_task_ids=json.dumps(match_task_ids(checklist_tasks(library.checklist or DEFAULT_CHECKLIST),
+                                          pack_tasks(db.session.get(Pack, (booking.id, True)))))))
                 db.session.commit()
                 flash('Library pack assigned as a draft. Preview it before publishing.', 'success')
                 return redirect(url_for('admin_booking_pack', booking_id=booking.id))
@@ -222,6 +352,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         booking = (query.with_for_update() if request.method == 'POST' else query).first_or_404()
         draft = db.session.get(Pack, (booking_id, False))
         published = db.session.get(Pack, (booking_id, True))
+        candidate = draft or (published if published and published.unpublished else None)
         csrf = csrf_token()
         if request.method == 'POST':
             action = request.form.get('action')
@@ -229,6 +360,10 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                 try:
                     checklist = read_checklist(draft.checklist if draft else None)
                     design = checklist_design(draft.checklist_design if draft else None, request.form)
+                    hints = json.loads(request.form.get('checklist_task_ids') or '[]')
+                    if not isinstance(hints, list):
+                        raise ValueError('Reload the checklist editor before saving.')
+                    ids = match_task_ids(checklist_tasks(checklist), pack_tasks(draft or published), hints)
                 except ValueError as error:
                     flash(str(error), 'error')
                     return redirect(url_for('admin_booking_pack', booking_id=booking_id))
@@ -245,16 +380,20 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                     return redirect(url_for('admin_booking_pack', booking_id=booking_id))
                 db.session.merge(Pack(booking_id=booking_id, published=False, insurance_filename=filename,
                                       insurance=content, include_checklist=request.form.get('include_checklist') == 'yes',
-                                      checklist=checklist, checklist_design=json.dumps(design)))
+                                      checklist=checklist, checklist_design=json.dumps(design), checklist_task_ids=json.dumps(ids)))
                 flash('Draft saved.', 'success')
-            elif action == 'publish' and draft:
-                db.session.merge(Pack(booking_id=booking_id, published=True, insurance_filename=draft.insurance_filename,
-                                      insurance=draft.insurance, include_checklist=draft.include_checklist,
-                                      checklist=draft.checklist, checklist_design=draft.checklist_design))
+            elif action == 'publish' and candidate:
+                if request.form.get('publish_token') != publish_token(candidate, published):
+                    flash('Review the latest draft before publishing.', 'error')
+                    return redirect(url_for('admin_booking_pack', booking_id=booking_id, review='yes') + '#publish-review')
+                publish_pack(Pack(booking_id=booking_id, published=True, insurance_filename=candidate.insurance_filename,
+                                  insurance=candidate.insurance, include_checklist=candidate.include_checklist, include_dbs=candidate.include_dbs,
+                                  checklist=candidate.checklist, checklist_design=candidate.checklist_design,
+                                  checklist_task_ids=candidate.checklist_task_ids))
                 flash('Event pack published to the client portal.', 'success')
             elif action == 'unpublish' and published:
-                db.session.delete(published)
-                flash('Event pack removed from the client portal.', 'success')
+                published.unpublished = True
+                flash('Event pack hidden from the client portal. Checklist progress was kept.', 'success')
             else:
                 abort(400)
             db.session.commit()
@@ -264,21 +403,74 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         if request.args.get('preview') == 'published' and published:
             return download(booking, published)
         details = booking_details(booking) if draft or published else None
+        reviewing = candidate and request.args.get('review') == 'yes'
         response = app.make_response(render_template('admin_booking_pack.html', booking=booking, draft=draft,
             published=published, csrf=csrf, checklist=draft.checklist if draft and draft.checklist is not None else DEFAULT_CHECKLIST,
+            task_ids=[identity for identity, _ in pack_tasks(draft)],
+            pack_review=review_pack(candidate, published) if reviewing else None,
+            publish_token=publish_token(candidate, published) if reviewing else None,
+            checklist_progress=checklist_state(published),
             design=checklist_design(draft.checklist_design if draft else None),
             draft_files=pack_files(details, draft) if draft else [],
             published_files=pack_files(details, published) if published else []))
         response.headers['Cache-Control'] = 'private, no-store'
         return response
 
-    @app.get('/client/bookings/<int:booking_id>/event-pack')
-    def client_booking_pack(booking_id):
+    def owned_published_pack(booking_id):
         account = current_client()
         if not account:
             abort(404)
         booking = Booking.query.filter(Booking.id == booking_id, db.func.lower(Booking.email) == account.email).first_or_404()
-        pack = db.get_or_404(Pack, (booking_id, True))
+        pack = available_pack(booking_id)
+        if not pack:
+            abort(404)
+        return booking, pack
+
+    def available_pack(booking_id):
+        pack = db.session.get(Pack, (booking_id, True))
+        return pack if pack and not pack.unpublished else None
+
+    @app.get('/client/bookings/<int:booking_id>/event-pack')
+    def client_booking_pack(booking_id):
+        booking, pack = owned_published_pack(booking_id)
         return download(booking, pack)
 
-    app.extensions['has_published_booking_pack'] = lambda booking_id: db.session.get(Pack, (booking_id, True)) is not None
+    @app.route('/client/bookings/<int:booking_id>/party-checklist', methods=['GET', 'POST'])
+    def client_party_checklist(booking_id):
+        booking, pack = owned_published_pack(booking_id)
+        if request.method == 'POST':
+            token = session.get('client_csrf', '')
+            if not token or not secrets.compare_digest(token.encode(), request.headers.get('X-CSRF-Token', '').encode()):
+                abort(400)
+            query = Pack.query.filter_by(booking_id=booking.id, published=True, unpublished=False)
+            if db.engine.dialect.name == 'sqlite':
+                query.update({Pack.checklist_progress: Pack.checklist_progress}, synchronize_session=False)
+            pack = query.populate_existing().with_for_update().first_or_404()
+        progress = checklist_state(pack)
+        if progress is None:
+            abort(404)
+        if request.method == 'POST':
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict):
+                abort(400)
+            if payload.get('revision') != progress['revision']:
+                return jsonify(error='The checklist has changed. Reload the page before updating it.'), 409
+            index, checked = payload.get('item'), payload.get('checked')
+            if type(index) is not int or not 0 <= index < len(progress['items']) or type(checked) is not bool:
+                abort(400)
+            completed = set(progress['completed'])
+            if checked:
+                completed.add(index)
+            else:
+                completed.discard(index)
+            pack.checklist_progress = json.dumps(dict(done=dict(progress['tasks'][index] for index in sorted(completed))))
+            db.session.commit()
+            response = jsonify(completed=sorted(completed))
+        else:
+            response = app.make_response(render_template('party_checklist_print.html', booking=booking, interactive=True,
+                csrf=csrf_token(), revision=progress['revision'], completed=progress['completed'],
+                design=checklist_design(pack.checklist_design), items=progress['items'], rows=progress['rows']))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+
+    app.extensions['published_booking_pack'] = available_pack

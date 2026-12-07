@@ -1,11 +1,26 @@
 {% include '_party_checklist_styles.html' %}
 <fieldset data-party-designer>
     <legend>Design the party checklist</legend>
+    <input type="hidden" name="checklist_task_ids" value="{{ task_ids|default([])|tojson|forceescape }}">
     <div class="party-designer">
         <div class="party-designer-controls">
+            <div data-party-rows hidden>
+                <p class="party-editor-help">Drag rows or use the arrows. Moving a section also moves its tasks and notes.</p>
+                <div class="party-editor-actions">
+                    <button class="btn" type="button" data-add-row="task">Add task</button>
+                    <button class="btn" type="button" data-add-row="heading">Add section</button>
+                    <button class="btn" type="button" data-add-row="note">Add note</button>
+                </div>
+                <ol class="party-editor-rows" data-party-row-list></ol>
+                <p role="status" data-party-editor-status></p>
+            </div>
+            <details><summary>Bulk edit or paste text</summary>
+                <p>Use one task per line. Start a heading with <code># </code> or a note with <code>&gt; </code>.</p>
+                <label>Checklist text <textarea name="checklist" rows="7" maxlength="4000">{{ checklist }}</textarea></label>
+            </details>
+            <details><summary>Title, layout and styling</summary>
             <label>Title <input name="design_title" maxlength="80" value="{{ design.title }}"></label>
             <label>Introduction <input name="design_subtitle" maxlength="160" value="{{ design.subtitle }}"></label>
-            <label>Checklist items, one per line <textarea name="checklist" rows="7" maxlength="4000">{{ checklist }}</textarea></label>
             <label>Footer <input name="design_footer" maxlength="100" value="{{ design.footer }}"></label>
             <div class="party-designer-options">
                 <label>Accent colour <input type="color" name="design_accent" value="{{ design.accent }}"></label>
@@ -19,9 +34,10 @@
                 </select></label>
                 {% endfor %}
             </div>
+            </details>
         </div>
         <div class="party-paper-preview" aria-label="Live checklist preview">
-            {% with items=checklist.splitlines() %}{% include '_party_checklist_sheet.html' %}{% endwith %}
+            {% with rows=party_checklist_rows(checklist) %}{% include '_party_checklist_sheet.html' %}{% endwith %}
         </div>
     </div>
 </fieldset>

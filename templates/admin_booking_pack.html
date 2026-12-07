@@ -39,25 +39,50 @@
         <h3>Draft preview</h3>
         {{ preview_files(draft_files) }}
         <p><a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='draft') }}">Download draft ZIP</a></p>
-        <form method="post">
-            <input type="hidden" name="csrf_token" value="{{ csrf }}">
-            <button class="btn primary" name="action" value="publish">{{ 'Publish updated pack' if published else 'Publish to client portal' }}</button>
-        </form>
+        {% if not pack_review %}<a class="btn primary" href="{{ url_for('admin_booking_pack', booking_id=booking.id, review='yes', _anchor='publish-review') }}">Review and publish</a>{% endif %}
     {% endif %}
 </section>
+{% if pack_review %}
+        <section id="publish-review" class="panel" aria-labelledby="publish-review-title">
+            <h3 id="publish-review-title">Review before publishing</h3>
+            <p>Completed ticks carry over for tasks whose wording stays the same. Added or edited tasks start unchecked.</p>
+            {% for key, heading in [('added', 'Added tasks'), ('edited', 'Edited tasks'), ('removed', 'Removed tasks')] %}
+            {% if pack_review[key] %}
+            <h4>{{ heading }}</h4>
+            <ul>{% for item in pack_review[key] %}<li>{% if key == 'edited' %}<del>{{ item[0] }}</del> → {{ item[1] }}{% else %}{{ item }}{% endif %}</li>{% endfor %}</ul>
+            {% endif %}
+            {% endfor %}
+            {% if pack_review.reordered %}<p>The order of existing tasks has changed.</p>{% endif %}
+            {% if pack_review.layout_changed %}<p>Checklist headings, notes or styling have changed.</p>{% endif %}
+            {% if not (pack_review.added or pack_review.edited or pack_review.removed or pack_review.reordered or pack_review.layout_changed) %}<p>No checklist changes.</p>{% endif %}
+            <form method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <input type="hidden" name="publish_token" value="{{ publish_token }}">
+                <button class="btn primary" name="action" value="publish">{{ 'Republish pack' if published and published.unpublished else 'Publish updated pack' if published else 'Publish to client portal' }}</button>
+            </form>
+        </section>
+{% endif %}
 {% if published %}
 <section class="panel">
-    <h2>Published pack</h2>
+    <h2>{{ 'Unpublished pack' if published.unpublished else 'Published pack' }}</h2>
+    {% include '_admin_checklist_progress.html' %}
+    {% if published.unpublished %}
+    <p>This pack is hidden from the client portal. Saved checklist progress is retained.</p>
+    {% if not draft and not pack_review %}<a class="btn primary" href="{{ url_for('admin_booking_pack', booking_id=booking.id, review='yes', _anchor='publish-review') }}">Review and republish</a>{% endif %}
+    {% else %}
     <p>The client can download this version from their booking. Saving a draft keeps this version available.</p>
+    {% endif %}
     <details>
-        <summary>Preview published pack</summary>
+        <summary>Preview {{ 'saved' if published.unpublished else 'published' }} pack</summary>
         {{ preview_files(published_files) }}
     </details>
-    <a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='published') }}">Download published pack</a>
+    <a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='published') }}">Download {{ 'saved' if published.unpublished else 'published' }} pack</a>
+    {% if not published.unpublished %}
     <form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
         <button class="btn" name="action" value="unpublish">Unpublish pack</button>
     </form>
+    {% endif %}
 </section>
 {% endif %}
 {% endblock %}

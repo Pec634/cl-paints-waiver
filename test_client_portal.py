@@ -64,6 +64,122 @@ class ClientPortalTest(unittest.TestCase):
         main.db.session.commit()
         return booking
 
+    def test_published_checklist_progress_is_saved_and_visible_on_the_admin_booking(self):
+        account = self.signup()
+        booking = self.booking(account.email, status='Accepted')
+        pack = main.BookingPreparationPack(booking_id=booking.id, published=True,
+            insurance_filename='', insurance=b'', include_checklist=True,
+            checklist='# Event planning\nSend parking details\n> Bring a copy of the schedule\nCheck the timings')
+        main.db.session.add(pack)
+        main.db.session.commit()
+        path = f'/client/bookings/{booking.id}/party-checklist'
+        self.assertIn(path.encode(), self.client.get(f'/client/bookings/{booking.id}').data)
+        page = self.client.get(path)
+        self.assertIn(b'<h2>Event planning</h2>', page.data)
+        self.assertIn(b'<p>Bring a copy of the schedule</p>', page.data)
+        self.assertEqual(page.data.count(b'type="checkbox"'), 2)
+        revision = re.search(rb'data-checklist-revision="([^"]+)"', page.data).group(1).decode()
+        headers = {'X-CSRF-Token': self.csrf()}
+        change = dict(revision=revision, item=0, checked=True)
+        self.assertEqual(self.client.post(path, json=change).status_code, 400)
+        self.assertEqual(main.app.test_client().post(path, json=change, headers=headers).status_code, 404)
+        self.assertEqual(self.client.post(path, json=change, headers=headers).json, {'completed': [0]})
+        self.assertIn(b'1 of 2 complete', self.client.get(path).data)
+        self.assertEqual(self.client.post(path, json=dict(change, item=1), headers=headers).json, {'completed': [0, 1]})
+        self.assertEqual(self.client.post(path, json=dict(change, checked=False), headers=headers).json, {'completed': [1]})
+
+        admin = main.app.test_client()
+        with admin.session_transaction() as state:
+            state['admin_authenticated'] = True
+        for admin_path in ('/admin/bookings', f'/admin/bookings/{booking.id}/event-pack'):
+            markup = admin.get(admin_path).data
+            self.assertIn(b'1 of 2 complete', markup)
+            self.assertIn(b'<strong>Complete</strong>', markup)
+            self.assertIn(b'Check the timings', markup)
+        pack.checklist = 'New task'
+        main.db.session.commit()
+        self.assertEqual(self.client.post(path, json=change, headers=headers).status_code, 409)
+        self.assertIn(b'0 of 1 complete', self.client.get(path).data)
+
+    def test_unpublishing_keeps_ticks_and_blocks_client_access_until_republished(self):
+        booking = self.booking(self.signup().email, status='Accepted')
+        main.db.session.add(main.BookingPreparationPack(booking_id=booking.id, published=True,
+            insurance_filename='', insurance=b'', include_checklist=True, checklist='Keep this tick'))
+        main.db.session.commit()
+        booking_path = f'/client/bookings/{booking.id}'
+        checklist = booking_path + '/party-checklist'
+        page = self.client.get(checklist)
+        revision = re.search(rb'data-checklist-revision="([^"]+)"', page.data).group(1).decode()
+        headers = {'X-CSRF-Token': self.csrf()}
+        change = dict(revision=revision, item=0, checked=True)
+        self.assertEqual(self.client.post(checklist, headers=headers, json=change).json, {'completed': [0]})
+
+        admin = main.app.test_client()
+        with admin.session_transaction() as state:
+            state['admin_authenticated'] = True
+        editor = f'/admin/bookings/{booking.id}/event-pack'
+        admin.get(editor)
+        csrf = self.csrf(admin)
+        self.assertEqual(admin.post(editor, data=dict(action='unpublish', csrf_token=csrf)).status_code, 302)
+        self.assertNotIn(checklist.encode(), self.client.get(booking_path).data)
+        self.assertEqual(self.client.get(booking_path + '/event-pack').status_code, 404)
+        self.assertEqual(self.client.get(checklist).status_code, 404)
+        self.assertEqual(self.client.post(checklist, headers=headers, json=change).status_code, 404)
+        self.assertIn(b'1 of 1 tasks complete', admin.get('/admin/bookings').data)
+        self.assertIn(b'Review and republish', admin.get(editor).data)
+
+        review = admin.get(editor + '?review=yes').data
+        token = re.search(rb'name="publish_token" value="([^"]+)"', review).group(1).decode()
+        self.assertEqual(admin.post(editor, data=dict(action='publish', csrf_token=csrf, publish_token=token)).status_code, 302)
+        self.assertIn(checklist.encode(), self.client.get(booking_path).data)
+        self.assertIn(b'1 of 1 complete', self.client.get(checklist).data)
+
+    def test_checklist_publish_review_preserves_unchanged_tasks_when_reordered(self):
+        from booking_preparation_pack import pack_tasks
+
+        booking = self.booking(self.signup().email, status='Accepted')
+        text = 'Keep this tick\nEdit this task\nRemove this task'
+        for published in (False, True):
+            main.db.session.add(main.BookingPreparationPack(booking_id=booking.id, published=published,
+                insurance_filename='', insurance=b'', include_checklist=True, checklist=text))
+        main.db.session.commit()
+        draft = main.db.session.get(main.BookingPreparationPack, (booking.id, False))
+        keep, edit, _ = [identity for identity, _ in pack_tasks(draft)]
+        checklist = f'/client/bookings/{booking.id}/party-checklist'
+        page = self.client.get(checklist)
+        revision = re.search(rb'data-checklist-revision="([^"]+)"', page.data).group(1).decode()
+        headers = {'X-CSRF-Token': self.csrf()}
+        for item in range(3):
+            self.assertEqual(self.client.post(checklist, headers=headers,
+                json=dict(revision=revision, item=item, checked=True)).status_code, 200)
+
+        admin = main.app.test_client()
+        with admin.session_transaction() as state:
+            state['admin_authenticated'] = True
+        editor = f'/admin/bookings/{booking.id}/event-pack'
+        admin.get(editor)
+        csrf = self.csrf(admin)
+        save = admin.post(editor, data=dict(action='save', csrf_token=csrf, include_checklist='yes',
+            checklist='# On the day\nEdited wording\nKeep this tick\nA new task',
+            checklist_task_ids=json.dumps([edit, keep, ''])))
+        self.assertEqual(save.status_code, 302)
+        self.assertIn(b'3 of 3 complete', self.client.get(checklist).data)
+        self.assertIn('3 of 3 tasks complete', admin.get('/admin/bookings').get_data(as_text=True))
+
+        review = admin.get(editor + '?review=yes').get_data(as_text=True)
+        for label in ('Added tasks', 'Edited tasks', 'Removed tasks', 'order of existing tasks has changed'):
+            self.assertIn(label, review)
+        self.assertIn('<del>Edit this task</del>', review)
+        token = re.search(r'name="publish_token" value="([^"]+)"', review).group(1)
+        self.assertEqual(admin.post(editor, data=dict(action='publish', csrf_token=csrf)).status_code, 302)
+        self.assertIn(b'3 of 3 complete', self.client.get(checklist).data)
+        self.assertEqual(admin.post(editor, data=dict(action='publish', csrf_token=csrf, publish_token=token)).status_code, 302)
+        updated = self.client.get(checklist).get_data(as_text=True)
+        self.assertIn('1 of 3 complete', updated)
+        self.assertRegex(updated, r'value="1"\s+checked')
+        self.assertNotRegex(updated, r'value="[02]"\s+checked')
+        self.assertIn('1 of 3 tasks complete', admin.get('/admin/bookings').get_data(as_text=True))
+
     def test_admin_clients_newest_joined_sort(self):
         older = main.ClientAccount(email='older@example.com', first_name='Zoe', last_name='Older',
                                    created_at=datetime(2025, 1, 1))

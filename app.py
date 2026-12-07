@@ -2581,6 +2581,7 @@ def admin_bookings():
         "admin_bookings.html",
         bookings=bookings,
         booking_rows=booking_rows,
+        booking_checklists=app.extensions['booking_checklists']([row['booking'].id for row in booking_rows]),
         pending_acknowledgements=pending_acknowledgements,
         referral_codes=referral_codes,
         booking_filters=filters, active_booking_filter=active_filter, booking_filter_counts=filter_counts,

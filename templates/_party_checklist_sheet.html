@@ -4,7 +4,15 @@
         <p data-sheet-subtitle>{{ design.subtitle }}</p>
     </header>
     <ul class="party-sheet-items" data-sheet-items>
-        {% for item in items %}<li><span class="party-sheet-box" aria-hidden="true"></span><span>{{ item }}</span></li>{% endfor %}
+        {% set task = namespace(index=0) %}
+        {% for kind, item in rows %}
+            <li class="party-sheet-{{ kind }}-row">{% if kind == 'heading' %}<h2>{{ item }}</h2>
+            {% elif kind == 'note' %}<p>{{ item }}</p>
+            {% elif interactive %}
+                <label class="party-sheet-task"><input type="checkbox" value="{{ task.index }}" {% if task.index in completed %}checked{% endif %} disabled><span class="party-sheet-box" aria-hidden="true"></span><span>{{ item }}</span></label>
+            {% else %}<span class="party-sheet-box" aria-hidden="true"></span><span>{{ item }}</span>{% endif %}</li>
+            {% if kind == 'task' %}{% set task.index = task.index + 1 %}{% endif %}
+        {% endfor %}
     </ul>
     <footer data-sheet-footer>{{ design.footer }}</footer>
 </article>

@@ -9,6 +9,8 @@
         @page { size: {{ 'A5' if design.paper == 'a5' else 'A4' }} portrait; margin: 10mm; }
         body { margin:0; padding:1rem; background:#e9e6ed; font-family:system-ui,sans-serif; }
         .party-print-help { max-width:210mm; margin:0 auto .75rem; }
+        .party-print-help nav { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; }
+        .party-print-help button { font:inherit; padding:.45rem .8rem; cursor:pointer; }
         @media print {
             body { padding:0; background:white; }
             .party-print-help { display:none; }
@@ -16,8 +18,22 @@
         }
     </style>
 </head>
-<body>
+<body{% if interactive %} data-checklist-revision="{{ revision }}" data-checklist-csrf="{{ csrf }}"{% endif %}>
+    {% if interactive %}
+    <header class="party-print-help">
+        <nav aria-label="Checklist actions">
+            <a href="{{ url_for('client.booking_detail', booking_id=booking.id) }}">Back to booking</a>
+            <button type="button" data-print-checklist hidden>Print / save as PDF</button>
+            <span data-checklist-progress>{{ completed|length }} of {{ items|length }} complete</span>
+        </nav>
+        <p>Tick off each item as you go. Your progress is saved to this booking and shared with CL Paints.</p>
+        <p><span data-checklist-save-status role="status"></span> <button type="button" data-checklist-retry hidden>Retry saving</button></p>
+        <noscript><p>Enable JavaScript to update your checklist.</p></noscript>
+    </header>
+    <script src="{{ url_for('static', filename='client-party-checklist.js') }}" defer></script>
+    {% else %}
     <p class="party-print-help">Use your browser’s Print option to print this checklist or save it as a PDF.</p>
+    {% endif %}
     {% include '_party_checklist_sheet.html' %}
 </body>
 </html>

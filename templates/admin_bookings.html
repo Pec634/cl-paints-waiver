@@ -99,11 +99,15 @@ Bookings | CL Paints
                             <header class="booking-card-heading">
                                 <div class="booking-card-client"><h3 id="booking-title-{{ booking.id }}" data-search-client>{{ booking.first_name }} {{ booking.last_name }}</h3><small>{{ booking.public_reference }}</small></div>
                                 <div class="booking-card-event"><strong data-search-event>{{ booking.event_type }}<span hidden> {{ booking.event_address }}</span></strong><time datetime="{{ booking.event_date.isoformat() }}">{{ booking.event_date.strftime('%d %b %Y') }}</time></div>
-                                <div class="booking-card-status">{% set badge_status = booking.status %}{% include '_status_badge.html' %}{% if booking_pending_agreement(booking) %}<small>Client signature pending</small>{% endif %}{% if booking.id in pending_acknowledgements %}<small>Awaiting client acknowledgement</small>{% endif %}</div>
+                                <div class="booking-card-status">{% set badge_status = booking.status %}{% include '_status_badge.html' %}{% if booking_pending_agreement(booking) %}<small>Client signature pending</small>{% endif %}{% if booking.id in pending_acknowledgements %}<small>Awaiting client acknowledgement</small>{% endif %}
+                                    {% set progress = booking_checklists.get(booking.id) %}
+                                    {% if progress %}<small>Checklist · {{ progress.completed|length }} of {{ progress['items']|length }} tasks complete{% if progress.unpublished %} · Unpublished{% endif %}</small>{% endif %}
+                                </div>
                             </header>
                             <span hidden data-search-phone>{{ booking.phone }}</span><span hidden data-search-email>{{ booking.email }}</span>
                             <div class="booking-card-actions">
                                 <a class="btn small primary" href="{{ url_for('admin_payments', booking_id=booking.id) }}">Payments &amp; invoices</a>
+                                {% if not staff_portal or staff_can('admin_booking_pack') %}<a class="btn small" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Edit event pack</a>{% endif %}
                                 <details class="booking-detail">
                                     <summary>View booking details</summary><div class="calendar-detail-content">{% include '_admin_booking_details.html' %}</div></details>
                                 <details class="booking-detail booking-manage-detail booking-action-detail">
@@ -162,7 +166,6 @@ Bookings | CL Paints
                                             <form method="post" action="{{ url_for('admin_create_booking_events', booking_id=booking.id) }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="return_to" value="events"><button class="btn small" type="submit">{{ 'View / create linked events' if row.created_events else 'Create event from booking' }}</button></form>
                                             {% endif %}
                                             <a class="btn small" href="{{ url_for('admin_booking_activity', booking_id=booking.id) }}">Activity &amp; date changes</a>
-                                            {% if not staff_portal or staff_can('admin_booking_pack') %}<a class="btn small" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Event pack</a>{% endif %}
                                             {% if booking.status in ['Under Review', 'Awaiting Payment', 'Accepted'] %}<a class="btn small primary" href="{{ url_for('admin_edit_booking', booking_id=booking.id) }}">Edit booking details</a>{% endif %}
                                             <a class="btn small" href="{{ url_for('admin_booking_messages', booking_id=booking.id) }}">Messages{% if booking_message_counts.get(booking.id) %} &middot; {{ booking_message_counts[booking.id] }} unread{% endif %}</a>
                                         </div>

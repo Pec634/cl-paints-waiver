@@ -63,4 +63,9 @@
     .admin .booking-card-actions :is(.btn, .booking-detail > summary), .booking-card-actions .booking-field :is(input, select) { min-height: 44px; }
     .booking-card-actions .booking-manage-form, .booking-card-actions .travel-mileage-fields { grid-template-columns: minmax(0, 1fr); }
     .booking-card-actions .booking-manage-actions .btn { flex: 1 1 180px; }
+    .booking-card-actions { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); }
+    .booking-card-actions > .btn { grid-column:span 3; justify-content:center; }
+    .booking-card-actions > .booking-detail { grid-column:span 2; }
+    .booking-card-actions > .booking-detail[open] { grid-column:1 / -1; }
+    .admin .booking-card-actions > .booking-detail > summary { width:100%; justify-content:center; padding:4px; text-align:center; font-size:.8rem; line-height:1.15; }
 }
