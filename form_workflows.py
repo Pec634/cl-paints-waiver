@@ -166,9 +166,10 @@ def register(app,db,models,Booking,current_client,admin_required,available,recor
         Attempt.query.filter(Attempt.created_at<now-timedelta(days=1)).delete()
         db.session.add(Attempt(source=source)); db.session.commit()
     def visitor(): return session.setdefault('form_visitor',secrets.token_hex(24))
-    def track(form,completed=False):
-        item = Activity.query.filter_by(form_id=form.id,visitor=visitor()).first()
-        if not item: item=Activity(form_id=form.id,visitor=visitor()); db.session.add(item)
+    def track(form,completed=False,visitor_id=None):
+        visitor_id = visitor_id or visitor()
+        item = Activity.query.filter_by(form_id=form.id,visitor=visitor_id).first()
+        if not item: item=Activity(form_id=form.id,visitor=visitor_id); db.session.add(item)
         if completed: item.started=True; item.completed=True
         return item
     def booking_check(form,events,email):

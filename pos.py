@@ -14,6 +14,7 @@ from urllib.error import URLError
 from zoneinfo import ZoneInfo
 
 from flask import abort, flash, has_request_context, redirect, render_template, request, session, url_for, jsonify, Response
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import and_, or_, func, inspect
 from sqlalchemy.exc import IntegrityError
 from email_validator import validate_email, EmailNotValidError
@@ -257,7 +258,7 @@ def parse_items(raw):
         raise ValueError('Add an item with a name, whole quantity and a positive price with at most two decimal places.')
 
 
-def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_email=None, loyalty=None):
+def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_email=None, loyalty=None, *, save_waiver=None):
     from pos_cash_exports import register as register_cash_exports
     register_cash_exports(app, db, Sale, admin_required)
     app.add_template_filter(format_sale_time, 'pos_timestamp')
@@ -364,15 +365,18 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     def search_pattern(value):
         return '%' + value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
 
-    def waiver_search_context():
+    def waiver_search_context(waiver_id=None):
         query = ' '.join(request.args.get('q', '').split())[:150]
         recent = request.args.get('recent') == '1'
         records = Waiver.query.filter(Waiver.is_archived.is_(False), Waiver.status != 'Superseded')
-        if query:
-            records = records.filter(or_(matching_waivers(search_pattern(query)), matching_waiver_names(query)))
-        if recent:
-            records = records.filter(Waiver.signed_date >= datetime.utcnow() - timedelta(hours=24))
-        matches = records.order_by(Waiver.signed_date.desc(), Waiver.id.desc()).limit(30).all() if query or recent else []
+        if waiver_id is not None:
+            matches = records.filter_by(id=waiver_id).all()
+        else:
+            if query:
+                records = records.filter(or_(matching_waivers(search_pattern(query)), matching_waiver_names(query)))
+            if recent:
+                records = records.filter(Waiver.signed_date >= datetime.utcnow() - timedelta(hours=24))
+            matches = records.order_by(Waiver.signed_date.desc(), Waiver.id.desc()).limit(30).all() if query or recent else []
         waiver_people = {waiver.id:(loyalty.people(waiver) if loyalty else list(waiver.participants)) for waiver in matches}
         people = [person for records in waiver_people.values() for person in records]
         def name_matches(first, last):
@@ -398,7 +402,10 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     @app.get('/admin/pos/waivers')
     @admin_required
     def pos_waiver_search():
-        context = waiver_search_context()
+        waiver_id = request.args.get('waiver_id', type=int)
+        if 'waiver_id' in request.args and not (waiver_id and 1 <= waiver_id <= 2_147_483_647):
+            return jsonify(error='Choose a valid waiver.'), 400
+        context = waiver_search_context(waiver_id)
         return jsonify(html=render_template('_pos_waiver_results.html', **context), count=len(context['matches']))
 
     @app.get('/admin/pos/waivers/<int:waiver_id>')
@@ -407,6 +414,48 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         waiver=db.get_or_404(Waiver,waiver_id)
         return render_template('pos_waiver_detail.html',waiver=waiver,status=waiver_status(waiver),
             people=loyalty.people(waiver) if loyalty else waiver.participants)
+
+    def till_event_selection(events, day):
+        linked = session.get('pos_till_event', {})
+        valid_ids = {str(event.id) for event in events}
+        if linked.get('day') != day or (linked.get('id') and linked['id'] not in valid_ids):
+            linked = dict(day=day, id=str(events[0].id) if len(events) == 1 else '', manual=False)
+            session['pos_till_event'] = linked
+        elif not linked.get('manual') and not linked.get('id') and len(events) == 1:
+            linked = dict(day=day, id=str(events[0].id), manual=False)
+            session['pos_till_event'] = linked
+        return linked
+
+    @app.route('/admin/pos/waivers/new', methods=['GET', 'POST'])
+    @admin_required
+    def pos_waiver_new():
+        if save_waiver is None:
+            abort(404)
+        csrf_token = session.setdefault('client_csrf', secrets.token_urlsafe(32))
+        signer = URLSafeTimedSerializer(app.secret_key, salt='pos-waiver:' + csrf_token)
+        day = datetime.now(ZoneInfo('Europe/London')).date().isoformat()
+        events = ledger.events() if ledger else (loyalty.events() if loyalty else [])
+
+        if request.method == 'GET':
+            selected = till_event_selection(events, day)['id']
+            event = next((item for item in events if str(item.id) == selected), None)
+            # The signed reference is unique per form and is also the key for safe retries.
+            reference = f"CLP-W-{day.replace('-', '')}-{secrets.token_hex(7).upper()}"
+            return render_template('waiver.html', current_event=event, pos_waiver=True, client_csrf=csrf_token,
+                pos_waiver_token=signer.dumps([reference, day, selected]),
+                pos_waiver_embedded=request.args.get('embedded') == '1')
+
+        if not secrets.compare_digest(csrf_token.encode(), request.headers.get('X-CSRF-Token', '').encode()):
+            return jsonify(success=False, error='The waiver form has expired. Open a new waiver from the till.'), 400
+        try:
+            reference, opened_day, selected = signer.loads(request.headers.get('X-Waiver-Token', ''), max_age=8 * 60 * 60)
+        except BadSignature:
+            return jsonify(success=False, error='The waiver form has expired. Open a new waiver from the till.'), 400
+        event = next((item for item in events if str(item.id) == selected), None)
+        linked = session.get('pos_till_event', {})
+        if opened_day != day or linked.get('day') != day or selected != linked.get('id') or (selected and not event):
+            return jsonify(success=False, error='The till event changed or closed. Open a new waiver from the till.'), 409
+        return save_waiver(request.get_json(silent=True), event, till_reference=reference)
 
     def sale_destination(sale):
         if sale.method in ('Cash', 'Loyalty'):
@@ -474,15 +523,9 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         public_events = loyalty.events() if loyalty else []
         till_events = ledger.events() if ledger else public_events
         day = datetime.now(ZoneInfo('Europe/London')).date().isoformat()
-        linked = session.get('pos_till_event', {})
-        valid_ids = {str(event.id) for event in till_events}
-        if linked.get('day') != day or (linked.get('id') and linked['id'] not in valid_ids):
-            linked = dict(day=day, id=str(till_events[0].id) if len(till_events)==1 else '', manual=False)
-            session['pos_till_event'] = linked
-        elif not linked.get('manual') and not linked.get('id') and len(till_events)==1:
-            linked = dict(day=day,id=str(till_events[0].id),manual=False)
-            session['pos_till_event']=linked
+        linked = till_event_selection(till_events, day)
         return render_template('admin_pos.html', **search_context,
+            pos_can_create_waiver=save_waiver is not None,
             tile_columns=tile_layout.columns if tile_layout else 2,
             loyalty_events=public_events, loyalty_enabled=bool(loyalty),
             trading_events=till_events, till_event_id=linked['id'],

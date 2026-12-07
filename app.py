@@ -1357,229 +1357,136 @@ def create_waiver(event_id=None):
             "error": "New waiver submissions are currently closed."
         }), 403
 
-    data = request.get_json()
-    if isinstance(data, dict) and account:
-        data['responsible_email'] = account.email
-    if not data:
+    return save_waiver(request.get_json(), current_event, account=account)
+
+
+def save_waiver(data, current_event, *, account=None, till_reference=None):
+    if not isinstance(data, dict) or not data:
         return jsonify({
             "success": False,
             "error": "No waiver data received."
         }), 400
 
-    required_fields = [
-        "responsible_first_name",
-        "responsible_last_name",
-        "responsible_email",
-        "signature_text"
-    ]
+    if till_reference:
+        saved = Waiver.query.filter_by(waiver_reference=till_reference).first()
+        if saved:
+            return waiver_success(saved, from_till=True, deliver=False)
 
-    for field in required_fields:
-        if not str(data.get(field, "")).strip():
+    adult = {}
+    for field, limit in (('responsible_first_name', 100), ('responsible_last_name', 100),
+                         ('responsible_email', 255), ('signature_text', 255)):
+        value = account.email if account and field == 'responsible_email' else data.get(field)
+        if not isinstance(value, str) or not value.strip():
             return jsonify({
                 "success": False,
                 "error": f"Missing required field: {field}"
             }), 400
-
-        participants = data.get("participants", [])
-
-        if not isinstance(participants, list) or not 1 <= len(participants) <= 4:
+        value = value.strip()
+        if len(value) > limit:
             return jsonify({
                 "success": False,
-                "error": "A waiver must contain between 1 and 4 participants."
+                "error": f"Keep {field.replace('_', ' ')} to {limit} characters or fewer."
             }), 400
+        adult[field] = value
 
-        allowed_genders = {
-    "Male",
-    "Female",
-    "Gender Neutral"
-    }
-
-        email = str(
-        data.get("responsible_email", "")
-    ).strip()
-
-    if (
-        "@" not in email
-        or "." not in email.split("@")[-1]
-    ):
+    email = adult['responsible_email']
+    if '@' not in email or '.' not in email.split('@')[-1]:
         return jsonify({
             "success": False,
             "error": "Please enter a valid email address."
         }), 400
+    if till_reference:
+        try:
+            email = validate_email(email, check_deliverability=False).normalized
+        except EmailNotValidError:
+            return jsonify(success=False, error='Please enter a valid email address.'), 400
+        adult['responsible_email'] = email
 
+    participants = data.get('participants')
+    if not isinstance(participants, list) or not 1 <= len(participants) <= 4:
+        return jsonify(success=False, error='A waiver must contain between 1 and 4 participants.'), 400
+
+    people = []
     for person in participants:
-        first_name = str(
-            person.get("first_name", "")
-        ).strip()
-
-        last_name = str(
-            person.get("last_name", "")
-        ).strip()
-
-        age = person.get("age")
-        gender = person.get("gender")
-
-        if not first_name or not last_name:
-            return jsonify({
-                "success": False,
-                "error": "Each participant must have a first and last name."
-            }), 400
-
+        if not isinstance(person, dict):
+            return jsonify(success=False, error='Check the details for each participant.'), 400
+        first_name, last_name = person.get('first_name'), person.get('last_name')
+        if not all(isinstance(name, str) and 1 <= len(name.strip()) <= 100 for name in (first_name, last_name)):
+            return jsonify(success=False, error='Each participant must have a first and last name of up to 100 characters each.'), 400
         try:
-            age = int(age)
-        except (TypeError, ValueError):
-            return jsonify({
-                "success": False,
-                "error": "Each participant must have a valid age."
-            }), 400
+            age = int(person.get('age'))
+        except (TypeError, ValueError, OverflowError):
+            return jsonify(success=False, error='Each participant must have a valid age.'), 400
+        if not 2 <= age <= 120:
+            return jsonify(success=False, error='Participant age must be between 2 and 120.'), 400
+        gender = person.get('gender')
+        if gender not in ('Male', 'Female', 'Gender Neutral'):
+            return jsonify(success=False, error='Invalid participant gender.'), 400
+        people.append(dict(first_name=first_name.strip(), last_name=last_name.strip(), age=age, gender=gender))
 
-        if age < 2 or age > 120:
-            return jsonify({
-                "success": False,
-                "error": "Participant age must be between 2 and 120."
-            }), 400
+    acknowledgements = ('liability_acknowledged', 'responsible_authority', 'responsible_accuracy')
+    if any(data.get(key) is not True for key in acknowledgements):
+        return jsonify(success=False, error='All required declarations must be confirmed.'), 400
+    marketing_consent = data.get('marketing_consent', False)
+    if not isinstance(marketing_consent, bool):
+        return jsonify(success=False, error='Invalid marketing consent value.'), 400
 
-        if gender not in allowed_genders:
-            return jsonify({
-                "success": False,
-                "error": "Invalid participant gender."
-            }), 400
+    try:
+        terms_snapshot = TERMS_TEMPLATE_PATH.read_text(encoding='utf-8')
+    except OSError:
+        return jsonify(success=False, error='The waiver terms could not be loaded. Please try again.'), 500
 
-        person["first_name"] = first_name
-        person["last_name"] = last_name
-        person["age"] = age
-        person["gender"] = gender
+    now = datetime.now()
+    reference = till_reference
+    while not reference:
+        candidate = f'CLP-W-{now:%Y%m%d}-{secrets.token_hex(2).upper()}'
+        if not Waiver.query.filter_by(waiver_reference=candidate).first():
+            reference = candidate
 
-        required_acknowledgements = [
-            "liability_acknowledged",
-            "responsible_authority",
-            "responsible_accuracy"
-        ]
-
-    for acknowledgement in required_acknowledgements:
-        if data.get(acknowledgement) is not True:
-            return jsonify({
-                "success": False,
-                "error": "All required declarations must be confirmed."
-            }), 400
-
-        marketing_consent = data.get("marketing_consent", False)
-
-        if not isinstance(marketing_consent, bool):
-            return jsonify({
-                "success": False,
-                "error": "Invalid marketing consent value."
-            }), 400
-
-        now = datetime.now()
-        expiry = now + relativedelta(months=12)
-
-        while True:
-            waiver_reference = (
-                f"CLP-W-{now.strftime('%Y%m%d')}-"
-                f"{secrets.token_hex(2).upper()}"
-            )
-
-            existing_waiver = Waiver.query.filter_by(
-                waiver_reference=waiver_reference
-            ).first()
-
-            if existing_waiver is None:
-                break
-            
-        try:
-            terms_snapshot = TERMS_TEMPLATE_PATH.read_text(
-                encoding="utf-8"
-            )
-        except OSError:
-            return jsonify({
-                "success": False,
-                "error": "The waiver terms could not be loaded. Please try again."
-            }), 500
-
-        customer = Customer.query.filter(
-        db.func.lower(Customer.email) == email.lower()
-        ).first()
-
+    try:
+        customer = Customer.query.filter(db.func.lower(Customer.email) == email.lower()).first()
         if not customer:
-            customer = Customer(
-                customer_number=generate_customer_number(),
-                first_name=str(
-                    data.get("responsible_first_name", "")
-                ).strip(),
-                last_name=str(
-                    data.get("responsible_last_name", "")
-                ).strip(),
-                email=email,
-                email_verified=False
-            )
-
+            customer = Customer(customer_number=generate_customer_number(), first_name=adult['responsible_first_name'],
+                                last_name=adult['responsible_last_name'], email=email, email_verified=False)
             db.session.add(customer)
-            db.session.flush()
-
-
-    
+        event_name = current_event.name if current_event else ('Till waiver' if till_reference else 'Account waiver')
         waiver = Waiver(
-            customer_id=customer.id,
-            waiver_reference=waiver_reference,
-            responsible_first_name=data["responsible_first_name"],
-            responsible_last_name=data["responsible_last_name"],
-            responsible_email=data["responsible_email"],
+            customer=customer,
+            waiver_reference=reference,
             responsible_account_id=account.id if account else None,
             signed_date=now,
-            expiry_date=expiry,
-            status="Valid",
-            event_name=current_event.name if current_event else 'Account waiver',
+            expiry_date=now + relativedelta(months=12),
+            status='Valid',
+            event_name=event_name,
             event_date=current_event.event_date if current_event else None,
             marketing_consent=marketing_consent,
             terms_version=TERMS_VERSION,
             terms_snapshot=terms_snapshot,
-            liability_acknowledged=data.get(
-            "liability_acknowledged",
-            False
-        ),
-        responsible_authority=data.get(
-            "responsible_authority",
-            False
-        ),
-        responsible_accuracy=data.get(
-            "responsible_accuracy",
-            False
-        ),
-        signature_text=data["signature_text"]
-    )
-
-    db.session.add(waiver)
-    db.session.flush()
-
-    for person in data.get("participants", []):
-        participant = Participant(
-            waiver_id=waiver.id,
-            first_name=person["first_name"],
-            last_name=person["last_name"],
-            age=person["age"],
-            gender=person["gender"]
+            liability_acknowledged=True,
+            responsible_authority=True,
+            responsible_accuracy=True,
+            **adult,
         )
-
-        db.session.add(participant)
-
-    try:
+        waiver.participants = [Participant(**person) for person in people]
+        db.session.add(waiver)
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
+        if till_reference:
+            saved = Waiver.query.filter_by(waiver_reference=till_reference).first()
+            if saved:
+                return waiver_success(saved, from_till=True, deliver=False)
         return jsonify({
             "success": False,
             "error": "The waiver could not be saved. Please try again."
         }), 500
 
-    participant_names = ", ".join(
-    f"{person.first_name} {person.last_name}"
-    for person in waiver.participants
-)
+    return waiver_success(waiver, from_till=bool(till_reference))
 
-    confirmation_subject = (
-        f"CL Paints Waiver Confirmation - {waiver.public_reference}"
-    )
+
+def waiver_success(waiver, *, from_till, deliver=True):
+    participant_names = ', '.join(f'{person.first_name} {person.last_name}' for person in waiver.participants)
+    confirmation_subject = f'CL Paints Waiver Confirmation - {waiver.public_reference}'
 
     confirmation_body = f"""
 Hello {waiver.responsible_first_name},
@@ -1602,26 +1509,27 @@ www.clpaints.com
 info@clpaints.com
 """
 
-    try:
-        send_portal_email({
-            "from": "CL Paints <info@clpaints.com>",
-            "to": [waiver.responsible_email],
-            "subject": confirmation_subject,
-            "text": confirmation_body
-        })
-    except Exception as email_error:
-        print(
-            "Waiver confirmation email failed:",
-            email_error
-        )
+    if deliver:
+        try:
+            send_portal_email({
+                "from": "CL Paints <info@clpaints.com>",
+                "to": [waiver.responsible_email],
+                "subject": confirmation_subject,
+                "text": confirmation_body
+            })
+        except Exception as email_error:
+            print("Waiver confirmation email failed:", email_error)
 
-    return jsonify({
+    result = {
         "success": True,
         "waiver_reference": waiver.public_reference,
         "legacy_waiver_reference": waiver.waiver_reference,
         "confirmation_subject": confirmation_subject,
         "confirmation_body": confirmation_body
-    })
+    }
+    if from_till:
+        result['waiver_id'] = waiver.id
+    return jsonify(result)
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
@@ -3528,7 +3436,8 @@ app.extensions['pos_access'] = pos_access
 pos_access.register()
 from portal_passkeys import register as register_passkeys
 register_passkeys(app, db, PortalPasskey, PasskeyChallenge, ClientAccount, ClientLoginEvent, pos_staff_models[0], get_current_client)
-register_pos(app, db, PosSale, Waiver, Participant, pos_access.required, PosProduct, send_client_email, pos_loyalty)
+register_pos(app, db, PosSale, Waiver, Participant, pos_access.required, PosProduct, send_client_email, pos_loyalty,
+    save_waiver=save_waiver)
 from pos import reader_transaction as pos_reader_transaction
 register_refunds(app, db, PosSale, PosRefund, pos_access.required, pos_reader_transaction, send_client_email)
 from pos_operations import register as register_pos_operations
@@ -3581,7 +3490,8 @@ register_kiosk(app, db, KioskSession, BusinessSetting, Event, Waiver, get_curren
     lambda *args: send_client_email(*args))
 
 app.extensions['booking_schedule'] = booking_schedule_events
-register_native_forms(app, db, native_form_models, ClientAccount, Booking, get_current_client, admin_required, lambda *args: send_client_email(*args))
+register_native_forms(app, db, native_form_models, ClientAccount, Booking, get_current_client, admin_required,
+    lambda *args: send_client_email(*args), Waiver)
 from staff_reports import register as register_staff_reports
 register_staff_reports(app, db, staff_report_models, admin_required)
 

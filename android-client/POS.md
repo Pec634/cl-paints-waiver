@@ -40,11 +40,11 @@ records. The existing client app remains a separate application.
   Matches show names, linked email, waiver reference, consent status and participant
   selection. Choose a valid waiver to link it. Click outside, Close or Escape to
   dismiss results; Arrow Down moves from the search field to a result.
-- On phones and smaller tablets, the till uses full-width Items, History
-  and Basket views with fixed bottom navigation, basket count and total. The
-  Waivers shortcut opens the search field within the basket. Linking
-  a waiver returns to Items; searches, the basket and checkout identity survive
-  switching views. Larger screens retain the side-by-side workspace.
+- The Item library, Basket and Sale history share the same workspace on phones
+  and desktop. On narrow screens the panels stack in that order. When the screen
+  is wide enough, the library and history sit beside the basket. In-page
+  shortcuts on narrow screens jump to each panel, and Waivers opens the search
+  field in the basket. The Basket shortcut shows the current item count and total.
 - Basket lines have plus/minus quantity controls and item tiles show the quantity
   already added. Event, loyalty and email receipt options expand in the basket;
   the **Till event** bar above the basket links the till to one event for both cash-up

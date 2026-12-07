@@ -67,8 +67,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (app) {
         const steps = [...app.querySelectorAll(".step")];
         const peopleChoices = [...app.querySelectorAll("button[data-count]")];
+        const posWaiver = app.hasAttribute("data-pos-waiver-token");
+        const submitError = document.getElementById("posWaiverSubmitError");
 
         let currentStep = 1;
+        let submitting = false;
 
         let participantCount = 0;
 
@@ -274,8 +277,84 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 }
 
+        function showSubmitError(message) {
+            if (!submitError) {
+                alert(message);
+                return;
+            }
+            submitError.textContent = message;
+            submitError.hidden = false;
+            submitError.focus();
+        }
+
+        async function submitWaiver(button) {
+            const eventId = app.dataset.eventId;
+            const submitUrl = app.dataset.submitUrl || (eventId ? `/api/waivers/event/${eventId}` : '');
+            if (!submitUrl) {
+                showSubmitError("The event could not be identified. Please use the waiver link provided for your event.");
+                return false;
+            }
+
+            const failureMessage = "There was a problem submitting the waiver. Please try again.";
+            const headers = {
+                "Content-Type": "application/json",
+                "X-CSRF-Token": app.dataset.csrfToken || ''
+            };
+            if (posWaiver) {
+                headers.Accept = "application/json";
+                headers["X-Waiver-Token"] = app.dataset.posWaiverToken;
+            }
+            if (submitError) submitError.hidden = true;
+            submitting = true;
+            button.disabled = true;
+            button.setAttribute("aria-busy", "true");
+            try {
+                const response = await fetch(submitUrl, {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify(buildWaiverData())
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) {
+                    showSubmitError(posWaiver && typeof result.error === "string" ? result.error : failureMessage);
+                    return false;
+                }
+
+                populateWaiverSummary(result.waiver_reference);
+                if (result.kiosk_redirect) {
+                    window.location.replace(result.kiosk_redirect);
+                    return false;
+                }
+                if (posWaiver) {
+                    const returnLink = document.getElementById("posWaiverReturn");
+                    if (returnLink && result.legacy_waiver_reference) {
+                        const lookupUrl = new URL(returnLink.href);
+                        lookupUrl.searchParams.set("q", result.legacy_waiver_reference);
+                        returnLink.href = lookupUrl;
+                    }
+                    if (app.hasAttribute("data-pos-waiver-embedded") && window.parent !== window) {
+                        window.parent.postMessage({
+                            type: "pos-waiver-created",
+                            waiverId: result.waiver_id,
+                            reference: result.legacy_waiver_reference
+                        }, window.location.origin);
+                    }
+                }
+                return true;
+            } catch (error) {
+                console.error("Waiver submission failed:", error);
+                showSubmitError(failureMessage);
+                return false;
+            } finally {
+                submitting = false;
+                button.disabled = false;
+                button.removeAttribute("aria-busy");
+            }
+        }
+
         app.querySelectorAll(".next").forEach((button) => {
             button.addEventListener("click", async () => {
+                if (submitting) return;
                 const requiredId = button.dataset.requires;
 
                 if (requiredId) {
@@ -375,61 +454,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 const nextStep = steps[currentIndex + 1];
 
-            if (
-    currentStep === 3 &&
-    Number(nextStep?.dataset.step) === 4
-) {
-    const waiverData = buildWaiverData();
-
-    try {
-        const waiverApp = document.getElementById("waiverApp");
-        const eventId = waiverApp?.dataset.eventId;
-        const submitUrl = waiverApp?.dataset.submitUrl || (eventId ? `/api/waivers/event/${eventId}` : '');
-
-        if (!submitUrl) {
-            alert("The event could not be identified. Please use the waiver link provided for your event.");
-            return;
-        }
-
-        const response = await fetch(submitUrl, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "X-CSRF-Token": waiverApp.dataset.csrfToken || ''
-            },
-            body: JSON.stringify(waiverData)
-        });
-
-        const result = await response.json();
-
-        if (!response.ok || !result.success) {
-            alert(
-                "There was a problem submitting the waiver. Please try again."
-            );
-            return;
-        }
-
-        console.log(
-            "Waiver saved successfully:",
-            result.waiver_reference
-        );
-
-        populateWaiverSummary(result.waiver_reference);
-        if (result.kiosk_redirect) {
-            window.location.replace(result.kiosk_redirect);
-            return;
-        }
-
-    } catch (error) {
-        console.error("Waiver submission failed:", error);
-
-        alert(
-            "There was a problem submitting the waiver. Please try again."
-        );
-
-        return;
-    }
-}
+                if (currentStep === 3 && Number(nextStep?.dataset.step) === 4) {
+                    const saved = await submitWaiver(button);
+                    if (!saved) return;
+                }
 
                 if (nextStep) {
                     showStep(Number(nextStep.dataset.step));
@@ -439,6 +467,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         app.querySelectorAll(".back").forEach((button) => {
             button.addEventListener("click", () => {
+                if (submitting) return;
                 const currentIndex = steps.findIndex(
                     (step) => Number(step.dataset.step) === currentStep
                 );
@@ -494,7 +523,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         data-field="firstName"
                         value="${escapeHtml(person.firstName)}"
                         placeholder="First name"
-                        autocomplete="given-name"
+                        autocomplete="${posWaiver ? 'off' : 'given-name'}"
                     >
                 </label>
 
@@ -505,7 +534,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         data-field="lastName"
                         value="${escapeHtml(person.lastName)}"
                         placeholder="Last name"
-                        autocomplete="family-name"
+                        autocomplete="${posWaiver ? 'off' : 'family-name'}"
                     >
                 </label>
 

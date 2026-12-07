@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}Giveaway entry | CL Paints{% endblock %}
+{% block brand_footer %}{% endblock %}
+{% block body %}
+<link rel="stylesheet" href="{{ url_for('static', filename='pos.css') }}">
+<main id="portal-main" class="pos-giveaway-page{% if embedded %} pos-giveaway-embedded{% endif %}">
+  {% if not embedded %}<a class="btn" href="{{ url_for('pos_home') }}">Back to till</a>{% endif %}
+  <section class="panel">
+    <h1>{{ form.title if form else 'Enter giveaway' }}</h1>
+    {% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}
+    {% if result == 'entered' %}
+      <p class="booking-admin-notice" role="status"><strong>Giveaway entry saved.</strong>{% if entry_id %} Reference F-{{ entry_id }}.{% endif %}</p>
+    {% elif result == 'duplicate' %}
+      <p class="booking-admin-notice" role="status">This responsible adult has already entered this giveaway.</p>
+    {% else %}
+      {% if adult %}
+      <dl class="pos-giveaway-adult">
+        <div><dt>Responsible adult</dt><dd>{{ adult.first_name }} {{ adult.last_name }}</dd></div>
+        <div><dt>Giveaway email</dt><dd>{{ adult.email }}</dd></div>
+      </dl>
+      {% endif %}
+      {% if form and entry_token %}
+        {% if giveaways|length > 1 %}<p><a class="pos-giveaway-text-link" href="{{ url_for('pos_waiver_giveaway', waiver_id=waiver.id, embedded=1 if embedded else none) }}">Choose a different giveaway</a></p>{% endif %}
+        <p>Ask the responsible adult to answer any questions and agree to the giveaway rules. <a class="pos-giveaway-text-link" href="{{ url_for('privacy_policy') }}" target="_blank" rel="noopener">Privacy policy</a></p>
+        <form method="post" enctype="multipart/form-data" class="client-form" action="{{ url_for('pos_waiver_giveaway', waiver_id=waiver.id, form_id=form.id, embedded=1 if embedded else none) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <input type="hidden" name="entry_token" value="{{ entry_token }}">
+          {% with field_form=form, pos_giveaway=true %}{% include '_native_fields.html' %}{% endwith %}
+          <div class="pos-giveaway-submit" data-native-tail>
+            <details class="waiver-terms" open>
+              <summary>Giveaway rules</summary>
+              <div class="waiver-terms-content rota-note">{{ form.terms }}</div>
+            </details>
+            <label class="native-consent-choice"><input type="checkbox" name="agree" value="yes" required><span>I have read and agree to the giveaway rules.</span></label>
+            <button type="submit" class="btn primary">Enter giveaway</button>
+          </div>
+        </form>
+      {% elif giveaways and adult %}
+        <h2>Choose a giveaway</h2>
+        <ul class="pos-giveaway-options">
+          {% for giveaway in giveaways %}
+          <li><a class="btn" href="{{ url_for('pos_waiver_giveaway', waiver_id=waiver.id, form_id=giveaway.id, embedded=1 if embedded else none) }}">{{ giveaway.title }}</a></li>
+          {% endfor %}
+        </ul>
+      {% elif not error %}
+        <p role="status">There are no open giveaways accepting entries.</p>
+      {% endif %}
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

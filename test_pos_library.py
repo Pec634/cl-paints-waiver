@@ -650,7 +650,7 @@ class PosLibraryTest(unittest.TestCase):
                 BrowserChecks.browser(self,page.data,'''
                     const card=document.getElementById('pos-card-pay');
                     assert(card.disabled,'empty basket can start card payment');
-                    assert(card.closest('.pos-mobile-payment-dock'),'card button missing from the mobile items screen');
+                    assert(card.closest('.pos-sale-panel') && card.form.id==='pos-checkout','card button missing from the basket checkout');
                     document.querySelector('[data-product-id]').click();
                     assert(card.disabled===EXPECTED_DISABLED,'card availability ignores server setup');
                     assert(card.classList.contains('pos-card-ready')===!EXPECTED_DISABLED,'ready card button not highlighted');
@@ -668,85 +668,72 @@ class PosLibraryTest(unittest.TestCase):
                 '''.replace('EXPECTED_DISABLED','false' if configured else 'true'),width=390)
 
     @unittest.skipUnless(EDGE.is_file(),'Edge is not installed')
-    def test_mobile_basket_stays_pinned_and_preserves_checkout(self):
+    def test_phone_basket_shortcut_and_cash_use_the_shared_checkout(self):
         self.save()
         markup=self.client.get('/admin/pos').data
-        for width in (320,390,800):
+        for width in (320,390):
             with self.subTest(width=width):
                 BrowserChecks.browser(self,markup,'''
                     const toggle=document.getElementById('pos-mobile-basket-toggle');
                     const panel=document.querySelector('.pos-sale-panel');
                     const browse=document.querySelector('.pos-browse');
-                    assert(!toggle.hidden && panel.hidden,'mobile basket should have a visible bottom shortcut');
-                    assert(document.getElementById('pos-popup').dataset.mobileView==='items','mobile till should open on items');
-                    const library=document.getElementById('pos-library').getBoundingClientRect();
-                    assert(library.width>=innerWidth-20,'item library leaves space beyond the scrolling gutter');
+                    const content=document.querySelector('.pos-popup-content');
+                    assert(toggle.getClientRects().length && panel.getClientRects().length,'basket and shortcut should both be available');
+                    assert(!browse.inert,'product library cannot be inert');
                     document.querySelector('[data-product-id]').click();
                     assert(document.getElementById('pos-mobile-basket-count').textContent==='1','basket count did not update');
-                    assert(document.getElementById('pos-mobile-basket-total').textContent.includes('7.50'),'pinned total did not update');
-                    const marker=document.createElement('div');marker.style.height='1500px';browse.append(marker);
-                    const tabTop=toggle.getBoundingClientRect().top;
+                    assert(document.getElementById('pos-mobile-basket-total').textContent.includes('7.50'),'shortcut total did not update');
+                    toggle.click();
+                    assert(panel.contains(document.activeElement),'basket shortcut did not focus the basket');
                     const cash=document.getElementById('pos-cash-open');
-                    const cashTop=cash.getBoundingClientRect().top;
-                    assert(!cash.disabled && cashTop>library.top && cash.getBoundingClientRect().bottom<=tabTop,'cash is not reachable while adding items');
-                    browse.scrollTop=browse.scrollHeight;
-                    assert(browse.scrollTop>0 && Math.abs(toggle.getBoundingClientRect().top-tabTop)<1,'basket tab moves when browsing');
-                    assert(cash.getBoundingClientRect().top===cashTop,'payment button moves when browsing');
+                    assert(!cash.disabled && panel.contains(cash),'basket checkout is unavailable');
                     cash.click();
                     assert(document.activeElement===document.getElementById('pos-cash-tender'),'cash button did not open tender directly');
                     document.getElementById('pos-cash-cancel').click();
-                    assert(!panel.hidden && browse.inert && toggle.getAttribute('aria-expanded')==='true','basket view did not open');
-                    const rect=panel.getBoundingClientRect();
-                    assert(rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight,'basket extends off screen');
+                    assert(document.activeElement===cash && !browse.inert,'cash cancel did not return to checkout');
                     document.querySelector('.pos-custom-item').open=true;
                     for(let index=0;index<7;index++){
                         document.getElementById('pos-item-name').value='Extra '+index;
                         document.getElementById('pos-item-price').value='1.00';
                         document.getElementById('pos-add-item').requestSubmit();
                     }
-                    panel.scrollTop=panel.scrollHeight;
-                    assert(panel.scrollTop>0,'basket does not scroll independently');
-                    assert(Math.abs(toggle.getBoundingClientRect().top-tabTop)<1,'basket tab moves with checkout scroll');
-                    const cancel=new Event('cancel',{cancelable:true});
-                    document.getElementById('pos-popup').dispatchEvent(cancel);
-                    assert(cancel.defaultPrevented && panel.hidden && !browse.inert,'Escape should close the basket first');
+                    content.scrollTop=content.scrollHeight;
+                    assert(content.scrollTop>0 && panel.scrollTop===0,'phone checkout does not share the till scroll area');
                     toggle.click();
-                    assert(document.getElementById('pos-basket').children.length===8,'reopening basket lost items');
+                    assert(document.getElementById('pos-basket').children.length===8,'returning to basket lost items');
                     document.getElementById('pos-change-waiver').click();
-                    assert(!panel.hidden && document.activeElement===document.getElementById('pos-query'),'clear waiver did not focus basket search');
+                    assert(document.activeElement===document.getElementById('pos-query'),'change waiver did not focus basket search');
                     assert(document.documentElement.scrollWidth<=innerWidth,'mobile till overflows screen');
                 ''',width=width)
 
     @unittest.skipUnless(EDGE.is_file(),'Edge is not installed')
-    def test_mobile_views_quantity_shortcuts_receipts_and_history(self):
+    def test_phone_shortcuts_quantity_receipts_and_history(self):
         self.save()
         markup=self.client.get('/admin/pos').data
-        for width in (320,390,800):
+        for width in (320,390):
             with self.subTest(width=width):
                 BrowserChecks.browser(self,markup,'''
-                    const popup=document.getElementById('pos-popup');
                     const product=document.querySelector('[data-product-id]');
-                    const nav=document.querySelector('.pos-mobile-nav');
-                    const select=name=>nav.querySelector('[data-pos-view="'+name+'"]').click();
+                    const nav=document.querySelector('.pos-till-shortcuts');
+                    const select=name=>nav.querySelector('[data-pos-shortcut="'+name+'"]').click();
                     const visible=element=>element.getClientRects().length>0;
                     const form=document.getElementById('pos-checkout');
                     product.click();product.click();
                     assert(product.dataset.basketQuantity==='2','tile quantity feedback missing');
                     select('waivers');
-                    assert(visible(document.getElementById('pos-query')) && !visible(product),'waiver view does not replace items');
+                    assert(document.activeElement===document.getElementById('pos-query') && visible(product),'waiver shortcut did not focus search or hid items');
                     document.getElementById('pos-query').value='Customer';
                     select('history');
                     assert(document.getElementById('pos-history').open && visible(document.getElementById('pos-sale-query')),'history search is unreachable');
                     select('basket');
                     const basket=document.getElementById('pos-basket');
-                    assert(visible(basket) && !visible(product),'basket is not a separate full-width view');
+                    assert(visible(basket) && visible(product),'basket shortcut hid items');
                     basket.querySelector('[data-quantity-step="1"]').click();
-                    assert(document.getElementById('pos-mobile-basket-count').textContent==='3','quantity plus did not update dock');
+                    assert(document.getElementById('pos-mobile-basket-count').textContent==='3','quantity plus did not update shortcut');
                     assert(product.dataset.basketQuantity==='3','quantity plus did not update tile');
                     basket.querySelector('[data-quantity-step="-1"]').click();
                     assert(JSON.parse(document.getElementById('pos-items').value)[0].quantity===2,'quantity minus did not update checkout');
                     const options=document.getElementById('pos-sale-options');
-                    assert(!options.open,'mobile sale options should start folded');
                     options.open=true;
                     document.getElementById('pos-receipt-requested').click();
                     document.getElementById('pos-receipt-email').value='customer@example.com';
@@ -780,9 +767,9 @@ class PosLibraryTest(unittest.TestCase):
                     assert(document.getElementById('pos-query').value==='Customer','navigation cleared search');
                     select('items');
                     assert(new FormData(form).get('sale_token')===token,'navigation replaced sale token');
-                    for(const button of nav.querySelectorAll('button')){
-                        const rect=button.getBoundingClientRect();
-                        assert(rect.height>=48 && rect.left>=0 && rect.right<=innerWidth,'dock target is too small or outside screen');
+                    for(const shortcut of nav.querySelectorAll('[data-pos-shortcut]')){
+                        const rect=shortcut.getBoundingClientRect();
+                        assert(rect.height>=44 && rect.left>=0 && rect.right<=innerWidth,'shortcut is too small or outside screen');
                     }
                     assert(document.documentElement.scrollWidth<=innerWidth,'mobile layout overflows viewport');
                 ''',width=width)
@@ -1505,7 +1492,7 @@ class PosLibraryTest(unittest.TestCase):
             window.fetch = (url, options) => new Promise((resolve, reject) => requests.push({url, options, resolve, reject}));
             const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
             document.querySelector('[data-product-id]').click();
-            document.querySelector('[data-pos-view="waivers"]').click();
+            document.getElementById('pos-change-waiver').click();
             const search = document.getElementById('pos-query');
             search.focus(); search.value = 'L'; search.dispatchEvent(new Event('input'));
             await pause(250);
@@ -1554,20 +1541,19 @@ class PosLibraryTest(unittest.TestCase):
                 assert(popup.open && popup.matches(':modal'), 'reopen till failed');
                 assert(document.getElementById('pos-basket').children.length === 1, 'closing popup lost basket');
                 assert(document.documentElement.classList.contains('pos-modal-open'), 'background scroll is not locked');
-                const content = popup.querySelector('.pos-browse');
+                const content = popup.querySelector(innerWidth>=720 ? '.pos-browse' : '.pos-popup-content');
                 const history = document.getElementById('pos-history');
                 assert(!history.open, 'sale history should start folded');
-                if(innerWidth<900)document.querySelector('[data-pos-view="history"]').click();
-                else history.querySelector('summary').click();
+                history.querySelector('summary').click();
                 assert(history.open, 'sale history dropdown did not open');
                 const historyList = history.querySelector('.pos-history-list');
-                if(innerWidth>=900){historyList.scrollTop = historyList.scrollHeight;
+                if(innerWidth>=720){historyList.scrollTop = historyList.scrollHeight;
                     assert(historyList.scrollTop > 0, 'sale history list cannot scroll');}
                 const basketPanel = popup.querySelector('.pos-sale-panel');
                 const basketTop = basketPanel.getBoundingClientRect().top;
                 content.scrollTop = content.scrollHeight;
                 assert(content.scrollTop > 0, 'popup content cannot scroll');
-                if (innerWidth >= 900) {
+                if (innerWidth >= 720) {
                     assert(Math.abs(basketPanel.getBoundingClientRect().top - basketTop) < 1, 'basket moved while browsing');
                     for (let index = 0; index < 6; index++) {
                         document.getElementById('pos-item-name').value = 'Extra item ' + index;
@@ -1626,7 +1612,7 @@ class PosLibraryTest(unittest.TestCase):
             for (const button of links) {
                 fold.open = true; button.click();
                 assert(document.getElementById('pos-waiver-dropdown').hidden, 'whole waiver link did not close results');
-                assert(document.activeElement === document.querySelector('[data-pos-view="items"]'), 'focus remained inside hidden waiver fields');
+                assert(document.activeElement === summary, 'focus did not return to the waiver summary');
                 assert(document.getElementById('pos-waiver-id').value === button.dataset.waiverId, 'waiver link lost');
                 assert(!document.getElementById('pos-waiver-selection').hidden, 'linked summary missing');
                 document.getElementById('pos-change-waiver').click(); assert(fold.open, 'waiver search cannot reopen');
@@ -1699,15 +1685,14 @@ class PosLibraryTest(unittest.TestCase):
                     const libraryRect = document.querySelector('.pos-library').getBoundingClientRect();
                     const basketRect = document.querySelector('.pos-sale-panel').getBoundingClientRect();
                     const waiverRect = document.querySelector('.pos-waiver-panel').getBoundingClientRect();
-                    if (innerWidth >= 900) {
-                        assert(document.querySelector('.pos-sale-panel').contains(document.querySelector('.pos-waiver-panel')), 'waiver search must be in basket');
-                        assert(waiverRect.width > 0 && waiverRect.right <= basketRect.right, 'waiver search must fit basket');
-                        assert(waiverRect.top >= basketRect.top && waiverRect.bottom <= document.getElementById('pos-basket').getBoundingClientRect().top, 'waiver search must sit above basket items');
+                    assert(document.querySelector('.pos-sale-panel').contains(document.querySelector('.pos-waiver-panel')), 'waiver search must be in basket');
+                    assert(waiverRect.width > 0 && waiverRect.right <= basketRect.right, 'waiver search must fit basket');
+                    assert(waiverRect.top >= basketRect.top && waiverRect.bottom <= document.getElementById('pos-basket').getBoundingClientRect().top, 'waiver search must sit above basket items');
+                    if (innerWidth >= 720) {
                         assert(libraryRect.right <= basketRect.left, 'basket must sit beside the library');
                     } else {
-                        assert(document.querySelector('.pos-sale-panel').contains(document.querySelector('.pos-waiver-panel')), 'phone waiver search must be inside basket');
-                        assert(!document.getElementById('pos-mobile-basket-toggle').hidden, 'phone basket tab missing');
-                        assert(document.querySelector('.pos-sale-panel').hidden, 'phone basket should start tucked away');
+                        assert(libraryRect.bottom <= basketRect.top, 'basket must follow the library on a phone');
+                        assert(document.getElementById('pos-mobile-basket-toggle').getClientRects().length, 'phone basket shortcut missing');
                     }
                     product.click(); product.click();
                     const basket = document.getElementById('pos-basket');
@@ -1735,7 +1720,7 @@ class PosLibraryTest(unittest.TestCase):
                     assert(items[0].price === '7.50' && items[0].quantity === 3, 'checkout values wrong');
                     basket.querySelector('button').click();
                     assert(basket.children.length === 0, 'remove failed');
-                    assert(document.querySelector('#pos-checkout button').disabled, 'empty checkout enabled');
+                    assert(document.getElementById('pos-cash-open').disabled, 'empty checkout enabled');
                     assert(document.getElementById('pos-clear-basket').disabled, 'empty basket clear button enabled');
                     product.click();
                     document.getElementById('pos-item-name').value = 'Custom item';
@@ -1746,7 +1731,7 @@ class PosLibraryTest(unittest.TestCase):
                     assert(basket.children.length === 0, 'clear all left basket lines');
                     assert(document.getElementById('pos-items').value === '[]', 'clear all left checkout items');
                     assert(document.getElementById('pos-total').textContent.includes('0.00'), 'clear all left total');
-                    assert(document.querySelector('#pos-checkout button').disabled, 'clear all left checkout enabled');
+                    assert(document.getElementById('pos-cash-open').disabled, 'clear all left checkout enabled');
                     assert(JSON.parse(sessionStorage.getItem('clpaints-pos-draft')).items.length === 0, 'clear all left saved draft items');
                     const search = document.getElementById('pos-library-search'); search.value='missing'; search.dispatchEvent(new Event('input'));
                     assert(product.hidden, 'library search failed');

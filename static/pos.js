@@ -83,14 +83,7 @@
   } catch (_) { /* A blocked storage area must not prevent checkout. */ }
   const save = () => { try { sessionStorage.setItem(storageKey, JSON.stringify({items,saleToken:get('pos-checkout').elements.sale_token.value})); } catch (_) {} };
   const money = pence => `£${(pence / 100).toFixed(2)}`;
-  const checkoutSummary = document.createElement('div'); checkoutSummary.className = 'pos-checkout-summary';
-  const paymentActions = document.querySelector('.pos-payment-actions');
-  get('pos-total-customer').before(checkoutSummary);
-  paymentActions.querySelectorAll('button').forEach(button => button.setAttribute('form', 'pos-checkout'));
-  checkoutSummary.append(get('pos-total-customer'), get('pos-total'));
-  if(!paymentActions.closest('.pos-mobile-payment-dock'))checkoutSummary.append(paymentActions);
-  const quantityWarning = document.createElement('p');quantityWarning.id='pos-participant-quantity-warning';quantityWarning.setAttribute('role','status');quantityWarning.hidden=true;
-  checkoutSummary.prepend(quantityWarning);
+  const quantityWarning = get('pos-participant-quantity-warning');
   const parsePrice = value => /^\d+(\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 99999 ? Math.round(Number(value) * 100) : null;
   function updateSaleOptions() {
     const selectedEvent = get('pos-trading-event');
@@ -280,6 +273,15 @@
     get('pos-waiver-selection').textContent = waiver ? `${get('pos-linked').textContent} — open to change` : '';
     get('pos-waiver-selection').hidden = !waiver;
     get('pos-clear-waiver').disabled = !waiver;
+    const giveawayLink = get('pos-basket-giveaway');
+    if (giveawayLink) {
+      giveawayLink.hidden = !waiver;
+      if (waiver) {
+        const url = new URL(giveawayLink.dataset.url, location.href);
+        url.searchParams.set('waiver_id', waiver.id);
+        giveawayLink.href = url;
+      } else giveawayLink.removeAttribute('href');
+    }
     document.querySelectorAll('[data-product-id]').forEach(button => {
       const count = items.filter(item => item.product_id === Number(button.dataset.productId)).reduce((sum,item) => sum + item.quantity, 0);
       button.dataset.basketQuantity = String(count);
@@ -905,22 +907,44 @@
   get('pos-shortcuts-only')?.addEventListener('change',filterProducts);
   const waiverResults = get('pos-waiver-results');
   const waiverDropdown = get('pos-waiver-dropdown');
+  const tillContent = get('pos-popup').querySelector('.pos-popup-content');
   let suppressWaiverFocus=false;
   if(waiverDropdown && typeof waiverDropdown.showPopover!=='function')get('pos-popup').append(waiverDropdown);
-  function positionWaiverDropdown(){
-    if(!waiverDropdown || waiverDropdown.hidden)return;
-    const box=get('pos-query').getBoundingClientRect();
-    if(!box.width || !box.height){closeWaiverDropdown();return;}
-    const viewport=window.visualViewport;
-    const viewWidth=viewport?.width||innerWidth,viewBottom=(viewport?.offsetTop||0)+(viewport?.height||innerHeight);
-    const width=Math.min(viewWidth-24,Math.max(box.width,480));
-    waiverDropdown.style.width=`${width}px`;
-    waiverDropdown.style.left=`${Math.max(12,Math.min(box.left,viewWidth-width-12))}px`;
-    const below=viewBottom-box.bottom-16,above=box.top-(viewport?.offsetTop||0)-16;
-    const useAbove=below<200&&above>below;
-    waiverDropdown.style.maxHeight=`${Math.max(100,Math.min(460,useAbove?above:below))}px`;
-    waiverDropdown.style.top=useAbove?'auto':`${box.bottom+6}px`;
-    waiverDropdown.style.bottom=useAbove?`${innerHeight-box.top+6}px`:'auto';
+  function positionWaiverDropdown() {
+    if (!waiverDropdown || waiverDropdown.hidden) return;
+    const box = get('pos-query').getBoundingClientRect();
+    const content = tillContent.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const viewLeft = viewport?.offsetLeft ?? 0;
+    const viewTop = viewport?.offsetTop ?? 0;
+    const left = viewLeft + 8;
+    const right = viewLeft + (viewport?.width ?? innerWidth) - 8;
+    const top = Math.max(viewTop, content.top) + 6;
+    const bottom = Math.min(viewTop + (viewport?.height ?? innerHeight), content.bottom) - 6;
+
+    if (!box.width || !box.height || right <= left || box.bottom <= top || box.top >= bottom) {
+      closeWaiverDropdown();
+      return;
+    }
+
+    const aboveEdge = Math.min(box.top - 6, bottom);
+    const belowEdge = Math.max(box.bottom + 6, top);
+    const above = aboveEdge - top;
+    const below = bottom - belowEdge;
+    const useAbove = below < 200 && above > below;
+    const height = Math.min(460, useAbove ? above : below);
+    if (height <= 0) {
+      closeWaiverDropdown();
+      return;
+    }
+
+    const width = Math.min(right - left, Math.max(box.width, 480));
+    waiverDropdown.style.width = `${width}px`;
+    waiverDropdown.style.left = `${Math.max(left, Math.min(box.left, right - width))}px`;
+    waiverDropdown.style.maxHeight = `${height}px`;
+    waiverDropdown.style.top = useAbove ? 'auto' : `${belowEdge}px`;
+    waiverDropdown.style.bottom = useAbove ? `${innerHeight - aboveEdge}px` : 'auto';
+    waiverDropdown.toggleAttribute('data-compact', height < 160);
   }
   function openWaiverDropdown(){
     if(!waiverDropdown)return;
@@ -935,6 +959,31 @@
     waiverDropdown.hidden=true;get('pos-query').setAttribute('aria-expanded','false');
     if(refocus){suppressWaiverFocus=true;get('pos-query').focus();suppressWaiverFocus=false;}
   }
+  const giveawayDialog = get('pos-giveaway-dialog');
+  if (typeof giveawayDialog?.showModal === 'function') {
+    const frame = get('pos-giveaway-frame');
+    let trigger;
+    get('pos-popup').addEventListener('click', event => {
+      const link = event.target.closest('a[data-pos-giveaway]');
+      if (!link?.href || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const url = new URL(link.href);
+      if (url.origin !== location.origin) return;
+      event.preventDefault();
+      trigger = link;
+      closeWaiverDropdown();
+      url.searchParams.set('embedded', '1');
+      frame.src = url;
+      giveawayDialog.showModal();
+    });
+    get('pos-giveaway-close').addEventListener('click', () => giveawayDialog.close());
+    giveawayDialog.addEventListener('close', () => {
+      if (giveawayDialog.open) return;
+      frame.removeAttribute('src');
+      if (trigger === get('pos-basket-giveaway') && !trigger.hidden) trigger.focus();
+      else closeWaiverDropdown(true);
+      trigger = null;
+    });
+  }
   get('pos-waiver-dropdown-close')?.addEventListener('click',()=>closeWaiverDropdown(true));
   document.addEventListener('pointerdown',event=>{
     if(waiverDropdown&&!waiverDropdown.hidden&&!waiverDropdown.contains(event.target)&&!get('pos-search').contains(event.target))closeWaiverDropdown();
@@ -948,11 +997,10 @@
   window.addEventListener('resize',positionWaiverDropdown);
   window.addEventListener('scroll',positionWaiverDropdown,true);
   window.visualViewport?.addEventListener('resize',positionWaiverDropdown);
+  window.visualViewport?.addEventListener('scroll',positionWaiverDropdown);
   get('pos-popup').addEventListener('close',()=>closeWaiverDropdown());
   get('pos-waiver-fold').addEventListener('toggle',()=>{if(!get('pos-waiver-fold').open)closeWaiverDropdown();});
-  waiverResults.addEventListener('click', event => {
-    const button = event.target.closest('button[data-waiver-id]');
-    if (!button || !waiverResults.contains(button)) return;
+  function linkWaiver(button) {
     const participant = button.closest('.pos-waiver')?.querySelector('.pos-participant');
     const paintedPeople = [...button.closest('.pos-waiver').querySelectorAll('.pos-paint-person:checked')].map(field=>({id:field.value,name:field.dataset.personName}));
     waiver = {id:button.dataset.waiverId, label:button.dataset.waiverLabel,
@@ -972,7 +1020,10 @@
     closeWaiverDropdown();
     get('pos-waiver-fold').open = true;
     get('pos-waiver-summary').focus();
-    document.dispatchEvent(new Event('pos-waiver-linked'));
+  }
+  waiverResults.addEventListener('click', event => {
+    const button = event.target.closest('button[data-waiver-id]');
+    if (button && waiverResults.contains(button)) linkWaiver(button);
   });
   waiverResults.addEventListener('change', event => {
     if(event.target.matches('.pos-paint-person')){
@@ -986,6 +1037,73 @@
     if (waiver?.id === button.dataset.waiverId) button.click();
   });
   const searchForm = get('pos-search'), searchInput = get('pos-query');
+  const waiverCreateDialog = get('pos-waiver-create-dialog');
+  if (typeof waiverCreateDialog?.showModal === 'function') {
+    const launch = get('pos-new-waiver');
+    const frame = get('pos-waiver-create-frame');
+    const status = get('pos-waiver-create-status');
+    let pending;
+    let linked = false;
+    function showSavedReference(reference) {
+      status.textContent = `Waiver ${reference} saved. Search this reference to link it to the basket.`;
+      status.hidden = false;
+    }
+    launch.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const url = new URL(launch.href);
+      if (url.origin !== location.origin) return;
+      event.preventDefault();
+      status.hidden = true;
+      linked = false;
+      closeWaiverDropdown();
+      url.searchParams.set('embedded', '1');
+      frame.src = url;
+      waiverCreateDialog.showModal();
+    });
+    get('pos-waiver-create-close').addEventListener('click', () => waiverCreateDialog.close());
+    waiverCreateDialog.addEventListener('close', () => {
+      if (waiverCreateDialog.open) return;
+      frame.removeAttribute('src');
+      if (pending) {
+        pending.controller.abort();
+        showSavedReference(pending.reference);
+        pending = null;
+      }
+      if (!linked) launch.focus();
+    });
+    window.addEventListener('message', async event => {
+      const data = event.data;
+      if (!waiverCreateDialog.open || pending || event.origin !== location.origin || event.source !== frame.contentWindow ||
+          data?.type !== 'pos-waiver-created' || !Number.isSafeInteger(data.waiverId) || data.waiverId < 1 ||
+          typeof data.reference !== 'string' || !data.reference) return;
+      const operation = {controller: new AbortController(), reference: data.reference};
+      pending = operation;
+      let button;
+      try {
+        const url = new URL(searchForm.dataset.searchUrl, location.href);
+        url.searchParams.set('waiver_id', String(data.waiverId));
+        const response = await fetch(url, {signal: operation.controller.signal, credentials: 'same-origin',
+          cache: 'no-store', headers: {Accept: 'application/json'}});
+        if (!response.ok || response.redirected) throw new Error('Waiver lookup unavailable');
+        const result = await response.json();
+        if (pending !== operation || !waiverCreateDialog.open) return;
+        const template = document.createElement('template');
+        template.innerHTML = result.html;
+        button = template.content.querySelector(`button[data-waiver-id="${data.waiverId}"]`);
+        if (!button) throw new Error('Waiver unavailable for linking');
+      } catch (_) {
+        if (pending !== operation || !waiverCreateDialog.open) return;
+        pending = null;
+        showSavedReference(operation.reference);
+        waiverCreateDialog.close();
+        return;
+      }
+      pending = null;
+      linked = true;
+      waiverCreateDialog.close();
+      linkWaiver(button);
+    });
+  }
   const searchStatus = get('pos-waiver-search-status'), recentWaivers = get('pos-recent-waivers');
   const searchAllWaivers = get('pos-search-all-waivers');
   let searchTimer, searchController, lastWaiverHtml, searchVersion = 0;
@@ -1056,7 +1174,6 @@
   searchForm.addEventListener('submit', event => { event.preventDefault(); queueWaiverSearch(true); });
   const showWaivers = () => {
     get('pos-waiver-fold').open = true;
-    document.dispatchEvent(new Event('pos-waiver-open'));
     get('pos-query').focus();
   };
   get('pos-change-waiver')?.addEventListener('click',showWaivers);
@@ -1077,7 +1194,6 @@
     if (get('pos-library-status')) get('pos-library-status').textContent = 'Basket cleared.';
   };
   get('pos-cash-open').onclick = () => {
-    document.dispatchEvent(new Event('pos-basket-open'));
     get('pos-cash-panel').hidden = false;
     get('pos-cash-open').setAttribute('aria-expanded', 'true');
     get('pos-cash-tender').disabled = false;
@@ -1192,7 +1308,6 @@
       eventField.required = !!document.querySelector('input[name=loyalty_participant_id]:checked');
       if (!eventField.checkValidity()) {
         event.preventDefault();
-        document.dispatchEvent(new Event('pos-basket-open'));
         get('pos-sale-options').open = true;
         eventField.reportValidity();
         return;
@@ -1200,7 +1315,6 @@
     }
     if (get('pos-receipt-requested').checked && !get('pos-receipt-email').checkValidity()) {
       event.preventDefault();
-      document.dispatchEvent(new Event('pos-basket-open'));
       get('pos-sale-options').open = true;
       get('pos-receipt-email').reportValidity();
       return;

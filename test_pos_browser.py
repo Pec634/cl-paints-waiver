@@ -167,7 +167,7 @@ class PosBrowserTest(unittest.TestCase):
             browser_helpers.NativeFormBrowserTest.browser(self,markup, '''
                 const input=document.getElementById('pos-query'),dropdown=document.getElementById('pos-waiver-dropdown');
                 assert(input.closest('.pos-sale-panel'),'Waiver search must be inside basket');
-                if(innerWidth<900)document.querySelector('[data-pos-view="waivers"]').click();
+                input.scrollIntoView({block:'center'});
                 input.focus();
                 assert(!dropdown.hidden&&input.getAttribute('aria-expanded')==='true','Search results did not open');
                 assert(dropdown.matches(':popover-open'),'Results must be in the top layer');
@@ -212,8 +212,9 @@ class PosBrowserTest(unittest.TestCase):
         markup=self.fixture.admin.get('/admin/pos?q=Alex').data
         for width in (1280,390):
             browser_helpers.NativeFormBrowserTest.browser(self,markup, '''
-                if(innerWidth<900)document.querySelector('[data-pos-view="waivers"]').click();
-                document.getElementById('pos-query').focus();
+                const query=document.getElementById('pos-query');
+                query.scrollIntoView({block:'center'});
+                query.focus();
                 const dropdown=document.getElementById('pos-waiver-dropdown'),results=document.getElementById('pos-waiver-results');
                 const sample=results.querySelector('.pos-waiver');
                 for(let i=0;i<12;i++)results.append(sample.cloneNode(true));
@@ -230,8 +231,8 @@ class PosBrowserTest(unittest.TestCase):
     def test_basket_link_remove_and_mobile_width(self):
         page = self.fixture.admin.get('/admin/pos?q=Alex')
         browser_helpers.NativeFormBrowserTest.browser(self, page.data, '''
-            const checkout = document.getElementById('pos-checkout');
-            assert(checkout.querySelector('button').disabled, 'empty sale can be submitted');
+            const cash = document.getElementById('pos-cash-open');
+            assert(cash.disabled, 'empty sale can be submitted');
             document.querySelector('[data-waiver-id]').click();
             assert(document.getElementById('pos-waiver-id').value, 'waiver was not linked');
             document.getElementById('pos-item-name').value = '<img src=x onerror=alert(1)>';
@@ -242,13 +243,75 @@ class PosBrowserTest(unittest.TestCase):
             assert(!document.querySelector('#pos-basket img'), 'item name interpreted as HTML');
             const data = JSON.parse(document.getElementById('pos-items').value);
             assert(data[0].price === '0.10' && data[0].quantity === 3, 'checkout data is wrong');
-            assert(!checkout.querySelector('button').disabled, 'cash checkout remains disabled');
+            assert(!cash.disabled, 'cash checkout remains disabled');
             document.getElementById('pos-clear-waiver').click();
             assert(!document.getElementById('pos-waiver-id').value, 'waiver was not cleared');
             document.querySelector('#pos-basket button').click();
-            assert(checkout.querySelector('button').disabled, 'removed basket can be submitted');
+            assert(cash.disabled, 'removed basket can be submitted');
             assert(document.documentElement.scrollWidth <= innerWidth, 'till overflows phone width');
         ''', width=390)
+
+    def test_till_sections_and_cash_controls_fit_phone_tablet_and_desktop(self):
+        admin = self.fixture.admin
+        Form = fixtures.main.native_form_models[0]
+        fixtures.main.db.session.add(Form(kind='giveaway', title='Family giveaway',
+            terms='Review the rules before entering.', enabled=True, fields_json='[]'))
+        fixtures.main.db.session.commit()
+        for index in range(5):
+            admin.post('/admin/pos/library', data=dict(csrf_token='admin-token', price='7.50',
+                name=f'Long item name for the till with extra information {index}'))
+        product_ids = [product.id for product in fixtures.main.PosProduct.query.order_by(fixtures.main.PosProduct.id)]
+        response = admin.post('/admin/pos/library/order',
+            data=dict(csrf_token='admin-token', product_id=product_ids, columns=3))
+        self.assertEqual(response.status_code, 200)
+        markup = admin.get('/admin/pos?q=Alex', headers=ANDROID_TILL).data
+        for width, height in ((320,568), (390,844), (667,375), (768,1024), (1280,800)):
+            with self.subTest(width=width, height=height):
+                browser_helpers.NativeFormBrowserTest.browser(self, markup, '''
+                    assert(innerWidth === EXPECTED_WIDTH && innerHeight === EXPECTED_HEIGHT, 'Test viewport was not applied');
+                    const find = selector => document.querySelector(selector);
+                    const rect = element => element.getBoundingClientRect();
+                    const popup = find('#pos-popup');
+                    const content = popup.querySelector('.pos-popup-content');
+                    const library = find('#pos-library');
+                    const basket = find('.pos-sale-panel');
+                    const history = find('#pos-history');
+                    const layout = find('.pos-till-layout');
+                    assert(layout.querySelector('.pos-product-grid').dataset.columns === '3', 'Three-column layout preference missing');
+                    assert(rect(layout).height > 0, 'Till notices collapsed the workspace');
+                    assert([library,basket,history].every(area => rect(area).width > 0 && rect(area).height > 0),
+                        'Till sections must all render on the same page');
+                    if (innerWidth < 720) {
+                        assert(rect(library).bottom <= rect(basket).top && rect(basket).bottom <= rect(history).top,
+                            'Stacked till sections overlap or are out of order');
+                    } else {
+                        assert(rect(library).right <= rect(basket).left && rect(history).right <= rect(basket).left,
+                            'Till columns overlap');
+                    }
+                    for (const node of [content,layout,library,basket,history]) {
+                        assert(node.scrollWidth <= node.clientWidth + 1, node.id + ' has horizontal overflow');
+                    }
+                    const tiles = [...library.querySelectorAll('.pos-product')];
+                    tiles.forEach(tile => tile.click());
+                    assert(find('#pos-basket').children.length === tiles.length, 'Product tiles stopped adding to the basket');
+                    find('button[data-waiver-id]').click();
+                    assert(find('#pos-waiver-id').value && find('#pos-new-waiver').getClientRects().length &&
+                        find('#pos-basket-giveaway').getClientRects().length, 'Waiver actions are missing from the linked basket');
+                    const cash = find('#pos-cash-open');
+                    assert(cash.form === find('#pos-checkout') && basket.contains(cash), 'Cash payment is outside the basket checkout');
+                    cash.click();
+                    const tender = find('#pos-cash-tender');
+                    assert(document.activeElement === tender, 'Opening cash payment did not focus tender');
+                    tender.value = '50.00';
+                    tender.dispatchEvent(new Event('input', {bubbles:true}));
+                    const confirm = find('#pos-cash-confirm');
+                    assert(!confirm.disabled, 'Cash checkout does not accept sufficient tender');
+                    confirm.scrollIntoView({block:'center'});
+                    const button = rect(confirm);
+                    const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2);
+                    assert(confirm.contains(hit), 'Cash confirmation is clipped or covered by another control');
+                    assert(content.scrollWidth <= content.clientWidth + 1, 'Opening cash added horizontal overflow');
+                '''.replace('EXPECTED_WIDTH',str(width)).replace('EXPECTED_HEIGHT',str(height)), viewport=(width,height))
 
 
 if __name__ == '__main__':

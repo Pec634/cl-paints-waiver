@@ -1,5 +1,6 @@
 """Exercise the actual builder and public controls in Edge when it is available."""
 from pathlib import Path
+from html import escape
 import subprocess
 import tempfile
 import unittest
@@ -26,7 +27,7 @@ class NativeFormBrowserTest(unittest.TestCase):
     def tearDown(self):
         self.fixture.tearDown()
 
-    def browser(self, markup, assertions, width=1280, setup=''):
+    def browser(self, markup, assertions, width=1280, setup='', viewport=None):
         static = (Path(__file__).resolve().parent / 'static').as_uri()+'/'
         markup = markup.decode().replace('src="/static/', 'src="'+static).replace('href="/static/', 'href="'+static)
         markup = re.sub(r'srcset="([^"]+)"', lambda match: 'srcset="' + match.group(1).replace('/static/', static) + '"', markup)
@@ -38,8 +39,20 @@ class NativeFormBrowserTest(unittest.TestCase):
             const input = element => element.dispatchEvent(new Event('input', {bubbles:true}));
             try { %s document.getElementById('browser-result').textContent = 'PASS'; }
             catch(error) { document.getElementById('browser-result').textContent = 'FAIL: '+error.stack; }
+            if (window.frameElement) {
+                window.parent.document.getElementById('browser-result').textContent = document.getElementById('browser-result').textContent;
+            }
         });</script>''' % assertions
         markup = markup.replace('</body>', probe+'</body>')
+        height = 900
+        if viewport:
+            # Edge clamps the width of a top-level window, even in headless mode.
+            width, height = viewport
+            markup = (f'<!doctype html><p id="browser-result">PENDING</p>'
+                      f'<iframe style="display:block;width:{width}px;height:{height}px;border:0" '
+                      f'srcdoc="{escape(markup, quote=True)}"></iframe>')
+            width += 100
+            height += 240
         temp_root = Path(tempfile.gettempdir()).resolve()
         with tempfile.TemporaryDirectory(prefix='cl-paints-form-browser-') as directory:
             directory = Path(directory).resolve()
@@ -47,7 +60,7 @@ class NativeFormBrowserTest(unittest.TestCase):
             page = directory/'form.html'
             page.write_text(markup, encoding='utf-8')
             result = subprocess.run([str(EDGE), '--headless', '--disable-gpu', '--no-first-run',
-                '--window-size='+str(width)+',900',
+                f'--window-size={width},{height}',
                 '--no-default-browser-check', '--allow-file-access-from-files',
                 '--user-data-dir='+str(directory/'profile'), '--dump-dom', '--virtual-time-budget=1500',
                 page.as_uri()], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=40)

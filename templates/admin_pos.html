@@ -12,7 +12,7 @@
   {% if not (pos_manager and library_open) %}{% for message in messages %}<p role="alert" class="pos-notice">{{ message }}</p>{% endfor %}{% endif %}
   <div class="pos-till-layout"><div class="pos-browse">
   <div class="pos-columns">
-    <section class="panel pos-library" id="pos-library" data-stock-url="{{ url_for('pos_stock') }}"><h2>Item library</h2>
+    <section class="panel pos-library" id="pos-library" aria-labelledby="pos-library-title" data-stock-url="{{ url_for('pos_stock') }}"><h2 id="pos-library-title" tabindex="-1">Item library</h2>
       <p>Tap an item to add it to the basket. Tap again to increase its quantity.</p>
       <div class="pos-library-toolbar"><label for="pos-library-search">Find an item</label><input id="pos-library-search" type="search" placeholder="Search your library" autocomplete="off">
       <div class="pos-library-filters"><label>Category<select id="pos-product-category"><option value="">All categories</option>{% for category in product_categories %}<option>{{ category }}</option>{% endfor %}</select></label><label><input type="checkbox" id="pos-shortcuts-only"> Quick items only</label></div></div><div class="pos-product-grid" data-columns="{{ tile_columns }}" aria-label="Items for sale">
@@ -153,9 +153,9 @@
     <div class="pos-history-pagination"><span>{{ sales_page.total }} sales · Page {{ sales_page.page }} of {{ sales_page.pages or 1 }}</span>{% if sales_page.has_prev %}<a class="btn" href="{{ url_for('pos_home', sale_q=sale_q, history_waiver=history_waiver, history_method=history_method, sales_page=sales_page.prev_num, _anchor='pos-history') }}">Previous</a>{% endif %}{% if sales_page.has_next %}<a class="btn" href="{{ url_for('pos_home', sale_q=sale_q, history_waiver=history_waiver, history_method=history_method, sales_page=sales_page.next_num, _anchor='pos-history') }}">Next</a>{% endif %}</div></div>
   </details>
   </div>
-    <section class="panel pos-sale-panel"><p id="pos-connection" role="status" data-check-url="{{ url_for('pos_connection') }}">Connection not checked yet</p><div class="pos-basket-heading"><h2>Basket</h2>
+    <section class="panel pos-sale-panel" id="pos-basket-panel" aria-labelledby="pos-basket-title"><p id="pos-connection" role="status" data-check-url="{{ url_for('pos_connection') }}">Connection not checked yet</p><div class="pos-basket-heading"><h2 id="pos-basket-title" tabindex="-1">Basket</h2>
       <button type="button" id="pos-clear-basket" class="pos-secondary" disabled>Clear all</button></div>
-    <section class="pos-waiver-panel pos-basket-waiver-search"><details id="pos-waiver-fold" open><summary id="pos-waiver-summary"><span>Waiver lookup</span><span id="pos-waiver-selection" hidden></span></summary>
+    <section class="pos-waiver-panel pos-basket-waiver-search" id="pos-waiver-panel"><details id="pos-waiver-fold" open><summary id="pos-waiver-summary"><span>Waiver lookup</span><span id="pos-waiver-selection" hidden></span></summary>
       <form method="get" id="pos-search" data-search-url="{{ url_for('pos_waiver_search') }}"><label for="pos-query">Find a person or waiver</label>
         <div class="pos-search-row"><input id="pos-query" name="q" type="search" value="{{ q }}" minlength="1" maxlength="150" placeholder="Name, email or waiver reference" aria-expanded="false" aria-haspopup="dialog" autocomplete="off" aria-controls="pos-waiver-dropdown"><button>Search</button></div>
         <label><input type="checkbox" id="pos-recent-waivers" name="recent" value="1" {% if recent %}checked{% endif %}> Only waivers completed in the last 24 hours</label>
@@ -168,8 +168,17 @@
     </section>
 
       {% if completed_sale %}<div id="pos-cash-receipt" class="pos-cash-receipt" role="status" data-completed-reference="{{ completed_sale.reference }}"><strong>{{ 'Cash sale' if completed_sale.method == 'Cash' else 'Loyalty sale' }} #{{ completed_sale.id }} recorded</strong><p>{{ completed_sale.created_at|pos_timestamp }}</p><p>Total &pound;{{ '%.2f'|format(completed_sale.amount) }}{% if completed_sale.cash_tender is not none %} · Cash received &pound;{{ '%.2f'|format(completed_sale.cash_tender) }}{% endif %}</p>{% if completed_sale.change_due is not none %}<p class="pos-change">Change to give: &pound;{{ '%.2f'|format(completed_sale.change_due) }}</p>{% endif %}<a href="{{ url_for('pos_home') }}" id="pos-next-sale" class="btn">Next sale</a> <a href="{{ url_for('pos_sale', sale_id=completed_sale.id) }}">View saved sale</a>{% with sale=completed_sale %}{% include '_pos_receipt_status.html' %}{% include '_pos_loyalty_status.html' %}{% endwith %}</div>{% endif %}
-      <div class="pos-basket-customer"><p id="pos-linked">No waiver linked</p><button type="button" id="pos-change-waiver" class="pos-secondary">Add / change waiver</button><button type="button" id="pos-clear-waiver" class="pos-secondary">Clear waiver</button></div>
-      <ul id="pos-basket" aria-label="Basket"></ul><div id="pos-undo-removal" hidden><span role="status" id="pos-undo-message"></span> <button type="button" id="pos-undo-button" class="pos-secondary">Undo</button></div><p id="pos-total-customer" aria-live="polite">No waiver linked</p><p id="pos-total" class="pos-total" aria-live="polite">Total £0.00</p><p id="pos-error" role="alert"></p>
+      <div class="pos-basket-customer"><p id="pos-linked">No waiver linked</p><button type="button" id="pos-change-waiver" class="pos-secondary">Add / change waiver</button>{% if pos_can_create_waiver %}<a id="pos-new-waiver" class="btn pos-new-waiver-link" href="{{ url_for('pos_waiver_new') }}" aria-haspopup="dialog" aria-controls="pos-waiver-create-dialog">New waiver</a>{% endif %}<button type="button" id="pos-clear-waiver" class="pos-secondary">Clear waiver</button>{% if pos_giveaway_available %}<a id="pos-basket-giveaway" class="btn pos-giveaway-link" data-pos-giveaway data-url="{{ url_for('pos_waiver_giveaway') }}" hidden>Enter giveaway</a>{% endif %}{% if pos_can_create_waiver %}<p id="pos-waiver-create-status" role="status" hidden></p>{% endif %}</div>
+      <ul id="pos-basket" aria-label="Basket"></ul><div id="pos-undo-removal" hidden><span role="status" id="pos-undo-message"></span> <button type="button" id="pos-undo-button" class="pos-secondary">Undo</button></div>
+      <div class="pos-checkout-summary">
+        <p id="pos-participant-quantity-warning" role="status" hidden></p>
+        <p id="pos-total-customer" aria-live="polite">No waiver linked</p><p id="pos-total" class="pos-total" aria-live="polite">Total £0.00</p>
+        <div class="pos-payment-actions">
+          <button id="pos-reward-complete" form="pos-checkout" name="method" value="Loyalty" formnovalidate hidden>Complete free face paint</button>
+          <button type="button" id="pos-cash-open" form="pos-checkout" aria-expanded="false" aria-controls="pos-cash-panel" disabled>Cash payment</button>
+          <button id="pos-card-pay" form="pos-checkout" name="method" value="Card" aria-describedby="pos-card-status" formnovalidate{% if not configured %} data-unconfigured="true"{% endif %}{% if not pos_reader_app %} data-reader-unavailable="true"{% endif %} disabled>Card</button>
+        </div>
+      </div><p id="pos-error" role="alert"></p>
       {% include '_pos_held_baskets.html' %}
       {% if pos_manager %}<details class="pos-custom-item"><summary>Add a custom item</summary><form id="pos-add-item"><label for="pos-item-name">Item or service</label><input id="pos-item-name" maxlength="120" required placeholder="e.g. Face painting">
         <div class="pos-fields"><label>Quantity<input id="pos-item-quantity" type="number" min="1" max="999" step="1" value="1" required></label><label>Unit price (£)<input id="pos-item-price" type="number" min="0.01" max="99999" step="0.01" inputmode="decimal" required></label></div>
@@ -185,8 +194,7 @@
           {% else %}<p>No open public events today. This sale will not award loyalty points.</p>{% endif %}
         </fieldset>{% endif %}
         <div class="pos-receipt-option"><label class="pos-receipt-check"><input type="checkbox" id="pos-receipt-requested" name="receipt_requested" value="1" aria-controls="pos-receipt-fields"> Customer wants an email receipt</label><div id="pos-receipt-fields" hidden><label for="pos-receipt-email">Send receipt to</label><input id="pos-receipt-email" name="receipt_email" type="email" maxlength="320" autocomplete="email" placeholder="customer@example.com" disabled><small>Sent automatically after successful payment. Confirm the address with the customer.</small></div></div>
-        </details><p id="pos-reward-summary" role="status" hidden></p><div class="pos-payment-actions"><button id="pos-reward-complete" name="method" value="Loyalty" formnovalidate hidden>Complete free face paint</button><button type="button" id="pos-cash-open" form="pos-checkout" aria-expanded="false" aria-controls="pos-cash-panel" disabled>Cash payment</button>
-        <button id="pos-card-pay" form="pos-checkout" name="method" value="Card" aria-describedby="pos-card-status" formnovalidate{% if not configured %} data-unconfigured="true"{% endif %}{% if not pos_reader_app %} data-reader-unavailable="true"{% endif %} disabled>Card</button></div>
+        </details><p id="pos-reward-summary" role="status" hidden></p>
         <p id="pos-card-status" class="pos-card-status" role="status">{% if not configured %}Card payment is unavailable until SumUp is configured on the website server.{% elif not pos_reader_app %}Open the CL Paints POS Android app to take card payments.{% else %}Add an item to enable card payment.{% endif %}</p>
         <div id="pos-cash-panel" hidden>
           <label for="pos-cash-tender">Cash received (£)</label><input id="pos-cash-tender" name="cash_tender" type="text" inputmode="none" autocomplete="off" disabled aria-describedby="pos-cash-change">
@@ -214,6 +222,21 @@
       <noscript>Enable JavaScript to build a sale. Waiver search still works.</noscript>
     </section>
   </div>
-  </div></dialog>
+  </div>
+  <nav class="pos-till-shortcuts" aria-label="Till sections">
+    <a href="#pos-library" data-pos-shortcut="items">Items</a>
+    <a href="#pos-waiver-panel" data-pos-shortcut="waivers">Waivers</a>
+    <a href="#pos-basket-panel" data-pos-shortcut="basket" id="pos-mobile-basket-toggle"><span>Basket <strong id="pos-mobile-basket-count">0</strong></span><small id="pos-mobile-basket-total">£0.00</small></a>
+    <a href="#pos-history" data-pos-shortcut="history">History</a>
+  </nav>
+  </dialog>
+  {% if pos_can_create_waiver %}<dialog id="pos-waiver-create-dialog" class="pos-form-dialog" aria-labelledby="pos-waiver-create-title">
+    <header class="pos-popup-heading"><h2 id="pos-waiver-create-title">New waiver</h2><button id="pos-waiver-create-close" type="button" autofocus>Back to till</button></header>
+    <iframe id="pos-waiver-create-frame" title="New face painting waiver"></iframe>
+  </dialog>{% endif %}
+  <dialog id="pos-giveaway-dialog" class="pos-form-dialog" aria-labelledby="pos-giveaway-title">
+    <header class="pos-popup-heading"><h2 id="pos-giveaway-title">Giveaway entry</h2><button id="pos-giveaway-close" type="button" autofocus>Back to till</button></header>
+    <iframe id="pos-giveaway-frame" title="Giveaway entry form"></iframe>
+  </dialog>
 </main></div><script src="{{ url_for('static', filename='pos-popup.js') }}" defer></script><script src="{{ url_for('static', filename='pos-mobile-basket.js') }}" defer></script><script src="{{ url_for('static', filename='pos.js') }}" defer></script>
 {% endblock %}

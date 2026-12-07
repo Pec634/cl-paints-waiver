@@ -5,7 +5,9 @@ import json
 import secrets
 import hashlib
 from zoneinfo import ZoneInfo
+from email_validator import EmailNotValidError, validate_email
 from flask import abort, flash, redirect, render_template, request, session, url_for, send_file, jsonify
+from itsdangerous import Signer
 from sqlalchemy.exc import IntegrityError
 from native_form_fields import parse_fields, field_answers
 from native_form_records import define_models as define_record_models, register as register_records, validate_settings, confirmation, read_form_files, upload_names, STATUSES
@@ -75,7 +77,7 @@ def answers(form, submitted, uploads=None):
     return field_answers(form, submitted, uploads)
 
 
-def register(app,db,models,Account,Booking,current_client,admin_required,send_email):
+def register(app,db,models,Account,Booking,current_client,admin_required,send_email,Waiver):
     Form,Submission,Media=models
     from native_form_presets import PRESETS
     if app.config.get('MAX_CONTENT_LENGTH') is None:app.config['MAX_CONTENT_LENGTH']=100_000_000
@@ -83,8 +85,12 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
     app.extensions['native_booking_media']=db._native_booking_media
     @app.context_processor
     def native_context():
-        return dict(native_forms=[f for f in Form.query.order_by(Form.id.desc()).all() if available(f)],native_form_fields=lambda f: json.loads(f.fields_json),native_signature_path=signature_path,
+        forms = [form for form in Form.query.order_by(Form.id.desc()).all() if available(form)]
+        context = dict(native_forms=forms,native_form_fields=lambda f: json.loads(f.fields_json),native_signature_path=signature_path,
             native_form_settings=lambda f: records['settings'](f),native_booking_details=lambda booking: records['booking_details'](booking))
+        if request.endpoint in ('pos_home', 'pos_waiver_search'):
+            context['pos_giveaway_available'] = any(pos_giveaway_open(form) and not workflows['full'](form) for form in forms)
+        return context
 
     def csrf():return session.setdefault('client_csrf',secrets.token_urlsafe(32))
     def check():
@@ -99,6 +105,133 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
     from form_workflows import register as register_workflows
     workflows=register_workflows(app,db,models,Booking,current_client,admin_required,available,records,csrf,check)
     def revision(form):return hashlib.sha256(json.dumps(records['snapshot'](form),sort_keys=True).encode()).hexdigest()
+
+    def read_submission(form):
+        field_uploads = read_form_files(form, request.files)
+        data = answers(form, request.form, upload_names(field_uploads))
+        if request.form.get('agree') != 'yes':
+            raise ValueError('Confirm that you accept the displayed rules or permissions.')
+        return data, field_uploads
+
+    def send_confirmation(form, item, first_name):
+        messages = confirmation(records['settings'](form), first_name, form.title, f'F-{item.id}')
+        item.email_sent = send_email(item.email, messages.get('email_subject') or f'CL Paints: {form.title} received',
+            messages.get('email_body') or f'Hello {first_name},\n\nWe received your submission for {form.title}. Reference: F-{item.id}.\n\nThis is not a booking confirmation or notification of a giveaway win.\n\nCL Paints')
+
+    def pos_giveaway_open(form):
+        return form.kind == 'giveaway' and available(form) and db.session.get(db._giveaway_draw, form.id) is None
+
+    @app.route('/admin/pos/giveaway', methods=['GET', 'POST'])
+    @app.extensions['pos_access'].required
+    def pos_waiver_giveaway():
+        submitting = request.method == 'POST'
+        if submitting:
+            if request.content_length and request.content_length > 32_000_000:
+                abort(413)
+            check()
+        waiver = Waiver.query.filter_by(id=request.args.get('waiver_id', type=int), is_archived=False).filter(
+            Waiver.status != 'Superseded').first_or_404()
+        owner = db.session.get(Account, waiver.responsible_account_id) if waiver.responsible_account_id else None
+        adult = dict(first_name=waiver.responsible_first_name.strip(), last_name=waiver.responsible_last_name.strip(),
+                     email=(owner.email if owner else waiver.responsible_email).strip())
+        form = None
+        giveaways = []
+        signer = Signer(app.secret_key, salt='pos-waiver-giveaway')
+
+        def entry_token():
+            details = json.dumps([csrf(), waiver.id, form.id, revision(form), adult], sort_keys=True)
+            return signer.get_signature(details.encode())
+
+        def page(error=None, result=None, entry_id=None, status=200):
+            return render_template('pos_waiver_giveaway.html', waiver=waiver, adult=adult, giveaways=giveaways, form=form,
+                fields=json.loads(form.fields_json) if form else [], csrf=csrf(), entry_token=entry_token().decode() if form else '',
+                embedded=request.args.get('embedded') == '1', error=error, result=result, entry_id=entry_id), status
+
+        try:
+            adult['email'] = validate_email(adult['email'], check_deliverability=False).normalized.casefold()
+        except EmailNotValidError:
+            return page('The responsible adult needs a valid email address to enter this giveaway.', status=422)
+        if not adult['first_name'] or not adult['last_name']:
+            return page('The waiver needs the responsible adult’s first and last name.', status=422)
+
+        candidates = Form.query.filter_by(kind='giveaway', enabled=True).order_by(Form.id.desc()).all()
+        giveaways = [choice for choice in candidates if pos_giveaway_open(choice) and not workflows['full'](choice)]
+        form_id = request.args.get('form_id', type=int)
+        if 'form_id' in request.args:
+            form = Form.query.filter_by(id=form_id, kind='giveaway').first_or_404()
+        else:
+            if len(giveaways) != 1:
+                if submitting:
+                    abort(400)
+                return page()
+            form = giveaways[0]
+
+        def lookup_owner():
+            return owner or Account.query.filter(db.func.lower(db.func.trim(Account.email)) == adult['email']).first()
+
+        def already_entered(account):
+            return account is not None and Submission.query.filter_by(form_id=form.id, client_id=account.id).first() is not None
+
+        if not pos_giveaway_open(form):
+            form = None
+            return page('This giveaway is no longer open for entries.', status=409)
+        account = lookup_owner()
+        if already_entered(account):
+            return page(result='duplicate')
+        if not submitting:
+            if workflows['full'](form):
+                form = None
+                return page('This giveaway has reached its entry limit.', status=409)
+            return page()
+
+        submitted_token = request.form.get('entry_token', '').encode()
+        if not submitted_token:
+            abort(400)
+        try:
+            if not secrets.compare_digest(entry_token(), submitted_token):
+                raise ValueError('The giveaway or waiver details changed. Review the details and confirm again.')
+            data, field_uploads = read_submission(form)
+            if not account:
+                account = Account(**adult)
+                db.session.add(account)
+                db.session.flush()
+            # Lock the same form row as the draw before rechecking entry eligibility.
+            form = Form.query.filter_by(id=form.id).populate_existing().with_for_update().first_or_404()
+            if already_entered(account):
+                db.session.rollback()
+                return page(result='duplicate')
+            if not pos_giveaway_open(form) or workflows['full'](form):
+                db.session.rollback()
+                form = None
+                return page('This giveaway is no longer accepting entries.', status=409)
+            if not secrets.compare_digest(entry_token(), submitted_token):
+                raise ValueError('The giveaway details changed. Review the rules and confirm again.')
+            for label, value in (('Entry method', 'Point of sale'), ('Waiver reference', waiver.public_reference)):
+                while label in data:
+                    label = f'POS {label}'
+                data[label] = value
+            item = Submission(form_id=form.id, client_id=account.id, token=secrets.token_urlsafe(32),
+                giveaway_key=f'{form.id}:{account.id}', email=adult['email'],
+                name=f"{adult['first_name']} {adult['last_name']}", answers_json=json.dumps(data),
+                terms_snapshot=form.terms, title_snapshot=form.title)
+            db.session.add(item)
+            db.session.flush()
+            records['record_submission'](form, item, data, field_uploads)
+            workflows['track'](form, completed=True, visitor_id=item.token)
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            if already_entered(lookup_owner()):
+                return page(result='duplicate')
+            return page('The entry could not be saved. Please try again.', status=409)
+        except ValueError as error:
+            db.session.rollback()
+            return page(str(error), status=422)
+
+        send_confirmation(form, item, adult['first_name'])
+        db.session.commit()
+        return page(result='entered', entry_id=item.id)
+
     def publish_checks(form):
         from form_publish_checks import checklist
         return checklist(form,records['settings'](form),lambda identity:db.session.get(db._native_form_image,identity) is not None)
@@ -308,7 +441,6 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
         try:
             workflows['guard']()
             if guest_giveaway:
-                from email_validator import validate_email, EmailNotValidError
                 from types import SimpleNamespace
                 try:
                     email = validate_email(request.form.get('guest_email', '').strip(), check_deliverability=False).normalized.casefold()
@@ -321,7 +453,6 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
                     db.session.add(owner); db.session.flush()
                 account = SimpleNamespace(id=owner.id, email=email, first_name='there', last_name='')
             if kiosk_guest:
-                from email_validator import validate_email, EmailNotValidError
                 from types import SimpleNamespace
                 first = request.form.get('guest_first_name', '').strip()
                 last = request.form.get('guest_last_name', '').strip()
@@ -336,9 +467,7 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
                 account = SimpleNamespace(id=owner.id, email=email, first_name=first, last_name=last)
             Form.query.filter_by(id=form.id).with_for_update().first()
             if workflows['full'](form):raise ValueError('This form has reached its response limit. Contact CL Paints or join its waiting list.')
-            field_uploads=read_form_files(form,request.files)
-            data=answers(form,request.form,upload_names(field_uploads))
-            if request.form.get('agree')!='yes':raise ValueError('Confirm that you accept the displayed rules or permissions.')
+            data,field_uploads=read_submission(form)
             if guest_giveaway:
                 data['Entry method'] = 'Guest email entry; no portal sign-in or email ownership verification.'
                 existing = Submission.query.filter_by(form_id=form.id, client_id=account.id).first()
@@ -391,9 +520,8 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
                 app.extensions['wedding_followups']['enqueue'](item)
             for content,mime,filename in uploads:db.session.add(Media(submission_id=item.id,content=content,mime=mime,filename=filename))
             records['clear_draft'](form);workflows['track'](form,completed=True);db.session.commit()
-            messages=confirmation(records['settings'](form),account.first_name,form.title,'F-'+str(item.id))
             if form.kind != 'enquiry':
-                item.email_sent=send_email(account.email,messages.get('email_subject') or 'CL Paints: '+form.title+' received',messages.get('email_body') or f'Hello {account.first_name},\n\nWe received your submission for {form.title}. Reference: F-{item.id}.\n\nThis is not a booking confirmation or notification of a giveaway win.\n\nCL Paints')
+                send_confirmation(form,item,account.first_name)
             db.session.commit();session.pop('native_form_'+str(form.id),None)
             if guest_giveaway:
                 session['guest_giveaway_received'] = form.id
