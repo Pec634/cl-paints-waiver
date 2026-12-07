@@ -2,9 +2,22 @@
         <article class="pos-waiver" data-consent-status="{{ status }}"><strong class="pos-waiver-name">{% if name_matches(waiver.responsible_first_name, waiver.responsible_last_name) %}<mark>{{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}</mark><small> — Account holder match</small>{% else %}{{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}{% endif %}</strong>
           <p class="pos-waiver-identifiers"><span class="pos-waiver-email">Email: {{ waiver.responsible_email }}</span><span class="pos-waiver-ref">Reference: {{ waiver.waiver_reference }}</span></p>
           <p><b>{{ status }}</b> · Expires {{ waiver.expiry_date.strftime('%d/%m/%Y') }}</p>
-          <p>Participants: {% for person in waiver_people[waiver.id] %}{% if name_matches(person.first_name, person.last_name) %}<mark>{{ person.first_name }} {{ person.last_name }}</mark> <small>(Participant match)</small>{% else %}{{ person.first_name }} {{ person.last_name }}{% endif %}{% if not loop.last %}, {% endif %}{% else %}None recorded{% endfor %}</p>
+          {% if waiver_people[waiver.id] %}
+          <fieldset class="pos-paint-people">
+            <legend>{{ 'Who is being painted? (optional)' if status == 'Valid' else 'Participants' }}</legend>
+            <ul class="pos-participant-list">
+              {% for person in waiver_people[waiver.id] %}
+              {% set full_name = person.first_name ~ ' ' ~ person.last_name %}
+              <li>
+                {% if status == 'Valid' %}<label><input type="checkbox" class="pos-paint-person" value="{{ person.id }}" data-person-name="{{ full_name }}">{% endif %}
+                <span>{% if name_matches(person.first_name, person.last_name) %}<mark>{{ full_name }}</mark> <small>Participant match</small>{% else %}{{ full_name }}{% endif %}</span>
+                {% if status == 'Valid' %}</label>{% endif %}
+              </li>
+              {% endfor %}
+            </ul>
+          </fieldset>
+          {% else %}<p>Participants: None recorded</p>{% endif %}
           {% if status != 'Valid' %}<p class="pos-consent-warning">{{ status }} — this waiver cannot be linked to a new sale. Obtain current consent before painting.</p>{% if renewal_url %}<a class="pos-renew-waiver" href="{{ renewal_url }}" target="_blank" rel="noopener">Open current event waiver form</a>{% else %}<p>Choose the current till event, then use its waiver link or QR code for new consent.</p>{% endif %}{% endif %}
-          {% if status == 'Valid' and waiver_people[waiver.id] %}<fieldset class="pos-paint-people"><legend>Who is being painted? (optional)</legend>{% for person in waiver_people[waiver.id] %}<label><input type="checkbox" class="pos-paint-person" value="{{ person.id }}" data-person-name="{{ person.first_name }} {{ person.last_name }}"> {{ person.first_name }} {{ person.last_name }}</label>{% endfor %}</fieldset>{% endif %}
           <p>{{ waiver.event_name }}</p>
           <a href="{{ url_for('pos_waiver_detail' if session.get('pos_staff_id') else 'admin_waiver_detail', waiver_id=waiver.id) }}">View waiver</a>
           <a href="{{ url_for('pos_home', history_waiver=waiver.id, _anchor='pos-history') }}">Sale history</a>

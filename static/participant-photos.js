@@ -14,6 +14,7 @@
       const saveLabel = save.textContent;
       const opener = control.querySelector('[data-photo-open]');
       let previewUrl;
+      let saving = false;
       function clearPreview() {
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         previewUrl = null;
@@ -42,7 +43,8 @@
         }
         dialog.showModal();
       });
-      control.querySelector('[data-photo-close]').addEventListener('click', () => dialog.close());
+      control.querySelector('[data-photo-close]').addEventListener('click', () => { if (!saving) dialog.close(); });
+      dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
       dialog.addEventListener('close', () => {
         form.reset();
         clearPreview();
@@ -70,10 +72,39 @@
         preview.hidden = true;
         status.textContent = 'A preview is unavailable. Save to check the file, or choose a JPG, PNG or WebP photograph.';
       });
-      form.addEventListener('submit', () => {
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (saving) return;
+        saving = true;
         save.disabled = true;
         save.textContent = 'Saving photo…';
         status.textContent = 'Uploading your photograph. Please keep this page open.';
+        let navigating = false;
+        try {
+          const response = await fetch(form.action, {
+            method: 'POST', body: new FormData(form), headers: {Accept: 'application/json'}
+          });
+          if (response.redirected || response.status === 401 || response.status === 403) {
+            status.textContent = 'Your session may have expired. Sign in again before retrying.';
+            return;
+          }
+          const result = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : {};
+          if (response.ok && result.redirect_url) {
+            location.assign(result.redirect_url);
+            navigating = true;
+          } else {
+            status.textContent = result.error || (response.status === 413
+              ? `Choose a photograph up to ${limitMb} MB.` : 'The photo could not be saved. Please try again.');
+          }
+        } catch (_) {
+          status.textContent = 'The upload could not be confirmed. Check your connection and view photos before retrying.';
+        } finally {
+          if (!navigating) {
+            saving = false;
+            save.disabled = false;
+            save.textContent = saveLabel;
+          }
+        }
       });
     });
     document.querySelectorAll('[data-photo-permission-request]').forEach(request => {

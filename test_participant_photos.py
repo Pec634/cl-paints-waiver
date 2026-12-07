@@ -24,7 +24,7 @@ class ParticipantPhotosTest(unittest.TestCase):
     def tearDown(self):
         self.fixture.tearDown()
 
-    def upload(self, client=None, path=None, **extra):
+    def upload(self, client=None, path=None, headers=None, **extra):
         client = client or self.client
         image = BytesIO()
         exif = Image.Exif()
@@ -35,7 +35,29 @@ class ParticipantPhotosTest(unittest.TestCase):
             token = session['client_csrf']
         data = dict(csrf_token=token, action='upload', image=(image, 'camera.jpg'))
         data.update(extra)
-        return client.post(path or self.path, data=data)
+        return client.post(path or self.path, data=data, headers=headers)
+
+    def test_waiver_upload_reports_errors_and_opens_the_saved_photo_gallery(self):
+        headers = {'Accept': 'application/json'}
+        invalid = self.upload(self.admin, self.admin_path, headers=headers,
+                              image=(BytesIO(b'invalid image'), 'invalid.jpg'))
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn('could not be read', invalid.json['error'])
+        self.assertEqual(main.ParticipantPhoto.query.count(), 0)
+
+        saved = self.upload(self.admin, self.admin_path, headers=headers)
+        self.assertEqual(saved.status_code, 200)
+        gallery = self.admin.get(saved.json['redirect_url'])
+        photo = main.ParticipantPhoto.query.one()
+        self.assertIn(b'Photograph saved', gallery.data)
+        self.assertIn(f'/participant-photos/{photo.id}/image'.encode(), gallery.data)
+
+        self.person.waiver.responsible_email = 'unlinked-photo@example.com'
+        main.db.session.commit()
+        unlinked = self.upload(self.admin, self.admin_path, headers=headers)
+        self.assertEqual(unlinked.status_code, 409)
+        self.assertIn('using their waiver email', unlinked.json['error'])
+        self.assertEqual(main.ParticipantPhoto.query.count(), 1)
 
     def test_upload_links_participant_and_account_strips_metadata_and_stays_private(self):
         response = self.upload()
@@ -151,14 +173,28 @@ class ParticipantPhotosTest(unittest.TestCase):
             control.querySelector('[data-photo-device]').click();
             assert(picked, 'device button opens upload picker');
             const files = new DataTransfer();
-            files.items.add(new File(['test'], 'photo.jpg', {type:'image/jpeg'}));
+            const image = await new Promise(resolve => document.createElement('canvas').toBlob(resolve, 'image/jpeg'));
+            files.items.add(new File([image], 'photo.jpg', {type:'image/jpeg'}));
             input.files = files.files;
             change(input);
             assert(!control.querySelector('[data-photo-preview]').hidden, 'selected image preview');
             assert(control.querySelector('[data-photo-status]').textContent.includes('photo.jpg'), 'selected filename');
-            control.querySelector('[data-photo-close]').click();
+            window.fetch = async (_, options) => {
+                if (options.body.get('image').name !== 'photo.jpg') throw Error('Missing photo in upload');
+                return new Response(JSON.stringify({error:'Choose a smaller photograph.'}), {
+                    status:400, headers:{'Content-Type':'application/json'}
+                });
+            };
+            control.querySelector('form').requestSubmit();
             await new Promise(resolve => setTimeout(resolve, 50));
-            assert(!dialog.open && !input.files.length, 'cancel closes and resets');
+            assert(dialog.open && input.files.length === 1, 'failed upload keeps selected file');
+            assert(!control.querySelector('[data-photo-preview]').hidden, 'failed upload keeps preview');
+            assert(control.querySelector('[data-photo-status]').textContent === 'Choose a smaller photograph.', 'server error appears in dialog');
+            assert(!control.querySelector('[data-photo-save]').disabled, 'failed upload can be retried');
+            control.querySelector('[data-photo-close]').click();
+            assert(!dialog.open, 'cancel closes the dialog');
+            dialog.dispatchEvent(new Event('close'));
+            assert(!input.files.length, 'close resets the file input');
             assert(control.querySelector('[data-photo-preview]').hidden, 'cancel clears preview');
         ''', width=390)
 

@@ -48,6 +48,26 @@ class PosGiveawayTest(unittest.TestCase):
         return dict(csrf_token=self.field(markup, 'csrf_token'),
                     entry_token=self.field(markup, 'entry_token'), agree='yes', custom_0='yes')
 
+    def test_custom_name_questions_use_waiver_names_and_age_still_requires_confirmation(self):
+        labels = [('Your first name', 'text'), ('Surname', 'text'), ('Full name', 'text'),
+                  ('I confirm I am aged 18 or over', 'checkbox')]
+        form = self.giveaway(fields_json=json.dumps([
+            dict(label=label, type=kind, required=True) for label, kind in labels
+        ]))
+        self.waiver.responsible_first_name = 'Taylor'
+        self.waiver.responsible_last_name = 'Adult'
+        main.db.session.commit()
+        page = self.admin.get(self.path(form))
+        data = self.entry_data(page)
+        for index, name in enumerate(('Taylor', 'Adult', 'Taylor Adult')):
+            self.assertIn(f'type="hidden" name="custom_{index}" value="{name}"'.encode(), page.data)
+        self.assertEqual(self.admin.post(self.path(form), data=data).status_code, 422)
+        with patch.object(main, 'send_client_email', return_value=True):
+            response = self.admin.post(self.path(form), data=dict(data, custom_0='Wrong', custom_3='yes'))
+        self.assertEqual(response.status_code, 200)
+        answers = json.loads(Submission.query.one().answers_json)
+        self.assertEqual([answers[label] for label, _ in labels], ['Taylor', 'Adult', 'Taylor Adult', 'yes'])
+
     def test_till_search_reuses_responsible_adult_and_records_entry_without_sale(self):
         form = self.giveaway()
         self.waiver.responsible_first_name = 'Taylor'

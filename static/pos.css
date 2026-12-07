@@ -444,9 +444,15 @@
 .pos-waiver mark{background:#ffe3a0;color:#493100;border-radius:3px;padding:1px 3px}
 .pos-waiver[data-consent-status]:not([data-consent-status=Valid]){border-left:4px solid #bd3654;padding-left:12px!important}
 .pos-consent-warning{color:#92233d;font-weight:700}
-.pos-main .pos-paint-people{border:1px solid #d5c7e6;border-radius:8px;padding:8px 10px;margin:10px 0}
-.pos-paint-people label{display:flex;align-items:center;gap:8px;min-height:44px}
-.pos-main .pos-paint-people input[type=checkbox]{width:20px;height:20px;min-height:20px;margin:0;accent-color:var(--pink)}
+.pos-main .pos-paint-people{min-inline-size:0;border:0;padding:0;margin:8px 0}
+.pos-paint-people legend{padding:0;font-size:.82rem;font-weight:700}
+.pos-participant-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:4px;margin:4px 0 0;padding:0;list-style:none}
+.pos-participant-list li{min-width:0;border:1px solid var(--border);border-radius:6px;background:var(--bg)}
+.pos-participant-list :is(label,li>span){display:block;min-height:34px;padding:4px 7px;line-height:1.25}
+.pos-participant-list label{display:flex;align-items:center;gap:7px}
+.pos-participant-list label>span{min-width:0;overflow-wrap:anywhere}
+.pos-participant-list small{display:block;color:var(--muted);font-size:.72rem}
+.pos-main .pos-paint-people input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;min-height:18px;margin:0;accent-color:var(--pink)}
 .pos-checkout-summary{padding:10px;background:#fff8fc;border-top:1px solid #ecc7db;border-radius:10px}
 .pos-checkout-summary #pos-total{margin:8px 0}
 .pos-checkout-summary #pos-total-customer{margin:0;font-size:.8rem}

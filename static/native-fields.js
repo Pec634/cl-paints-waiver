@@ -56,7 +56,7 @@
                 const onPage = Number(block.dataset.page) === page;
                 const required = !!field.required || (!!field.required_if && features.matches(field.required_if, values));
                 block.dataset.conditionVisible = visible ? 'yes' : 'no';
-                block.hidden = !visible || !onPage;
+                block.hidden = !visible || !onPage || block.hasAttribute('data-native-prefilled');
                 if (pageCount > 1) block.style.setProperty('--block-row', (field.layout?.row || index+1) - pageStartRows.get(Number(block.dataset.page)) + 1);
                 extras.get(index)?.setRequired?.(required && visible);
                 controls(block).forEach(control => {

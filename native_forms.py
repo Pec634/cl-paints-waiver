@@ -106,9 +106,12 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
     workflows=register_workflows(app,db,models,Booking,current_client,admin_required,available,records,csrf,check)
     def revision(form):return hashlib.sha256(json.dumps(records['snapshot'](form),sort_keys=True).encode()).hexdigest()
 
-    def read_submission(form):
+    def read_submission(form, prefilled=None):
         field_uploads = read_form_files(form, request.files)
-        data = answers(form, request.form, upload_names(field_uploads))
+        submitted = request.form.copy() if prefilled else request.form
+        for index, value in (prefilled or {}).items():
+            submitted[f'custom_{index}'] = value
+        data = answers(form, submitted, upload_names(field_uploads))
         if request.form.get('agree') != 'yes':
             raise ValueError('Confirm that you accept the displayed rules or permissions.')
         return data, field_uploads
@@ -138,13 +141,32 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
         giveaways = []
         signer = Signer(app.secret_key, salt='pos-waiver-giveaway')
 
+        def name_answers(fields):
+            full_name = f"{adult['first_name']} {adult['last_name']}"
+            names = {
+                'first name': adult['first_name'], 'given name': adult['first_name'],
+                'last name': adult['last_name'], 'surname': adult['last_name'],
+                'family name': adult['last_name'], 'name': full_name, 'full name': full_name,
+            }
+            prefilled = {}
+            for index, field in enumerate(fields):
+                label = ' '.join(field['label'].casefold().replace('’', "'").split()).rstrip(' :*?')
+                for prefix in ('your ', "entrant's ", 'entrant ', "responsible adult's ", 'responsible adult '):
+                    if label.startswith(prefix):
+                        label = label.removeprefix(prefix)
+                        break
+                if field['type'] == 'text' and label in names:
+                    prefilled[index] = names[label]
+            return prefilled
+
         def entry_token():
             details = json.dumps([csrf(), waiver.id, form.id, revision(form), adult], sort_keys=True)
             return signer.get_signature(details.encode())
 
         def page(error=None, result=None, entry_id=None, status=200):
+            fields = json.loads(form.fields_json) if form else []
             return render_template('pos_waiver_giveaway.html', waiver=waiver, adult=adult, giveaways=giveaways, form=form,
-                fields=json.loads(form.fields_json) if form else [], csrf=csrf(), entry_token=entry_token().decode() if form else '',
+                fields=fields, prefilled_native_fields=name_answers(fields), csrf=csrf(), entry_token=entry_token().decode() if form else '',
                 embedded=request.args.get('embedded') == '1', error=error, result=result, entry_id=entry_id), status
 
         try:
@@ -190,7 +212,7 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
         try:
             if not secrets.compare_digest(entry_token(), submitted_token):
                 raise ValueError('The giveaway or waiver details changed. Review the details and confirm again.')
-            data, field_uploads = read_submission(form)
+            data, field_uploads = read_submission(form, name_answers(json.loads(form.fields_json)))
             if not account:
                 account = Account(**adult)
                 db.session.add(account)

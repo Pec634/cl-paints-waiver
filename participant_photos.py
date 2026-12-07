@@ -4,8 +4,9 @@ from io import BytesIO
 import secrets
 import warnings
 
-from flask import abort, flash, redirect, render_template, request, session, url_for, send_file
+from flask import abort, flash, jsonify, redirect, render_template, request, session, url_for, send_file
 from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import defer
 
 PHOTO_UPLOAD_LIMIT_MB = 15
@@ -92,12 +93,19 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
         target = url_for(endpoint, participant_id=person.id)
         error = None
         token = session.setdefault('client_csrf', secrets.token_urlsafe(32))
+        json_upload = request.accept_mimetypes.best == 'application/json'
+
+        def upload_error(message, status):
+            if json_upload:
+                return private(jsonify(error=message)), status
+            abort(status, description=message)
+
         if request.method == 'POST':
             if request.content_length and request.content_length > PHOTO_UPLOAD_LIMIT_BYTES + 2_000_000:
-                abort(413)
+                return upload_error(f'Choose a photograph up to {PHOTO_UPLOAD_LIMIT_MB} MB.', 413)
             check_csrf()
             if not owner:
-                abort(409, description='Create a client account for the responsible person before adding photographs.')
+                return upload_error('Create a client account for the responsible adult using their waiver email before adding photographs.', 409)
             if request.form.get('action') == 'delete':
                 query = Photo.query.filter_by(id=request.form.get('photo_id', type=int), participant_id=person.id)
                 photo = lock_photo_query(db, Photo, query).first_or_404()
@@ -151,11 +159,20 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
                               uploaded_by='admin' if admin else 'client')
                 db.session.add(photo)
                 db.session.commit()
+                destination = target if admin else url_for('client_photos', participant_photo=photo.id)
                 flash('Photograph saved to the private participant profile.', 'success')
-                return redirect(target if admin else url_for('client_photos', participant_photo=photo.id))
+                if json_upload:
+                    return private(jsonify(redirect_url=destination))
+                return redirect(destination)
             except (ValueError, UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning) as problem:
                 db.session.rollback()
                 error = str(problem) if isinstance(problem, ValueError) else 'This photograph could not be read. Choose a JPG, PNG or WebP image.'
+                if json_upload:
+                    return upload_error(error, 400)
+            except SQLAlchemyError:
+                db.session.rollback()
+                app.logger.exception('Private participant photo upload failed')
+                return upload_error('The photo could not be saved. Please try again.', 500)
         query = Photo.query.options(defer(Photo.content)).filter_by(participant_id=person.id)
         if not admin:
             query = query.filter_by(client_id=owner.id)
