@@ -1,13 +1,73 @@
-{% extends 'client/base.html' %}{% block content %}
+{% extends 'client/base.html' %}
+{% block content %}
 {% include 'client/_giveaway_countdown.html' %}
-<header class="top client-welcome"><div><h1>Hello, {{ client_account.first_name }}!</h1><p>Let's make your next celebration colourful. Plan your event, follow your bookings and enjoy a little thank-you with rewards.</p><a class="btn primary" href="{{ url_for('booking_request') }}">Let's plan an event →</a></div><div class="client-welcome-art" aria-hidden="true"><img src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="" width="180" height="180"></div>{% include 'client/_dashboard_references.html' %}{% include 'client/_trustpilot.html' %}</header><div class="client-summary"><article class="panel"><span>Requests awaiting review</span><strong>{{ pending }}</strong></article><article class="panel"><span>Rewards available</span><strong>{{ rewards|selectattr('status', 'equalto', 'earned')|list|length }}</strong></article></div><div class="client-dashboard-sections" data-dashboard-accordion>
-{% include '_portal_next_steps.html' %}
+<header class="top client-welcome client-home-welcome">
+  <div>
+    <h1>Hello, {{ client_account.first_name }}!</h1>
+    <div class="client-action-row">
+      <a class="btn primary" href="{{ url_for('booking_request') }}">Request a booking</a>
+      <a class="btn" href="{{ url_for('loyalty.new_waiver') }}">Complete a waiver</a>
+    </div>
+  </div>
+  <div class="client-welcome-art" aria-hidden="true"><img src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="" width="88" height="88"></div>
+</header>
 
-<section class="panel"><h2>Ready for face painting?</h2><p>Complete your waiver before visiting a public event—no event selection needed. You can also check the waiver and members already linked to your account.</p><a class="btn primary" href="{{ url_for('loyalty.new_waiver') }}">Complete a waiver</a> <a class="btn" href="{{ url_for('loyalty.waivers') }}">My waivers &amp; members</a></section>
+<div class="client-home-priority">
+  {% with compact_steps=true %}{% include '_portal_next_steps.html' %}{% endwith %}
+  <section class="panel client-home-event">
+    <h2>Your next event</h2>
+    {% if portal_next_event %}
+      {% set next = portal_next_event %}
+      <h3>{{ next.event.event_type }}</h3>
+      <p>{{ next.date.strftime('%d %B %Y') }} · {{ next.event.start_time }}–{{ next.event.finish_time }}<br>{{ next.event.event_address }}</p>
+      <div class="client-action-row">
+        <a class="btn primary" href="{{ url_for('client.booking_detail', booking_id=next.booking.id) }}">View booking</a>
+        {% if next_event_has_checklist %}<a class="btn" href="{{ url_for('client_party_checklist', booking_id=next.booking.id) }}">Open party checklist</a>{% endif %}
+        <a class="btn" href="{{ url_for('client_event_calendar', booking_id=next.booking.id, event_index=next.index) }}">Add to calendar</a>
+      </div>
+    {% else %}
+      <p>No upcoming confirmed bookings.</p>
+      <a class="btn" href="{{ url_for('client.bookings') }}">View bookings</a>
+    {% endif %}
+  </section>
+</div>
 
+<div class="client-summary client-home-summary">
+  <a class="panel" href="{{ url_for('client.bookings') }}"><strong>{{ pending }}</strong><span>Requests awaiting review</span></a>
+  <a class="panel" href="{{ url_for('client.rewards') }}"><strong>{{ rewards|selectattr('status', 'equalto', 'earned')|list|length }}</strong><span>Rewards available</span></a>
+</div>
 
-
-{% include 'client/_planning.html' %}
-<section class="panel"><h2>Your next events</h2>{% for item in upcoming %}<a class="client-record" href="{{ url_for('client.booking_detail', booking_id=item.booking.id) }}"><strong>{{ item.event.event_type }}</strong><span>{{ item.event.date }} · {{ item.event.start_time }}–{{ item.event.finish_time }}</span><span>{{ item.event.event_address }}</span></a>{% else %}<p>No upcoming confirmed bookings yet. Send us a request and we will check availability.</p>{% endfor %}</section>
-
-<section class="panel" id="recent-updates"><a class="client-text-link" href="{{ url_for('client.bookings') }}">View all bookings</a><h2>Recent updates {% if client_unread_count %}<span class="client-unread-badge">{{ client_unread_count }} unread</span>{% endif %}</h2>{% if client_unread_count and client_last_notice_id %}<form method="post" action="{{ url_for('mark_notifications_read') }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="notice_id" value="{{ client_last_notice_id }}"><button class="btn">Mark these updates as read</button></form>{% endif %}{% for notice in client_notifications %}<article class="client-record"><strong>{{ notice.reference }}</strong><span>{{ notice.created_at.strftime('%d/%m/%Y %H:%M') }}</span><p class="client-message">{{ notice.details }}</p></article>{% else %}<p>Booking and reward updates will appear here.</p>{% endfor %}</section></div><script src="{{ url_for('static', filename='client-dashboard.js') }}" defer></script>{% endblock %}
+<div class="client-dashboard-sections" data-dashboard-accordion>
+  {% if checklist_booking or portal_payments or portal_change_requests or upcoming|length > 1 %}
+  <details class="panel client-dashboard-dropdown" name="client-dashboard-sections">
+    <summary>Plan and manage your bookings</summary>
+    <div class="client-dashboard-content">
+      {% include 'client/_planning.html' %}
+      {% if upcoming|length > 1 %}
+      <section class="panel"><h2>More upcoming events</h2>
+        {% for item in upcoming if not portal_next_event or item.booking.id != portal_next_event.booking.id or item.event != portal_next_event.event %}
+        <a class="client-record" href="{{ url_for('client.booking_detail', booking_id=item.booking.id) }}"><strong>{{ item.event.event_type }}</strong><span>{{ item.event.date }} · {{ item.event.start_time }}–{{ item.event.finish_time }}</span><span>{{ item.event.event_address }}</span></a>
+        {% endfor %}
+      </section>
+      {% endif %}
+    </div>
+  </details>
+  {% endif %}
+  <details class="panel client-dashboard-dropdown" name="client-dashboard-sections">
+    <summary>References and codes</summary>
+    {% include 'client/_dashboard_references.html' %}
+  </details>
+  <details class="panel client-dashboard-dropdown" name="client-dashboard-sections" id="recent-updates">
+    <summary>Recent updates {% if client_unread_count %}<span class="client-unread-badge">{{ client_unread_count }} unread</span>{% endif %}</summary>
+    <div class="client-dashboard-content">
+      {% if client_unread_count and client_last_notice_id %}<form method="post" action="{{ url_for('mark_notifications_read') }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="notice_id" value="{{ client_last_notice_id }}"><button class="btn">Mark these updates as read</button></form>{% endif %}
+      {% for notice in client_notifications %}<article class="client-record"><strong>{{ notice.reference }}</strong><span>{{ notice.created_at.strftime('%d/%m/%Y') }}</span><p class="client-message">{{ notice.details }}</p></article>{% else %}<p>Booking and reward updates will appear here.</p>{% endfor %}
+      <a class="client-text-link" href="{{ url_for('client_notification_centre') }}">All notifications</a>
+    </div>
+  </details>
+  <details class="panel client-dashboard-dropdown" name="client-dashboard-sections">
+    <summary>Reviews</summary>
+    {% include 'client/_trustpilot.html' %}
+  </details>
+</div>
+{% endblock %}

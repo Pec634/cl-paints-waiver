@@ -3,28 +3,27 @@
 {% block body %}
 <div class="client-shell">
 <header class="client-header"><a class="client-brand" href="{{ url_for('client.booking_detail',booking_id=private_booking_id) if private_booking_access else url_for('client.dashboard') if client_account else url_for('client.login') }}"><img src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="" width="48" height="48"><strong>{{ business_settings.business_name }}</strong></a><small>{{ 'YOUR PRIVATE BOOKING' if private_booking_access else 'YOUR CLIENT PORTAL' }}</small>
-<p class="client-slogan">Bringing colour to life - One face at time</p>
 {% if client_account and not private_booking_access %}
+{% set booking_pages = ['client.bookings', 'client.booking_detail', 'client_booking_messages'] %}
+{% set waiver_pages = ['loyalty.waivers', 'loyalty.waiver_detail', 'loyalty.new_waiver'] %}
 <button class="client-menu-toggle" type="button" aria-expanded="false" aria-controls="client-navigation" hidden>Menu <span aria-hidden="true">☰</span></button>
 <nav id="client-navigation" class="client-navigation" aria-label="Client navigation">
   <div class="client-nav-main">
     <a href="{{ url_for('client.dashboard') }}" {% if request.endpoint == 'client.dashboard' %}class="active" aria-current="page"{% endif %}>Dashboard</a>
-    <details class="client-nav-group{% if request.endpoint in ['client.bookings', 'client.booking_detail', 'loyalty.waivers', 'loyalty.waiver_detail', 'loyalty.new_waiver', 'client_photos'] %} active{% endif %}">
+    <details class="client-nav-group{% if request.endpoint in booking_pages + waiver_pages + ['client_payments', 'client_photos', 'client_participant_photos'] %} active{% endif %}">
       <summary>My events</summary>
       <div class="client-nav-dropdown">
-        <a href="{{ url_for('client.bookings') }}" {% if request.endpoint == 'client.bookings' %}aria-current="page"{% endif %}>Bookings</a>
+        <a href="{{ url_for('client.bookings') }}" {% if request.endpoint in booking_pages %}aria-current="{{ 'page' if request.endpoint == 'client.bookings' else 'location' }}"{% endif %}>Bookings</a>
         <a href="{{ url_for('client_payments') }}" {% if request.endpoint == 'client_payments' %}aria-current="page"{% endif %}>Payments &amp; invoices</a>
-        <a href="{{ url_for('loyalty.waivers') }}" {% if request.endpoint == 'loyalty.waivers' %}aria-current="page"{% endif %}>My waivers</a>
+        <a href="{{ url_for('loyalty.waivers') }}" {% if request.endpoint in waiver_pages %}aria-current="{{ 'page' if request.endpoint == 'loyalty.waivers' else 'location' }}"{% endif %}>My waivers</a>
         <a href="{{ url_for('client_photos') }}" {% if request.endpoint == 'client_photos' %}aria-current="page"{% endif %}>Upload photos</a>
       </div>
     </details>
-    {% for endpoint, label in [('rewards','Rewards')] %}
-    <a href="{{ url_for('client.' + endpoint) }}" {% if request.endpoint == 'client.' + endpoint %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
-    {% endfor %}
+    <a href="{{ url_for('client.rewards') }}" {% if request.endpoint == 'client.rewards' %}class="active" aria-current="page"{% endif %}>Rewards</a>
+    <a href="{{ url_for('creates_shop', return_to=request.full_path.rstrip('?')) }}">CL Creates</a>
   </div>
-    <a href="{{ url_for('creates_shop', return_to=request.full_path.rstrip('?')) }}" {% if request.endpoint == 'creates_shop' %}class="active" aria-current="page"{% endif %}>CL Creates</a>
   <div class="client-nav-tools">
-    <a class="client-nav-updates" href="{{ url_for('client_notification_centre') }}">Notifications {% if client_unread_count %}<span class="client-unread-badge">{{ client_unread_count }} unread</span>{% endif %}</a>
+    <a class="client-nav-updates{% if request.endpoint == 'client_notification_centre' %} active{% endif %}" href="{{ url_for('client_notification_centre') }}" {% if request.endpoint == 'client_notification_centre' %}aria-current="page"{% endif %}>Notifications {% if client_unread_count %}<span class="client-unread-badge">{{ client_unread_count }} unread</span>{% endif %}</a>
     <details class="client-nav-group{% if request.endpoint in ['client.account', 'client.contact', 'client_preferences'] %} active{% endif %}">
       <summary>Account</summary>
       <div class="client-nav-dropdown">
@@ -37,7 +36,7 @@
   </div>
 </nav>{% endif %}</header>
 {% if client_account and not private_booking_access %}<nav class="portal-mobile-shortcuts" aria-label="Quick navigation"><a href="{{ url_for('client.dashboard') }}" {% if request.endpoint == 'client.dashboard' %}aria-current="page"{% endif %}>Home</a><a href="{{ url_for('client.bookings') }}" {% if request.endpoint in ['client.bookings','client.booking_detail','client_booking_messages'] %}aria-current="page"{% endif %}>Bookings</a><a href="{{ url_for('client_payments') }}" {% if request.endpoint == 'client_payments' %}aria-current="page"{% endif %}>Payments</a><a href="{{ url_for('loyalty.waivers') }}" {% if request.endpoint == 'loyalty.waivers' %}aria-current="page"{% endif %}>Waivers</a></nav>{% endif %}
-<main class="client-main">
+<main class="client-main" id="portal-main" tabindex="-1">
 {% for category, message in get_flashed_messages(with_categories=true) %}<p class="{{ 'booking-admin-error' if category == 'error' else 'booking-admin-notice' }}{% if category == 'client_login_success' %} client-login-celebration{% endif %}" role="status">{{ message }}</p>{% endfor %}
 {% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}
 {% block content %}{% endblock %}

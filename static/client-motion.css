@@ -201,7 +201,7 @@ a.client-record:hover, a.client-record:focus-visible { background: #fff0f7; padd
 .client-nav-dropdown { position: absolute; top: calc(100% + 10px); left: 0; width: 230px; max-width: calc(100vw - 40px); padding: 8px; background: #fff; border: 1px solid #eee1eb; border-radius: 16px; box-shadow: 0 16px 40px #10213f28; }
 .client-nav-tools .client-nav-dropdown { left: auto; right: 0; }
 .client-header .client-nav-dropdown a, .client-header .client-nav-dropdown button { display: flex; width: 100%; justify-content: flex-start; margin: 0; padding: 12px; border-radius: 8px; color: var(--navy); background: transparent; text-align: left; }
-.client-header .client-nav-dropdown a:hover, .client-header .client-nav-dropdown button:hover, .client-header .client-nav-dropdown a[aria-current='page'] { background: #fff0f7; transform: none; box-shadow: none; }
+.client-header .client-nav-dropdown a:hover, .client-header .client-nav-dropdown button:hover, .client-header .client-nav-dropdown a[aria-current] { background: #fff0f7; transform: none; box-shadow: none; }
 .client-header .client-nav-dropdown a:focus-visible, .client-header .client-nav-dropdown button:focus-visible { outline-color: var(--pink); outline-offset: -3px; }
 .client-header .client-nav-dropdown form { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
 .client-header .client-nav-dropdown .client-nav-signout { border: 0; }

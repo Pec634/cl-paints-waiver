@@ -34,7 +34,40 @@ body { font-size: 1rem; }
     .client-shell:has(.client-navigation.is-expanded) > .portal-mobile-shortcuts { display: none; }
 }
 #your-references { padding:16px; }
-.client-welcome { flex-wrap:wrap; }
+.client-main .client-home-welcome { flex-direction:row; flex-wrap:wrap; align-items:center; gap:16px; margin-bottom:16px; padding:clamp(16px,3vw,28px); border-radius:20px; }
+.client-home-welcome h1 { margin:0 0 10px; font-size:clamp(1.7rem,4vw,2.4rem); }
+.client-home-welcome .client-welcome-art { flex:0 0 auto; }
+.client-home-welcome .client-welcome-art img { width:clamp(52px,8vw,88px); height:auto; }
+.client-home-priority { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-bottom:14px; }
+.client-home-priority > .panel { min-width:0; margin:0; }
+.client-home-priority :is(h2,h3) { margin-block:0 .5rem; }
+.client-home-summary { gap:14px; }
+.client-home-summary > a.panel { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; min-width:0; margin:0; padding:12px 16px; border-inline-start:4px solid var(--pink); }
+.client-home-summary > a.panel:last-child { border-inline-start-color:#9364cd; }
+.client-home-summary > a.panel:hover { background:#fff4fa; }
+.client-home-summary strong { font-size:1.35rem; }
+.client-dashboard-content { padding:14px 18px; }
+.client-dashboard-content > .panel + .panel { margin-top:12px; }
+.client-booking-heading { margin-bottom:14px; }
+.client-booking-heading h1 { margin-block:.45rem; }
+.client-bookings-heading h1 { margin:0; }
+.client-booking-list { gap:14px; }
+.client-booking-card { min-width:0; margin:0; }
+.client-booking-card header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:6px 14px; }
+.client-booking-card h2 { margin:0 0 4px; font-size:1.25rem; }
+.client-booking-card small { color:var(--muted); }
+.client-booking-card p { margin-block:10px; }
+.client-booking-documents { border-top:1px solid var(--border); margin-top:12px; padding-top:8px; }
+.client-booking-documents summary { cursor:pointer; font-weight:600; }
+.client-booking-documents li + li { margin-top:6px; }
+.client-booking-jump { margin:0 0 16px; padding:10px 14px; border:1px solid var(--border); border-radius:12px; background:white; }
+.client-booking-jump summary { cursor:pointer; font-weight:700; }
+.client-booking-jump .portal-booking-navigation { margin-bottom:0; }
+@media (max-width:700px) {
+    .client-home-priority { grid-template-columns:minmax(0,1fr); }
+    .client-home-welcome .client-welcome-art { display:none; }
+    .client-home-summary > a.panel { padding:10px 12px; }
+}
 #availability-continue[hidden] { display:none; }
 .login-review-editor { border:1px solid #eed8e4;border-radius:10px;padding:12px; }
 .login-review-editor summary { cursor:pointer;font-weight:700;min-height:32px; }
@@ -71,16 +104,9 @@ body { font-size: 1rem; }
 }
 .client-dashboard-dropdown { padding:0;overflow:hidden; }
 .client-dashboard-dropdown > summary { padding:18px 20px;cursor:pointer;font-weight:700; }
-.client-dashboard-action-count { display:inline-block;margin-left:12px;padding:3px 10px;border-radius:999px;vertical-align:middle;font-size:.9rem;background:#fce2ee;color:#9b174f; }
 .client-dashboard-dropdown > summary:focus-visible { outline:3px solid #f72585;outline-offset:-3px; }
 .client-dashboard-dropdown[open] > summary { border-bottom:1px solid #eed8e4;background:#fff3f8; }
 .client-dashboard-dropdown > section.panel { margin:0;border:0;box-shadow:none; }
-.client-dashboard-dropdown > .client-summary { margin:0;padding:16px; }
-.client-welcome .client-trustpilot { flex:0 0 100%;min-width:0;box-sizing:border-box;margin:0;padding:14px 16px;background:#ffffffcc;border:1px solid #eed8e4;border-radius:14px; }
-.client-welcome .client-trustpilot h2 { margin:0 0 6px;font-size:1.05rem; }
-.client-welcome .client-trustpilot p { margin:0 0 10px;font-size:.85rem; }
-.client-welcome #your-references { flex:0 0 100%;box-sizing:border-box;margin:0;background:#ffffffcc;border:1px solid #eed8e4;border-radius:14px; }
-.client-welcome #your-references small { font-weight:400;letter-spacing:normal;color:var(--muted); }
 #your-references h2 { margin:0 0 10px;font-size:1.05rem; }
 #your-references .client-grid { gap:14px; }
 #your-references h3 { margin:0 0 6px;font-size:.9rem; }

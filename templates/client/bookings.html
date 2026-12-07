@@ -1,1 +1,26 @@
-{% extends 'client/base.html' %}{% block content %}<header class="top"><div><h1>My bookings</h1><p>Track your requests and confirmed events.</p></div><a class="btn primary" href="{{ url_for('booking_request') }}">Request a booking</a></header><div class="client-grid">{% for booking in bookings %}<article class="panel"><span class="dashboard-tag">{{ booking.status }}</span><h2>{{ booking.event_type }}</h2><p>{{ booking.event_date.strftime('%d/%m/%Y') }} · {{ booking.start_time }}–{{ booking.finish_time }}</p><p>{{ booking.event_address }}</p>{% include '_invoice_documents.html' %}<a class="btn" href="{{ url_for('client.booking_detail', booking_id=booking.id) }}">View booking {{ booking.public_reference }}</a></article>{% else %}<section class="panel"><h2>No bookings yet</h2><p>Your existing requests are linked when their email matches your verified account.</p></section>{% endfor %}</div>{% include '_seasonal_bookings.html' %}{% endblock %}
+{% extends 'client/base.html' %}
+{% block content %}
+<header class="top client-bookings-heading">
+    <h1>My bookings</h1>
+    <a class="btn primary" href="{{ url_for('booking_request') }}">Request a booking</a>
+</header>
+<div class="client-grid client-booking-list">
+    {% for booking in bookings %}
+    <article class="panel client-booking-card">
+        <header>
+            <div><h2>{{ booking.event_type }}</h2><small>{{ booking.public_reference }}</small></div>
+            <span class="dashboard-tag">{{ booking.status }}</span>
+        </header>
+        <p><time datetime="{{ booking.event_date.isoformat() }}">{{ booking.event_date.strftime('%d %B %Y') }}</time> · {{ booking.start_time }}–{{ booking.finish_time }}{% if booking.event_address %}<br>{{ booking.event_address }}{% endif %}</p>
+        <a class="btn" href="{{ url_for('client.booking_detail', booking_id=booking.id) }}" aria-label="View booking {{ booking.public_reference }}">View booking</a>
+        {% set documents = invoice_documents(booking) %}
+        {% if documents %}<details class="client-booking-documents"><summary>Invoice documents</summary>
+            <ul>{% for document in documents %}<li><a class="client-text-link" href="{{ url_for('invoice_document', document_id=document.id) }}">Download {{ document.filename }}</a></li>{% endfor %}</ul>
+        </details>{% endif %}
+    </article>
+    {% else %}
+    <section class="panel"><h2>No bookings yet</h2><p>Your existing requests are linked when their email matches your verified account.</p></section>
+    {% endfor %}
+</div>
+{% include '_seasonal_bookings.html' %}
+{% endblock %}

@@ -107,12 +107,13 @@ def register(app, db, Preference, Booking, Invoice, BookingRequest, current_clie
                     upcoming.append(dict(booking=booking, event=event, index=index, date=date))
         upcoming.sort(key=lambda item: (item['date'], item['event'].get('start_time', '')))
         next_event = upcoming[0] if upcoming else None
+        next_pack = app.extensions['published_booking_pack'](next_event['booking'].id) if next_event else None
         focus = next_event['booking'] if next_event else (active[0] if active else None)
         rows = [dict(booking=b, payment=app.extensions['payment_summary'](b),
                      invoices=Invoice.query.filter_by(booking_id=b.id).order_by(Invoice.created_at.desc()).all()) for b in active]
         ids = [b.id for b in bookings]
         changes = BookingRequest.query.filter(BookingRequest.booking_id.in_(ids)).order_by(BookingRequest.created_at.desc()).limit(5).all() if ids else []
-        return dict(portal_next_event=next_event, checklist_booking=focus,
+        return dict(portal_next_event=next_event, next_event_has_checklist=bool(next_pack and next_pack.include_checklist), checklist_booking=focus,
                     booking_checklist=checklist(account, focus) if focus else [], portal_payments=rows,
                     portal_outstanding=sum((r['payment']['outstanding'] for r in rows), Decimal(0)),
                     portal_change_requests=changes, portal_booking_lookup={b.id: b for b in bookings})

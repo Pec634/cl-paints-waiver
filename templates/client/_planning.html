@@ -1,12 +1,3 @@
-{% if portal_next_event %}{% set next = portal_next_event %}
-<section class="panel client-countdown">
-  <small>YOUR NEXT EVENT</small><h2>{{ next.event.event_type }}</h2>
-  <span class="dashboard-tag">{{ next.booking.status }}</span>
-  <dl class="client-detail"><dt>Date</dt><dd>{{ next.date.strftime('%d/%m/%Y') }}</dd><dt>Time</dt><dd>{{ next.event.start_time }} &ndash; {{ next.event.finish_time }}</dd><dt>Venue</dt><dd>{{ next.event.event_address }}</dd></dl>
-  <div class="client-action-row"><a class="btn primary" href="{{ url_for('client.booking_detail', booking_id=next.booking.id) }}">View booking</a><a class="btn" href="{{ url_for('client_event_calendar', booking_id=next.booking.id, event_index=next.index) }}">Add to calendar</a></div>
-  <p class="client-small-note">Download the event for your calendar. If your arrangements change, download the updated event again.</p>
-</section>
-{% endif %}
 {% if checklist_booking %}{% include 'client/_checklist.html' %}{% endif %}{% if portal_payments %}
 <section class="panel">
   <h2>Payments &amp; invoices</h2>

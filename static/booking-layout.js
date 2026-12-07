@@ -8,7 +8,7 @@
         if (/updated|replacement|proposed/i.test(title)) return 0;
         if (/event details/i.test(title)) return 1;
         if (/journey/i.test(title)) return 2;
-        if (/checklist/i.test(title)) return 3;
+        if (/checklist|event pack/i.test(title)) return 3;
         if (/payment|balance|invoice/i.test(title)) return 4;
         if (/timeline|activity/i.test(title)) return 9;
         return 6;
@@ -25,5 +25,15 @@
         if(!section.id)section.id='booking-section-'+index;
         const link=document.createElement('a');link.href='#'+section.id;link.textContent=title;nav.append(link);
     });
-    main.querySelector('h1')?.after(nav);
+    const bookingHeading = main.querySelector('.client-booking-heading');
+    if (bookingHeading && nav.childElementCount) {
+        const jump = document.createElement('details');
+        jump.className = 'client-booking-jump';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Jump to a section';
+        jump.append(summary, nav);
+        bookingHeading.after(jump);
+    } else {
+        main.querySelector('h1')?.after(nav);
+    }
 })();

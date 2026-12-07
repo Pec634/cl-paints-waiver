@@ -1,4 +1,11 @@
 (() => {
+    const openDashboardSection = () => {
+        if (location.hash !== '#recent-updates') return;
+        const updates = document.querySelector('details#recent-updates');
+        if (updates) updates.open = true;
+    };
+    openDashboardSection();
+    window.addEventListener('hashchange', openDashboardSection);
     const navigation = document.querySelector('.client-navigation');
     const menuToggle = document.querySelector('.client-menu-toggle');
     if (navigation && menuToggle) {

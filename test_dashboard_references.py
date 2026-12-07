@@ -24,13 +24,31 @@ class DashboardReferencesTest(unittest.TestCase):
         self.assertIn(b'FRIEND-123',page.data)
         self.assertNotIn(private.public_reference.encode(),page.data)
         self.assertNotIn(self.fixture.person.loyalty_reference.encode(),page.data)
+
+    def test_next_booking_links_directly_to_the_published_party_checklist(self):
+        booking = self.fixture.fixture.booking(self.fixture.account.email, status='Accepted')
+        pack = main.BookingPreparationPack(booking_id=booking.id, published=True,
+            insurance_filename='', insurance=b'', include_checklist=True, checklist='Confirm the timings')
+        main.db.session.add(pack)
+        main.db.session.commit()
+        link = f'/client/bookings/{booking.id}/party-checklist'.encode()
+        self.assertIn(link, self.fixture.client.get('/client/').data)
+        self.assertIn(booking.public_reference.encode(), self.fixture.client.get('/client/bookings').data)
+        pack.unpublished = True
+        main.db.session.commit()
+        self.assertNotIn(link, self.fixture.client.get('/client/').data)
     @unittest.skipUnless(browsers.EDGE.is_file(),'Microsoft Edge is not installed')
     def test_reference_cards_at_phone_width(self):
         page=self.fixture.client.get('/client/')
         browsers.NativeFormBrowserTest().browser(page.data, '''
             const section=document.querySelector('#your-references');
-            assert(section.closest('.client-welcome'),'Codes belong to welcome header');
+            const references=section.closest('details.client-dashboard-dropdown');
+            assert(references && !references.open,'References start collapsed');
             assert(document.querySelector('.client-main > header, .client-main > section').classList.contains('client-welcome'),'Welcome first dashboard section');
+            const priority=document.querySelector('.client-home-priority');
+            assert(priority.querySelector('.portal-next-steps') && priority.querySelector('.client-home-event'),'Next steps and the next event are visible on arrival');
+            assert(priority.getBoundingClientRect().bottom <= references.getBoundingClientRect().top,'Actions come before references');
+            references.querySelector('summary').click();
             assert(section && section.querySelectorAll('h3').length===4,'Four clearly labelled reference groups');
             for(const code of section.querySelectorAll('.dashboard-reference-code')) {
               assert(getComputedStyle(code).userSelect==='text','Code selectable');
@@ -41,12 +59,9 @@ class DashboardReferencesTest(unittest.TestCase):
             assert(dropdowns.length>=3,'Dashboard sections are collapsible');
             const counts=document.querySelector('.client-main > .client-summary');
             assert(counts && !counts.closest('details'),'Request and reward counts always visible');
-            assert(counts.previousElementSibling.classList.contains('client-welcome'),'Counts directly below welcome');
-            const labels=dropdowns.map(item=>item.querySelector('summary').textContent.trim());
-            assert(labels.every((label,index)=>index===0 || labels[index-1].localeCompare(label,'en-GB',{sensitivity:'base'})<=0),'Dropdowns alphabetically ordered');
-            assert(dropdowns.every(item=>!item.open),'Sections initially collapsed');
-            dropdowns[0].querySelector('summary').click();
-            assert(dropdowns[0].open,'First section opens');
-            dropdowns[1].querySelector('summary').click();
-            assert(dropdowns[1].open && !dropdowns[0].open,'Only one section opens at a time');
-        ''',width=390)
+            assert(counts.previousElementSibling === priority,'Counts follow the priority cards');
+            const other=dropdowns.find(item=>item!==references);
+            other.querySelector('summary').click();
+            assert(other.open && !references.open,'Only one secondary section opens at a time');
+            assert(document.documentElement.scrollWidth<=innerWidth,'Dashboard fits phone width');
+        ''',viewport=(390,844))

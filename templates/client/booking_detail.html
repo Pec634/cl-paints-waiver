@@ -1,9 +1,15 @@
-{% extends 'client/base.html' %}{% block content %}{% if not private_booking_access %}<a class="client-text-link" href="{{ url_for('client.bookings') }}">← My bookings</a>{% endif %}<h1>Booking {{ booking.public_reference }}</h1>
+{% extends 'client/base.html' %}{% block content %}
+<header class="client-booking-heading">
+{% if not private_booking_access %}<a class="client-text-link" href="{{ url_for('client.bookings') }}">← My bookings</a>{% endif %}
+<h1>Booking {{ booking.public_reference }}</h1>
+<div class="client-action-row">
+    <a class="btn primary" href="{{ url_for('client_booking_messages', booking_id=booking.id) }}">{{ 'Booking messages' if private_booking_access else 'Booking messages & documents' }}{% if booking_message_counts.get(booking.id) %} &middot; {{ booking_message_counts[booking.id] }} unread{% endif %}</a>
+    <a class="btn" href="{{ url_for('booking_response_pdf',booking_id=booking.id) }}">Download booking PDF</a>
+    {% if not private_booking_access %}<a class="btn" href="{{ url_for('booking_request',repeat=booking.id) }}">Book another event</a>{% endif %}
+</div>
+</header>
 {% with notice_booking=booking %}{% include '_booking_unconfirmed_notice.html' %}{% endwith %}
 {% if request.args.get('submitted') == 'yes' %}<p class="booking-admin-notice" role="status">Your request has been received. We will review availability and contact you.</p>{% endif %}
-<p><a class="btn" href="{{ url_for('booking_response_pdf',booking_id=booking.id) }}">Download booking PDF</a></p>
-<p><a class="btn primary" href="{{ url_for('client_booking_messages', booking_id=booking.id) }}">{{ 'Booking messages' if private_booking_access else 'Booking messages & documents' }}{% if booking_message_counts.get(booking.id) %} &middot; {{ booking_message_counts[booking.id] }} unread{% endif %}</a></p>
-{% if not private_booking_access %}<p><a class="btn" href="{{ url_for('booking_request',repeat=booking.id) }}">Book another event using these details</a></p>{% endif %}
 {% if not private_booking_access %}{% include '_date_proposals.html' %}{% endif %}
 {% if booking_followup %}<section class="panel"><h2>Event completed</h2><p>Thank you for choosing CL Paints.</p>{% if booking_followup.requested_at %}<a class="btn primary" href="{{ url_for('client_booking_feedback',booking_id=booking.id) }}">{{ 'View your feedback' if booking_followup.responded_at else 'Leave private feedback' }}</a>{% endif %}</section>{% endif %}
 {% include '_booking_timeline.html' %}
@@ -12,8 +18,10 @@
 {% if events|selectattr('revenue_share_percent')|list %}<section class="panel"><h2>Proposed revenue sharing</h2>{% for event in events if event.revenue_share_percent %}<p>{{ event.date }} · {{ event.revenue_share_percent }}% of event face painting revenue payable to the organiser, subject to the arrangement confirmed with CL Paints.</p>{% endfor %}</section>{% endif %}{% if event_pack and not private_booking_access %}
 <section class="panel">
     <h2>Event pack</h2>
-    <a class="btn" href="{{ url_for('client_booking_pack', booking_id=booking.id) }}">Download event pack</a>
-    {% if event_pack.include_checklist %}<a class="btn primary" href="{{ url_for('client_party_checklist', booking_id=booking.id) }}">Open party checklist</a>{% endif %}
+    <div class="client-action-row">
+        {% if event_pack.include_checklist %}<a class="btn primary" href="{{ url_for('client_party_checklist', booking_id=booking.id) }}">Open party checklist</a>{% endif %}
+        <a class="btn" href="{{ url_for('client_booking_pack', booking_id=booking.id) }}">Download event pack</a>
+    </div>
 </section>
 {% endif %}
 {% if not private_booking_access %}{% include 'client/_checklist.html' %}{% endif %}{% if booking.status == 'Accepted' %}<section class="panel"><h2>Add your event to a calendar</h2>{% for event in events %}<p>{{ event.date }} &middot; {{ event.start_time }} <a class="btn" href="{{ url_for('client_event_calendar', booking_id=booking.id, event_index=loop.index0) }}">Add to calendar</a></p>{% endfor %}<p>Download again if your event arrangements change.</p></section>{% endif %}{% if not private_booking_access %}{% include '_online_payments.html' %}{% endif %}{% if not private_booking_access %}{% include '_booking_invoices.html' %}{% endif %}<section class="panel"><h2>Payments &amp; balance</h2><dl class="client-detail"><dt>Payments received</dt><dd>£{{ '%.2f'|format(payment.paid) }}</dd><dt>Outstanding</dt><dd>£{{ '%.2f'|format(payment.outstanding) }}</dd><dt>Deposit requested</dt><dd>£{{ '%.2f'|format(payment.deposit) }}{% if payment.deposit_due %} · Due {{ payment.deposit_due }}{% endif %}</dd><dt>Balance due</dt><dd>{{ payment.balance_due or 'Not set' }}</dd>{% if payment.credit %}<dt>Overpayment credit</dt><dd>£{{ '%.2f'|format(payment.credit) }}</dd>{% endif %}</dl><p>Payments are recorded by CL Paints. Online payment is available only after CL Paints reviews your booking and requests payment.</p>{% for entry in payment.entries %}<p>{{ entry.paid_date }} · {{ entry.kind|capitalize }} · £{{ '%.2f'|format(entry.amount) }} · {{ entry.method }}{% if not private_booking_access and entry.id in proof_ids|default([]) %}
