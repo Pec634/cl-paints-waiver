@@ -1,4 +1,4 @@
-<section class="panel">
+<section class="panel" id="booking-payment-options">
     <h2>Online payments</h2>
     {% set is_admin = request.endpoint == 'admin_payments' %}
     {% set required_deposit = [payment.deposit, payment.total]|min %}

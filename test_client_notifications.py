@@ -83,6 +83,26 @@ class NotificationsTest(unittest.TestCase):
         self.assertEqual(Change.query.count(), 0)
         self.assertEqual(Notice.query.count(), 0)
 
+    def test_failed_payment_request_appears_on_dashboard_and_retries_once(self):
+        with patch.object(main, 'send_client_email', return_value=False):
+            self.update(action='request_payment')
+        page = self.client.get(f'/client/bookings/{self.booking.id}')
+        self.assertIn(b'View payment options', page.data)
+        self.assertIn(b'Booking email failures', self.admin.get('/admin/dashboard').data)
+        path = '/admin/communications/booking-email-retries'
+        self.assertIn(b'Payment request', self.admin.get(path).data)
+        self.assertEqual(self.client.get(path).status_code, 302)
+        with self.admin.session_transaction() as session:
+            csrf = session['booking_email_retry_csrf']
+        delivery = main.BookingEmailDelivery.query.one()
+        with patch.object(main, 'send_client_email', return_value=True) as send:
+            for _ in range(2):
+                self.assertEqual(self.admin.post(path, data={'csrf_token': csrf, 'delivery_id': delivery.id}).status_code, 302)
+            send.assert_called_once()
+        self.assertTrue(Notice.query.one().email_sent)
+        self.assertIsNotNone(Change.query.one().email_sent_at)
+        self.assertIn(b'No failed booking emails', self.admin.get(path).data)
+
     def test_custom_email_templates_and_unsafe_placeholder_rejected(self):
         self.admin.get('/admin/settings')
         with self.admin.session_transaction() as session:

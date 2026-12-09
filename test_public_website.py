@@ -33,6 +33,49 @@ class PublicWebsiteTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.json['available'])
         self.assertEqual(response.json['message'], 'Unavailable. Please choose another date or time.')
+        self.assertTrue(response.json['alternatives'])
+        self.assertNotIn('booking', {key for slot in response.json['alternatives'] for key in slot})
+        for slot in response.json['alternatives']:
+            start = datetime.fromisoformat(f"{slot['date']}T{slot['start_time']}")
+            finish = datetime.fromisoformat(f"{slot['date']}T{slot['finish_time']}")
+            self.assertFalse(start < calendar_row['occupied_end'] and finish > calendar_row['occupied_start'])
+
+    def test_service_booking_links_prefill_event_setting_and_payment_type(self):
+        services = self.client.get('/services').get_data(as_text=True)
+        for service, setting, payer in [('private', 'Private', 'Client'), ('public', 'Public', 'Customers')]:
+            self.assertIn(f'/booking?service={service}', services)
+            page = self.client.get(f'/booking?service={service}').get_data(as_text=True)
+            field = re.search(r'id="eventScheduleInput" value="([^"]*)"', page)[1]
+            from html import unescape
+            day = json.loads(unescape(field))['events'][0]
+            self.assertEqual((day['publicity_type'], day['charge_type']), (setting, payer))
+
+    @unittest.skipUnless(browsers.EDGE.is_file(), 'Microsoft Edge is not installed')
+    def test_booking_form_checks_dates_and_applies_an_alternative(self):
+        markup = self.client.get('/booking?service=public').data
+        browsers.NativeFormBrowserTest().browser(markup, """
+            const day = document.querySelector('[data-event-day]');
+            const field = name => day.querySelector('[data-event-field="' + name + '"]');
+            assert(field('publicity_type').value === 'Public', 'The public service was not preselected');
+            assert(field('charge_type').value === 'Customers', 'The charging choice was not preselected');
+            field('date').value = '2099-02-04';
+            field('start_time').value = '10:00';
+            field('finish_time').value = '12:00';
+            input(field('finish_time'));
+            await new Promise(resolve => setTimeout(resolve, 600));
+            const alternative = day.querySelector('[data-slot-availability] button');
+            assert(alternative, 'The automatic check did not offer the alternative');
+            alternative.click();
+            assert(field('start_time').value === '11:00', 'Selecting a slot did not update the start');
+            assert(field('finish_time').value === '13:00', 'Selecting a slot did not update the finish');
+        """, setup="""
+            const fetchLive = window.fetch;
+            window.fetch = (url, options) => String(url).includes('availability-check')
+                ? Promise.resolve(new Response(JSON.stringify({available: false, message: 'Unavailable',
+                    alternatives: [{date: '2099-02-04', start_time: '11:00', finish_time: '13:00'}]}),
+                    {headers: {'Content-Type': 'application/json'}}))
+                : fetchLive(url, options);
+        """)
 
     def setUp(self):
         self.fixture=fixtures.ClientPortalTest();self.fixture.setUp()

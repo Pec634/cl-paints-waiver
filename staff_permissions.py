@@ -62,7 +62,7 @@ for area, names in {
     'waivers': 'admin_waivers admin_participants admin_archived_waivers admin_waiver_detail archive_waiver delete_waiver participant_photo_image',
     'rewards': 'admin_rewards admin_create_referral_code admin_import_referral_codes admin_deactivate_referral_code',
     'calendar': 'admin_calendar delete_availability_block admin_shared_calendar',
-    'communications': 'communications_messages communications_history communications_outgoing email_history update_enquiry',
+    'communications': 'communications_messages communications_history communications_outgoing email_history update_enquiry admin_booking_email_retries',
     'email_templates': 'communications_templates email_preview',
     'payments': 'admin_payments admin_payment_proof payments_overview invoice_document sumup_payment_refresh sumup_booking_receipt',
     'loyalty': 'reverse_loyalty',

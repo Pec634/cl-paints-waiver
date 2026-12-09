@@ -17,7 +17,7 @@ PROTECTED = {
     'booking_follow_up': 'This request has event completion or feedback history.',
     'pos_sale': 'This request has linked till sales.',
 }
-REQUEST_TABLES = {'booking_activity', 'booking_change', 'booking_date_proposal',
+REQUEST_TABLES = {'booking_activity', 'booking_change', 'booking_date_proposal', 'booking_email_delivery',
     'booking_message', 'booking_request', 'payment_plan', 'booking_design_media',
     'invoice_document', 'form_booking_record', 'form_field_file', 'booking_access', 'booking_preparation_pack'}
 
@@ -68,6 +68,8 @@ def register(app, db, Booking, admin_required):
             # Keep import receipts/batches for duplicate detection without a broken FK.
             receipts = db.metadata.tables['record_import_receipt']
             db.session.execute(receipts.update().where(receipts.c.booking_id == booking.id).values(booking_id=None))
+            enquiry = db.metadata.tables['website_enquiry']
+            db.session.execute(enquiry.update().where(enquiry.c.booking_id == booking.id).values(booking_id=None))
             messages = db.metadata.tables['booking_message']
             attachments = db.metadata.tables['booking_message_attachment']
             db.session.execute(attachments.delete().where(attachments.c.message_id.in_(

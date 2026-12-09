@@ -1,4 +1,8 @@
 <h3>{{ booking.public_reference }} &middot; {{ booking.first_name }} {{ booking.last_name }}</h3><p>{{ booking.email }} &middot; {{ booking.phone }} &middot; {{ booking.status }}</p>
+{% if not staff_portal or staff_can('communications_public_enquiry') %}
+{% set source_enquiry = source_website_enquiry_for_booking(booking) %}
+{% if source_enquiry %}<p><a href="{{ url_for('communications_public_enquiry', enquiry_id=source_enquiry.id) }}">Website enquiry #{{ source_enquiry.id }} and conversation</a></p>{% endif %}
+{% endif %}
 {% if booking_checklists is defined %}{% with checklist_progress=booking_checklists.get(booking.id) %}{% include '_admin_checklist_progress.html' %}{% endwith %}{% endif %}
 {% if row.readiness %}
 {% set checklist = booking_checklists.get(booking.id) %}

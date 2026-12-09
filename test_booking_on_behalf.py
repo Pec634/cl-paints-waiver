@@ -113,6 +113,27 @@ class OnBehalfTest(unittest.TestCase):
         self.assertEqual(self.client.get(f'/client/bookings/{booking.id}').status_code, 200)
         self.assertEqual(self.admin.get(self.path + '?client_id=invalid').status_code, 404)
 
+    def test_booking_from_website_enquiry_prefills_and_links_the_conversation(self):
+        Enquiry = main.website_enquiry_models[0]
+        enquiry = Enquiry(name='Test Client', email=self.email, event_date=date(2099, 1, 5),
+            venue='Town Hall', subject='Painted party', message='Private enquiry notes', submission_token='booking-draft')
+        main.db.session.add(enquiry)
+        main.db.session.commit()
+        path = f'{self.path}?enquiry_id={enquiry.id}'
+        count = main.Booking.query.count()
+        response = self.admin.get(path)
+        for marker in (b'Town Hall', b'2099-01-05', self.email.encode(), b'Draft from'):
+            self.assertIn(marker, response.data)
+        self.assertEqual(main.Booking.query.count(), count)
+        with patch.object(main, 'send_client_email', return_value=True):
+            self.assertEqual(self.admin.post(path, data=self.form()).status_code, 302)
+        booking = main.Booking.query.order_by(main.Booking.id.desc()).first()
+        self.assertEqual(enquiry.booking_id, booking.id)
+        self.assertNotIn(b'Private enquiry notes', self.client.get(f'/client/bookings/{booking.id}').data)
+        self.assertIn(b'conversation', self.admin.get('/admin/bookings').data)
+        self.assertEqual(self.admin.post(path, data=self.form()).status_code, 302)
+        self.assertEqual(main.Booking.query.count(), count + 1)
+
     def test_generic_admin_form_posts_to_admin_route(self):
         page = self.admin.get(self.path)
         self.assertIn(b'action="/admin/bookings/new"', page.data)

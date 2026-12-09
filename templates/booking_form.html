@@ -45,11 +45,11 @@
 
     {% if booking_account %}<p class="client-booking-banner"><a href="{{ url_for('admin_client_profile',client_id=booking_account.id) }}">Back to client account</a> · Booking for <strong>{{ booking_account.first_name }} {{ booking_account.last_name }}</strong> ({{ booking_account.email }}). This booking will be linked to their account and requires their review, signature and confirmation.</p>{% endif %}
     {% if editing_booking and not admin_edit %}<section class="panel"><h2>Edit booking {{ editing_booking.public_reference }}</h2><p>You can save changes as often as needed until CL Paints confirms your booking. Each save returns your booking to Under Review and requires a new admin review. Check the revised details and sign below when saving.</p><p>Existing billing address: {{ editing_booking.client_address }}. Please check each address field below.</p><a class="btn" href="{{ url_for('client.booking_detail',booking_id=editing_booking.id) }}">Back to booking</a></section>{% endif %}
+    {% if source_website_enquiry %}<p class="client-booking-banner">Draft from <a href="{{ url_for('communications_public_enquiry', enquiry_id=source_website_enquiry.id) }}">website enquiry #{{ source_website_enquiry.id }}</a>. Review the details and fill in the missing fields before creating the booking.</p>{% endif %}
     {% if admin_edit %}<script id="import-config" type="application/json">{{ edit_config|tojson }}</script>{% endif %}
-    <form class="booking-form" method="post" enctype="multipart/form-data" action="{{ url_for('admin_edit_booking',booking_id=editing_booking.id) if admin_edit else url_for('client_edit_booking',booking_id=editing_booking.id) if editing_booking else url_for('admin_booking_on_behalf',client_id=booking_account.id) if booking_account else url_for('admin_booking_on_behalf') if on_behalf else url_for('booking_request') }}">
+    <form class="booking-form" method="post" enctype="multipart/form-data" action="{{ url_for('admin_edit_booking',booking_id=editing_booking.id) if admin_edit else url_for('client_edit_booking',booking_id=editing_booking.id) if editing_booking else url_for('admin_booking_on_behalf', client_id=booking_account.id if booking_account else None, enquiry_id=source_website_enquiry.id if source_website_enquiry else None) if on_behalf else url_for('booking_request') }}">
         {% if editing_booking %}<input type="hidden" name="booking_version" value="{{ edit_version }}">{% endif %}
         <input type="hidden" name="booking_terms_version" value="{{ booking_terms_version() }}">
-<section class="booking-section panel booking-availability-check"><h2>Check availability</h2><p>After entering your dates, times and venue, check them together here. Availability is provisional until CL Paints confirms your booking.</p><button type="button" class="btn" id="booking-check-dates">Check dates and times</button><p id="booking-dates-result" role="status"></p></section>
 {% if seasonal_form %}<section class="booking-section panel"><h2>{{ seasonal_form.title }}</h2><p>{{ seasonal_form.description }}</p><input type="hidden" name="seasonal_id" value="{{ seasonal_form.id }}"><div class="client-form">{% with fields=native_form_fields(seasonal_form), field_form=seasonal_form %}{% include '_native_fields.html' %}{% endwith %}</div><label class="booking-field booking-field-wide"><span>Upload your design ideas (optional)</span><input type="file" name="design_images" accept="image/jpeg,image/png,image/webp" multiple><small>Up to six images, each no larger than 15 MB. Stored privately for CL Paints to review.</small></label>{% if seasonal_form.terms %}<p class="rota-note">{{ seasonal_form.terms }}</p><label><input type="checkbox" name="seasonal_agree" value="yes" required> I have read and accept this seasonal booking information.</label>{% endif %}</section>{% endif %}
         {% if admin_edit %}
         {% set saved_response = native_booking_details(editing_booking) %}
@@ -223,6 +223,12 @@
                 <span>All dates have the same times, venue and event details</span>
             </label>
 
+            <div class="booking-availability-check">
+                <h3>Check availability</h3>
+                <p>Enter your date and times for a preliminary check. We confirm availability after reviewing your request.</p>
+                <button type="button" class="btn" id="booking-check-dates">Check dates and times</button>
+                <div id="booking-dates-result" aria-live="polite"></div>
+            </div>
             <div class="event-day-list" id="eventDayList"></div>
             <template id="eventDayTemplate">
                 <article class="event-day-card" data-event-day>
@@ -243,6 +249,7 @@
                             <input type="time" data-event-field="finish_time" required>
                         </label>
                         <p class="event-day-duration booking-field-wide" data-duration-display>Duration: enter start and finish times</p>
+                        <div class="booking-field-wide" data-slot-availability aria-live="polite"></div>
                         <label class="booking-field booking-field-wide">
                             <span>Event address</span>
                             <input class="address-autocomplete" data-event-field="event_address" autocomplete="street-address" required>
@@ -911,20 +918,91 @@ document.addEventListener("DOMContentLoaded", () => {
         form.addEventListener('change', scheduleEstimate);
         quoteButton.addEventListener('click', refreshEstimate);
     }
-    availabilityButton.addEventListener('click',async () => {
-        availabilityButton.disabled=true;availabilityResult.textContent='Checking event dates…';
+    let availabilityTimer;
+    let availabilityRequest = 0;
+    let lastAvailabilityInput = '';
+    const slotOf = day => ({date: day.date, start_time: day.start_time, finish_time: day.finish_time});
+    const validSlot = slot => slot.date && slot.start_time && slot.finish_time > slot.start_time;
+
+    async function checkAvailability(manual = false) {
+        const slots = readSchedule().map(slotOf);
+        const cards = [...dayList.querySelectorAll('[data-event-day]')];
+        if (!slots.some(validSlot)) {
+            if (manual) availabilityResult.textContent = 'Enter an event date, start time and finish time first.';
+            return;
+        }
+        const requestId = ++availabilityRequest;
+        availabilityButton.disabled = true;
+        availabilityResult.textContent = 'Checking event dates...';
         try {
-            const days=readSchedule();
-            if (!days.length) throw new Error('Add an event date first.');
-            const messages=[];
-            for (const [index,day] of days.entries()) {
-                const response=await fetch({{ url_for('booking_availability_check')|tojson }},{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:day.date,start_time:day.start_time,finish_time:day.finish_time,address:day.event_address,event_type:day.event_type})});
-                const result=await response.json();messages.push(`Day ${index+1}: ${result.message || result.error}`);
-            }
-            availabilityResult.textContent=messages.join(' ');
-        } catch(error) {availabilityResult.textContent=error.message || 'Availability could not be checked. Please try again.';}
-        finally {availabilityButton.disabled=false;}
+            const results = await Promise.all(slots.map(async slot => {
+                if (!validSlot(slot)) return null;
+                const response = await fetch({{ url_for('booking_availability_check')|tojson }},
+                    {method: 'POST', headers: {'Content-Type': 'application/json'},
+                     body: JSON.stringify({...slot, preserve_times: sameDetailsInput.checked && slots.length > 1})});
+                return response.json();
+            }));
+            if (requestId !== availabilityRequest) return;
+            availabilityResult.replaceChildren();
+            results.forEach((result, index) => {
+                if (!result) return;
+                const line = document.createElement('p');
+                line.textContent = `Day ${index + 1}: ${result.message || result.error}`;
+                const target = sameDetailsInput.checked && index > 0
+                    ? availabilityResult : cards[index].querySelector('[data-slot-availability]');
+                if (target === availabilityResult) target.append(line);
+                else target.replaceChildren(line);
+                const alternatives = result.alternatives || [];
+                for (const slot of alternatives) {
+                    if (slots.some((other, i) => i !== index && other.date === slot.date
+                        && other.start_time < slot.finish_time && other.finish_time > slot.start_time)) continue;
+                    if (sameDetailsInput.checked && slots.length > 1 &&
+                        (slot.start_time !== slots[index].start_time || slot.finish_time !== slots[index].finish_time)) continue;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'btn small';
+                    const date = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric'})
+                        .format(new Date(slot.date + 'T12:00:00'));
+                    button.textContent = `Use ${date}, ${slot.start_time} to ${slot.finish_time}`;
+                    button.addEventListener('click', () => {
+                        for (const [name, value] of Object.entries(slot)) {
+                            const field = cards[index].querySelector(`[data-event-field="${name}"]`);
+                            field.value = value;
+                            field.dispatchEvent(new Event('input', {bubbles: true}));
+                        }
+                        cards[index].querySelector('[data-event-field="date"]').focus();
+                    });
+                    target.append(button);
+                }
+            });
+        } catch (_) {
+            if (requestId === availabilityRequest) availabilityResult.textContent = 'Availability could not be checked. Please try again.';
+        } finally {
+            if (requestId === availabilityRequest) availabilityButton.disabled = false;
+        }
+    }
+
+    function scheduleAvailability() {
+        const slots = readSchedule().map(slotOf);
+        const state = JSON.stringify([slots, sameDetailsInput.checked]);
+        if (state === lastAvailabilityInput) return;
+        lastAvailabilityInput = state;
+        clearTimeout(availabilityTimer);
+        availabilityRequest++;
+        availabilityButton.disabled = false;
+        availabilityResult.replaceChildren();
+        dayList.querySelectorAll('[data-slot-availability]').forEach(target => target.replaceChildren());
+        if (slots.some(validSlot)) availabilityTimer = setTimeout(() => checkAvailability(), 450);
+    }
+    availabilityButton.addEventListener('click', () => {
+        clearTimeout(availabilityTimer);
+        checkAvailability(true);
     });
+    {% if not admin_edit and not editing_booking %}
+    dayList.addEventListener('input', scheduleAvailability);
+    form.addEventListener('change', scheduleAvailability);
+    scheduleAvailability();
+    {% endif %}
     const reviewSection = (title, lines, target) => {
         const section = document.createElement('section');
         section.className = 'panel';

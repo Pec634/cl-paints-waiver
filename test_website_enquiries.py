@@ -43,12 +43,14 @@ class WebsiteEnquiriesTest(unittest.TestCase):
 
     def test_submission_separation_and_notification_failure(self):
         with patch.object(main, 'send_client_email', return_value=False) as send:
-            response = self.visitor.post('/contact/message', data=self.data())
+            response = self.visitor.post('/contact/message', data=self.data(event_date='2099-04-18', venue='Town Hall'))
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.Enquiry.query.count(), 1)
         self.assertEqual(main.ClientEnquiry.query.count(), 0)
         self.assertEqual(main.ClientAccount.query.count(), 0)
         self.assertFalse(self.Enquiry.query.one().notification_sent)
+        self.assertEqual(self.Enquiry.query.one().event_date.isoformat(), '2099-04-18')
+        self.assertEqual(self.Enquiry.query.one().venue, 'Town Hall')
         self.assertEqual(send.call_args.args[0], main.get_business_settings()['contact_email'])
         self.assertIn(b'your message has been received', self.visitor.get(response.location).data)
         self.assertIn(b'Festival question', self.admin.get('/admin/communications/website-enquiries').data)

@@ -536,6 +536,8 @@ from loyalty import define_models
 loyalty_models = define_models(db)
 from client_notifications import define_notification_models, ensure_notification_schema
 notification_models = define_notification_models(db)
+from booking_email_delivery import define_model as define_booking_email_delivery
+BookingEmailDelivery = define_booking_email_delivery(db)
 from client_notifications import define_read_model
 app.extensions['notification_read_model'] = define_read_model(db)
 from business_tools import define_models as define_tool_models
@@ -605,7 +607,7 @@ qr_models = define_qr_models(db)
 app.extensions['qr_models'] = qr_models
 from qr_analytics import define_metadata as define_qr_metadata
 app.extensions['qr_metadata_model'] = define_qr_metadata(db)
-from website_enquiries import define_models as define_website_enquiry_models
+from website_enquiries import define_models as define_website_enquiry_models, ensure_schema as ensure_website_enquiry_schema
 website_enquiry_models = define_website_enquiry_models(db)
 from sumup_checkout import define_model as define_sumup_checkout
 SumupCheckout = define_sumup_checkout(db)
@@ -664,6 +666,7 @@ ClientEmailChange = define_email_change(db)
 
 with app.app_context():
     db.create_all()
+    ensure_website_enquiry_schema(db)
     from booking_preparation_pack import ensure_schema as ensure_booking_pack_schema
     ensure_booking_pack_schema(db, BookingPreparationPack, BookingPackLibrary)
     from portal_passkeys import ensure_schema as ensure_passkey_schema
@@ -823,12 +826,14 @@ def admin_dashboard():
     upcoming.sort(key=lambda item: (item["date"], item["event"].get("start_time", "")))
     preparation_week = [item for item in upcoming if item["days_until"] < 7]
     overdue_bookings.sort(key=lambda item: (item["due_date"], item["booking"].id))
+    failed_booking_email_count = len(app.extensions['failed_booking_emails']())
     reward_count = fetch_one("SELECT COUNT(*) AS total FROM referrals WHERE status = 'earned'")["total"]
     correspondence = db.session.query(ClientEnquiry, ClientAccount).join(
         ClientAccount, ClientAccount.id == ClientEnquiry.client_id).order_by(
         ClientEnquiry.created_at.desc(), ClientEnquiry.id.desc()).limit(5).all()
     return render_template(
         "admin_dashboard.html", today=today, outstanding_balance=outstanding_balance,
+        failed_booking_email_count=failed_booking_email_count,
         overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
         overdue_bookings=overdue_bookings[:5],
         website_enquiry_new_count=website_enquiry_models[0].query.filter_by(status='new').count(),
@@ -1723,65 +1728,56 @@ def admin_logout():
 @app.post("/api/bookings/availability-check")
 def booking_availability_check():
     data = request.get_json(silent=True) or {}
-
+    if not isinstance(data, dict):
+        return jsonify(success=False, error="Enter a valid event date and time."), 400
     try:
         event_date = datetime.strptime(data.get("date", ""), "%Y-%m-%d").date()
-        requested_start = datetime.strptime(data.get("start_time", ""), "%H:%M")
-        requested_finish = datetime.strptime(data.get("finish_time", ""), "%H:%M")
-    except ValueError:
-        return jsonify({"success": False, "error": "Enter a valid event date and time."}), 400
+        requested_start = datetime.strptime(data.get("start_time", ""), "%H:%M").time()
+        requested_finish = datetime.strptime(data.get("finish_time", ""), "%H:%M").time()
+    except (TypeError, ValueError):
+        return jsonify(success=False, error="Enter a valid event date and time."), 400
 
     from zoneinfo import ZoneInfo
-    if event_date < datetime.now(ZoneInfo('Europe/London')).date():
-        return jsonify({"success": False, "error": "Choose a future event date."}), 400
+    now = datetime.now(ZoneInfo('Europe/London')).replace(tzinfo=None)
+    if event_date < now.date():
+        return jsonify(success=False, error="Choose a future event date."), 400
     if requested_finish <= requested_start:
-        return jsonify({"success": False, "error": "Finish time must be after start time."}), 400
+        return jsonify(success=False, error="Finish time must be after start time."), 400
 
-    start = datetime.combine(event_date, requested_start.time())
-    finish = datetime.combine(event_date, requested_finish.time())
-    unavailable = "Unavailable. Please choose another date or time."
+    start = datetime.combine(event_date, requested_start)
+    finish = datetime.combine(event_date, requested_finish)
     account = get_current_client()
-    if app.extensions['blocked_booking_time'](start, finish, account.id if account else None):
-        return jsonify(success=True, available=False, message=unavailable)
-    for row in app.extensions['calendar_rows']():
-        if not row['booking'] or row['booking'].status != 'Accepted': continue
-        if start < row['occupied_end'] and finish > row['occupied_start']:
-            return jsonify(success=True, available=False, message=unavailable)
+    intervals = [(row['occupied_start'], row['occupied_end']) for row in app.extensions['calendar_rows']()
+                 if row['booking'] and row['booking'].status == 'Accepted']
 
-    for booking in Booking.query.filter_by(status="Accepted").all():
+    def available(candidate_start, candidate_finish):
+        return not any(candidate_start < end and candidate_finish > begin for begin, end in intervals) and not (
+            app.extensions['blocked_booking_time'](candidate_start, candidate_finish, account.id if account else None))
+
+    if available(start, finish):
+        return jsonify(success=True, available=True, message="Available to enquire. You can request to book this date and time.")
+    blocked = app.extensions['blocked_booking_time'](start, finish, account.id if account else None)
+
+    alternatives = []
+    nearby_dates = (1440, -1440, 2880, -2880)
+    offsets = nearby_dates if data.get('preserve_times') is True else (30, -30, 60, -60, 90, -90, 120, -120, *nearby_dates)
+    for offset in offsets:
+        shift = timedelta(minutes=offset)
         try:
-            saved_schedule = json.loads(booking.event_schedule or "{}")
-            saved_events = saved_schedule.get("events", []) if isinstance(saved_schedule, dict) else saved_schedule
-        except (TypeError, ValueError):
-            saved_events = []
-
-        if not saved_events:
-            saved_events = [{
-                "date": booking.event_date.isoformat(),
-                "start_time": booking.start_time,
-                "finish_time": booking.finish_time,
-            }]
-
-        for saved_event in saved_events:
-            if saved_event.get("date") != event_date.isoformat():
-                continue
-            try:
-                existing_start = datetime.strptime(saved_event["start_time"], "%H:%M")
-                existing_finish = datetime.strptime(saved_event["finish_time"], "%H:%M")
-            except (KeyError, TypeError, ValueError):
-                continue
-            if requested_start < existing_finish and requested_finish > existing_start:
-                return jsonify({
-                    "success": True,
-                    "available": False,
-                    "message": unavailable,
-                })
-
-    return jsonify({
-        "success": True,
-        "available": True,
-        "message": "Available. You can request to book this date and time.",
-    })
+            candidate_start, candidate_finish = start + shift, finish + shift
+        except OverflowError:
+            continue
+        expected_date = event_date if abs(offset) < 1440 else candidate_start.date()
+        if (candidate_start < now or candidate_start.date() != expected_date or candidate_finish.date() != expected_date
+                or not available(candidate_start, candidate_finish)):
+            continue
+        alternatives.append(dict(date=expected_date.isoformat(), start_time=candidate_start.strftime('%H:%M'),
+                                 finish_time=candidate_finish.strftime('%H:%M')))
+        if len(alternatives) == 3:
+            break
+    message = "Unavailable. Please contact us if the alternative dates do not suit." if blocked else "Unavailable. Please choose another date or time."
+    return jsonify(success=True, available=False, message=message,
+                   alternatives=alternatives)
 
 
 def booking_code_is_valid(code):
@@ -1929,6 +1925,15 @@ def booking_request():
     from booking_edit import version as booking_version
     from staff_permissions import admin_session
     on_behalf = request.endpoint == 'admin_booking_on_behalf' and admin_session()
+    enquiry = None
+    if on_behalf and request.args.get('enquiry_id'):
+        if session.get('pos_staff_id') and not app.extensions['pos_access'].allowed('communications_public_enquiry'):
+            abort(403)
+        enquiry_id = request.args.get('enquiry_id', type=int)
+        enquiry = website_enquiry_models[0].query.filter_by(id=enquiry_id).with_for_update().first_or_404()
+        if enquiry.booking_id:
+            flash('A booking is already linked to this enquiry.', 'success')
+            return redirect(url_for('admin_bookings', _anchor=f'booking-{enquiry.booking_id}'))
     editing_booking = None
     if request.endpoint == 'client_edit_booking':
         account = get_current_client()
@@ -1978,6 +1983,10 @@ def booking_request():
         if client_id is None:
             abort(404)
         booking_account = db.get_or_404(ClientAccount, client_id)
+        if enquiry and booking_account.email.strip().casefold() != enquiry.email.strip().casefold():
+            abort(400, 'The selected client account does not match this enquiry.')
+    if enquiry and not booking_account:
+        booking_account = ClientAccount.query.filter(db.func.lower(ClientAccount.email) == enquiry.email.strip().lower()).first()
     prefill_account = booking_account or portal_account
     if on_behalf:
         session.setdefault('client_csrf', secrets.token_urlsafe(32))
@@ -2015,6 +2024,19 @@ def booking_request():
     if editing_booking and request.method == 'GET':
         from client_booking_edit import form_values
         form_data = form_values(editing_booking, booking_original_schedule)
+    if request.method == 'GET' and enquiry:
+        if not booking_account:
+            names = enquiry.name.split(maxsplit=1)
+            form_data.update(first_name=names[0] if names else '', last_name=names[1] if len(names) > 1 else '', email=enquiry.email)
+        form_data.update(single_date='yes', event_schedule=json.dumps({'events': [dict(
+            date=enquiry.event_date.isoformat() if enquiry.event_date else '', event_address=enquiry.venue or '')]}))
+    elif (request.method == 'GET' and not editing_booking and not on_behalf and not seasonal_form
+          and not request.args.get('repeat') and request.args.get('service') in ('private', 'public')):
+        public = request.args['service'] == 'public'
+        schedule = json.loads(form_data.get('event_schedule') or '{"events":[{}]}')
+        schedule['events'][0].update(publicity_type='Public' if public else 'Private',
+                                     charge_type='Customers' if public else 'Client')
+        form_data['event_schedule'] = json.dumps(schedule)
     if winner_vouchers:
         prize_id = request.args.get('giveaway', type=int)
         form_data['giveaway_code'] = next((item.code for item in winner_vouchers if item.form_id == prize_id), '')
@@ -2365,6 +2387,11 @@ def booking_request():
                     db.session.add(app.extensions['native_booking_media'](booking_id=booking.id,**upload))
             if on_behalf:
                 db.session.flush()
+                if enquiry:
+                    linked = website_enquiry_models[0].query.filter_by(id=enquiry.id, booking_id=None).update(
+                        {'booking_id': booking.id}, synchronize_session=False)
+                    if linked != 1:
+                        raise ValueError('This enquiry already has a linked booking. Open it from the enquiry.')
                 app.extensions['booking_created_share_link'](booking)
             db.session.commit()
             if seasonal_form:
@@ -2373,7 +2400,7 @@ def booking_request():
                 email_sent = app.extensions['client_booking_review_requested'](booking)
                 return redirect(url_for('admin_share_booking', booking_id=booking.id, created='yes', status_email='sent' if email_sent else 'failed'))
             app.extensions['admin_booking_email'](booking, 'New booking request')
-            email_sent = send_booking_request_confirmation(booking)
+            email_sent = app.extensions['queue_booking_email'](booking, 'request')
             if claimed_referral:
                 notify_booking_referral_claim(booking)
             if portal_account:
@@ -2414,6 +2441,7 @@ def booking_request():
         booking_form_hourly_rate=pricing_rules['hourly_rate'],
         saved_booking_intake=saved_booking_intake,
         booking_account=booking_account,
+        source_website_enquiry=enquiry,
         editing_booking=editing_booking,
         edit_version=(request.form.get('booking_version') if request.method == 'POST' else
                       booking_version(editing_booking)) if editing_booking else None,
@@ -3443,6 +3471,10 @@ register_loyalty(app, db, loyalty_models, ClientAccount, Waiver, Participant, Ev
 from client_notifications import register_notifications
 register_notifications(app, db, notification_models, Booking, ClientAccount, ClientRewardOwner,
     get_current_client, get_business_settings, lambda *args: send_client_email(*args))
+from booking_email_delivery import register as register_booking_email_delivery
+register_booking_email_delivery(app, db, BookingEmailDelivery, Booking, notification_models[1], notification_models[0],
+    booking_lifecycle_models[1], lambda booking: send_booking_request_confirmation(booking),
+    lambda *args: send_client_email(*args), admin_required)
 
 from business_tools import register_tools
 register_tools(app, db, tool_models, Booking, ClientAccount, ClientEnquiry, Participant, loyalty_models, notification_models,

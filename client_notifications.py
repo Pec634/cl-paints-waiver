@@ -164,11 +164,16 @@ def render_notification(config, name, kind, reference, details, link, preview=Fa
 
 def register_notifications(app, db, models, Booking, Account, Owner, current_client, settings, send):
     Change, Notice = models
-    def notify(email, name, kind, reference, details, link, essential=False, booking_change=None):
+    def notify(email, name, kind, reference, details, link, essential=False, booking_change=None, tracked=None):
         config = settings()
         subject, body, footer, message = render_notification(config, name, kind, reference, details, link)
         notice = Notice(email=email, kind=kind, reference=reference, details=details)
         db.session.add(notice)
+        if tracked:
+            db.session.flush()
+            booking, purpose = tracked
+            return app.extensions['queue_booking_email'](booking, purpose, notice.id,
+                booking_change.id if booking_change else None)
         db.session.commit()
         return deliver(notice, name, link, essential, booking_change)
     def deliver(notice, name, link, essential=False, booking_change=None):
@@ -205,10 +210,11 @@ def register_notifications(app, db, models, Booking, Account, Owner, current_cli
         details = '\n'.join(f'{key}: {value["before"]} → {value["after"]}' for key, value in changes.items())
         if request_acknowledgement:
             details += '\n\n' + BOOKING_ACKNOWLEDGEMENT
+        tracked = {'Awaiting Payment': 'payment', 'Accepted': 'confirmed'}.get(booking.status) if 'Status' in changes else None
         return notify(booking.email, booking.first_name, 'booking', booking.public_reference, details,
                       url_for('client.booking_detail', booking_id=booking.id, _external=True),
                       essential=request_acknowledgement or 'Status' in changes or before.get('Status') == 'Under Review',
-                      booking_change=booking_change)
+                      booking_change=booking_change, tracked=(booking, tracked) if tracked else None)
     def reward(email, name, reference, details):
         return notify(email, name, 'reward', reference, details, url_for('client.rewards', _external=True))
     def reward_code(code, details):
@@ -270,7 +276,7 @@ def register_notifications(app, db, models, Booking, Account, Owner, current_cli
         url_for('client_booking_messages', booking_id=booking.id, _external=True), essential=True)
     app.extensions['client_booking_review_requested'] = lambda booking: notify(booking.email, booking.first_name, 'booking', booking.public_reference,
         'A booking has been added to your account. Please log in to your client account to review the booking. You can update the details before signing and agreeing to the booking. Your signature and agreement are required. This booking is Under Review and is not confirmed.',
-        url_for('client.booking_detail', booking_id=booking.id, _external=True), essential=True)
+        url_for('client.booking_detail', booking_id=booking.id, _external=True), essential=True, tracked=(booking, 'review'))
     app.extensions['client_reward_notice'] = reward
     app.extensions['client_reward_code_notice'] = reward_code
     return booking_updated, reward

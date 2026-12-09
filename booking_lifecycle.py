@@ -276,10 +276,15 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
                         db.session.flush()
                     elif pending:
                         raise ValueError('Withdraw the existing proposal for this day before proposing another.')
-                    db.session.add(Proposal(booking_id=booking.id, event_index=index, starts_at=start, ends_at=end,
+                    proposal = Proposal(booking_id=booking.id, event_index=index, starts_at=start, ends_at=end,
                         original_hash=fingerprint(booking), reason=reason, pending_key=key, proposed_by=who,
-                        expires_at=datetime.utcnow() + timedelta(days=7)))
+                        expires_at=datetime.utcnow() + timedelta(days=7))
+                    db.session.add(proposal)
+                    db.session.flush()
+                    sent = app.extensions['queue_booking_email'](booking, 'date_change', proposal.id)
                     flash('Replacement date proposed. The original booking stays in place until the client accepts.', 'success')
+                    if not sent:
+                        flash('The email could not be sent. Retry it from Booking email failures.', 'error')
                 elif action == 'withdraw':
                     proposal = Proposal.query.filter_by(id=request.form.get('proposal_id', type=int), booking_id=booking.id).first_or_404()
                     if proposal.status != 'Pending':

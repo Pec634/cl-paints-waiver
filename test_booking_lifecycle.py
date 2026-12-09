@@ -74,6 +74,16 @@ class BookingLifecycleTest(unittest.TestCase):
             self.decide(proposal)
             self.assertEqual(main.app.jinja_env.globals['admin_reschedule_credits'](self.booking)['used'], 1)
 
+    def test_failed_date_change_email_is_retryable_until_proposal_is_decided(self):
+        with patch.object(main, 'send_client_email', return_value=False) as send:
+            self.assertEqual(self.propose().status_code, 302)
+            self.assertIn('#date-proposals', send.call_args.args[2])
+        path = '/admin/communications/booking-email-retries'
+        self.assertIn(b'Proposed date change', self.admin.get(path).data)
+        self.assertIn(b'Review a proposed date change', self.client.get(f'/client/bookings/{self.booking.id}').data)
+        self.decide(Proposal.query.one(), decision='decline')
+        self.assertIn(b'No failed booking emails', self.admin.get(path).data)
+
     def test_ownership_csrf_and_validation(self):
         self.assertEqual(self.client.get(self.route).status_code, 302)
         self.assertEqual(self.admin.post(self.route, data={'action':'propose'}).status_code, 400)

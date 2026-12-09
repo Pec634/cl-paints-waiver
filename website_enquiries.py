@@ -1,9 +1,9 @@
 """Public contact messages, kept separate from client portal correspondence."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import secrets
 from flask import abort, flash, redirect, render_template, request, session, url_for
-from sqlalchemy import or_
+from sqlalchemy import inspect, or_
 from sqlalchemy.exc import SQLAlchemyError
 from contact_captcha import configuration as captcha_configuration, verify as verify_captcha
 
@@ -19,10 +19,14 @@ def define_models(db):
         email = db.Column(db.String(254), nullable=False, index=True)
         subject = db.Column(db.String(160), nullable=False)
         message = db.Column(db.Text, nullable=False)
+        event_date = db.Column(db.Date)
+        venue = db.Column(db.String(1000))
+        booking_id = db.Column(db.Integer, db.ForeignKey('booking.id', ondelete='SET NULL'))
         status = db.Column(db.String(20), nullable=False, default='new')
         submission_token = db.Column(db.String(64), nullable=False, unique=True)
         created_at = db.Column(db.DateTime, nullable=False, default=now, index=True)
         notification_sent = db.Column(db.Boolean, nullable=False, default=False)
+        __table_args__ = (db.Index('ix_website_enquiry_booking', 'booking_id', unique=True),)
 
     class WebsiteEnquiryReply(db.Model):
         id = db.Column(db.Integer, primary_key=True)
@@ -34,9 +38,24 @@ def define_models(db):
     return WebsiteEnquiry, WebsiteEnquiryReply
 
 
+def ensure_schema(db):
+    with db.engine.begin() as connection:
+        postgres = connection.dialect.name == 'postgresql'
+        if connection.dialect.name == 'sqlite':
+            connection.exec_driver_sql('BEGIN IMMEDIATE')
+        columns = {column['name'] for column in inspect(connection).get_columns('website_enquiry')}
+        for name, definition in {'event_date': 'DATE', 'venue': 'VARCHAR(1000)',
+                                 'booking_id': 'INTEGER REFERENCES booking(id) ON DELETE SET NULL'}.items():
+            if name not in columns:
+                guard = 'IF NOT EXISTS ' if postgres else ''
+                connection.exec_driver_sql(f'ALTER TABLE website_enquiry ADD COLUMN {guard}{name} {definition}')
+        connection.exec_driver_sql('CREATE UNIQUE INDEX IF NOT EXISTS ix_website_enquiry_booking ON website_enquiry (booking_id)')
+
+
 def register(app, db, models, settings, send_email, admin_required):
     Enquiry, Reply = models
     app.extensions['website_enquiry_model'] = Enquiry
+    app.jinja_env.globals['source_website_enquiry_for_booking'] = lambda booking: Enquiry.query.filter_by(booking_id=booking.id).first()
     app.jinja_env.filters['enquiry_time'] = lambda value: value.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Europe/London')).strftime('%d/%m/%Y %H:%M')
 
     @app.context_processor
@@ -64,7 +83,7 @@ def register(app, db, models, settings, send_email, admin_required):
     def public_contact_submit():
         if request.content_length and request.content_length > 32768:
             return 'This message is too large. Keep your message under 5,001 characters.', 413
-        values = {key: request.form.get(key, '').strip() for key in ('name', 'email', 'subject', 'message')}
+        values = {key: request.form.get(key, '').strip() for key in ('name', 'email', 'subject', 'message', 'event_date', 'venue')}
         token = request.form.get('csrf_token', '')
         if not session.get('public_contact_csrf') or not secrets.compare_digest(session['public_contact_csrf'], token):
             return contact_error('This form has expired. Please try sending your message again.', values)
@@ -86,6 +105,12 @@ def register(app, db, models, settings, send_email, admin_required):
             values['subject'] = values['subject'] or 'Website enquiry'
             if len(values['subject']) > 160 or '\n' in values['subject'] or '\r' in values['subject']:
                 raise ValueError('Keep the subject to one line of up to 160 characters.')
+            if len(values['venue']) > 1000:
+                raise ValueError('Keep the venue details to 1,000 characters.')
+            try:
+                event_date = date.fromisoformat(values['event_date']) if values['event_date'] else None
+            except ValueError as exc:
+                raise ValueError('Enter a valid event date.') from exc
         except ValueError as error:
             return contact_error(str(error), values)
         cutoff = now() - timedelta(hours=1)
@@ -97,7 +122,7 @@ def register(app, db, models, settings, send_email, admin_required):
         if not verify_captcha(request.form.get('g-recaptcha-response', ''), settings()['public_app_url']):
             return contact_error('Please complete the reCAPTCHA check and send your message again. If the check is unavailable, please email us directly.', values)
         try:
-            enquiry = Enquiry(**values, submission_token=token)
+            enquiry = Enquiry(**dict(values, event_date=event_date), submission_token=token)
             db.session.add(enquiry)
             db.session.commit()
         except SQLAlchemyError:
