@@ -61,7 +61,7 @@ for area, names in {
     'moodboards': 'admin_moodboard_upload admin_moodboard_rename admin_moodboard_delete admin_moodboard admin_moodboard_prices admin_event_moodboard admin_event_moodboard_save admin_event_moodboard_copy admin_event_moodboard_qr admin_event_moodboard_print admin_event_account_qr admin_event_public_link_qr',
     'waivers': 'admin_waivers admin_participants admin_archived_waivers admin_waiver_detail archive_waiver delete_waiver participant_photo_image',
     'rewards': 'admin_rewards admin_create_referral_code admin_import_referral_codes admin_deactivate_referral_code',
-    'calendar': 'admin_calendar delete_availability_block admin_shared_calendar',
+    'calendar': 'admin_calendar delete_availability_block admin_shared_calendar admin_booking_drafts admin_booking_draft',
     'communications': 'communications_messages communications_history communications_outgoing email_history update_enquiry admin_booking_email_retries',
     'email_templates': 'communications_templates email_preview',
     'payments': 'admin_payments admin_payment_proof payments_overview invoice_document sumup_payment_refresh sumup_booking_receipt',

@@ -48,6 +48,18 @@
     {% if source_website_enquiry %}<p class="client-booking-banner">Draft from <a href="{{ url_for('communications_public_enquiry', enquiry_id=source_website_enquiry.id) }}">website enquiry #{{ source_website_enquiry.id }}</a>. Review the details and fill in the missing fields before creating the booking.</p>{% endif %}
     {% if admin_edit %}<script id="import-config" type="application/json">{{ edit_config|tojson }}</script>{% endif %}
     <form class="booking-form" method="post" enctype="multipart/form-data" action="{{ url_for('admin_edit_booking',booking_id=editing_booking.id) if admin_edit else url_for('client_edit_booking',booking_id=editing_booking.id) if editing_booking else url_for('admin_booking_on_behalf', client_id=booking_account.id if booking_account else None, enquiry_id=source_website_enquiry.id if source_website_enquiry else None) if on_behalf else url_for('booking_request') }}">
+        {% if draft_key %}
+        <input type="hidden" name="draft_key" value="{{ draft_key }}">
+        <input type="hidden" name="draft_version" value="{{ draft_version }}">
+        <section class="panel" aria-label="Save your booking draft">
+            <button class="btn" type="button" data-save-booking-draft="{{ url_for('client_save_booking_draft') }}" data-fields='{{ booking_draft_fields|tojson }}'>Save and resume later</button>
+            <p id="booking-draft-status" role="status">{% if saved_draft %}Last saved {{ saved_draft.updated_at|pos_timestamp }}.{% endif %}</p>
+            <p>Your details will be saved to My bookings. Confirm the terms and sign when you send the request.</p>
+        </section>
+        <script src="{{ url_for('static', filename='booking-save-draft.js') }}" defer></script>
+        {% elif not portal_account and not on_behalf and not admin_edit and not seasonal_form %}
+        <p><a href="{{ url_for('client.login') }}">Sign in</a> to save the form and resume it later.</p>
+        {% endif %}
         {% if editing_booking %}<input type="hidden" name="booking_version" value="{{ edit_version }}">{% endif %}
         <input type="hidden" name="booking_terms_version" value="{{ booking_terms_version() }}">
 {% if seasonal_form %}<section class="booking-section panel"><h2>{{ seasonal_form.title }}</h2><p>{{ seasonal_form.description }}</p><input type="hidden" name="seasonal_id" value="{{ seasonal_form.id }}"><div class="client-form">{% with fields=native_form_fields(seasonal_form), field_form=seasonal_form %}{% include '_native_fields.html' %}{% endwith %}</div><label class="booking-field booking-field-wide"><span>Upload your design ideas (optional)</span><input type="file" name="design_images" accept="image/jpeg,image/png,image/webp" multiple><small>Up to six images, each no larger than 15 MB. Stored privately for CL Paints to review.</small></label>{% if seasonal_form.terms %}<p class="rota-note">{{ seasonal_form.terms }}</p><label><input type="checkbox" name="seasonal_agree" value="yes" required> I have read and accept this seasonal booking information.</label>{% endif %}</section>{% endif %}

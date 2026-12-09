@@ -391,7 +391,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             month=datetime.strptime(request.args.get('month',today.strftime('%Y-%m')),'%Y-%m')
             if not 1900 <= month.year <= 2100: raise ValueError()
         except ValueError: abort(400)
-        rows=calendar_rows()
+        rows = sorted(calendar_rows() + app.extensions['booking_drafts'].calendar_rows(today), key=lambda row: row['start'])
         weeks=[]
         for week in calendar.Calendar().monthdatescalendar(month.year,month.month):
             cells=[]

@@ -19,6 +19,7 @@
             </nav>
         </details>
         <section class="stats dashboard-stats" aria-label="Overview">
+            <a href="{{ url_for('admin_booking_drafts') }}"><article><span>Saved booking drafts</span><strong>{{ saved_booking_draft_count }}</strong><small>View drafts</small></article></a>
             <a href="{{ url_for('admin_bookings', filter='review') }}"><article><span>Bookings awaiting review</span><strong>{{ pending_count }}</strong><small>Review client requests →</small></article></a>
             <a href="{{ url_for('admin_bookings', filter='payment') }}"><article><span>Awaiting Payment</span><strong>{{ awaiting_payment_count }}</strong><small>View bookings awaiting payment &rarr;</small></article></a>
             <article class="dashboard-confirmed"><a href="{{ url_for('admin_bookings', filter='upcoming') }}"><span>Upcoming confirmed bookings</span><strong>{{ upcoming_booking_count }}</strong></a><a href="{{ url_for('admin_bookings', filter='confirmed') }}"><small>{{ confirmed_booking_count }} confirmed in total</small></a></article>

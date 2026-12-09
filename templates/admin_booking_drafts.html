@@ -1,0 +1,17 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Saved booking drafts | CL Paints{% endblock %}
+{% block content %}
+{% if single %}<p><a href="{{ url_for('admin_booking_drafts') }}">All saved booking drafts</a></p>{% endif %}
+<h1>{{ 'Booking draft' if single else 'Saved booking drafts' }}</h1>
+<p>Clients are still filling out these requests. The calendar shows dates with both start and finish times for planning, and leaves those times available to book.</p>
+{% for draft, account in summaries %}
+<article class="panel">
+    <h2>{{ account.first_name }} {{ account.last_name }}</h2>
+    <p>Last saved {{ draft.updated_at|pos_timestamp }}</p>
+    {% for day in draft.days if day.get('date') %}
+    <p>{{ day.date }}{% if day.get('start_time') and day.get('finish_time') %} &middot; {{ day.start_time }}–{{ day.finish_time }}{% endif %}{% if day.get('event_type') %} &middot; {{ day.event_type }}{% endif %}{% if day.get('event_address') %}<br>{{ day.event_address }}{% endif %}</p>
+    {% else %}<p>Date to be added.</p>{% endfor %}
+    {% if not single %}<a class="btn" href="{{ url_for('admin_booking_draft', key=draft.key) }}">View draft summary</a>{% endif %}
+</article>
+{% else %}<p>No active booking drafts.</p>{% endfor %}
+{% endblock %}

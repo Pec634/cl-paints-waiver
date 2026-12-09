@@ -4,6 +4,7 @@
     <h1>My bookings</h1>
     <a class="btn primary" href="{{ url_for('booking_request') }}">Request a booking</a>
 </header>
+{% include 'client/_booking_drafts.html' %}
 <div class="client-grid client-booking-list">
     {% for booking in bookings %}
     <article class="panel client-booking-card">

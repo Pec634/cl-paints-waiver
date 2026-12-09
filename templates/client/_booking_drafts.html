@@ -1,0 +1,24 @@
+{% if client_booking_drafts %}
+<section class="panel" id="saved-booking-drafts"><h2>Saved booking drafts</h2>
+    <p>Pick up where you left off. Dates are checked again when you send the request.</p>
+    {% for draft in client_booking_drafts %}
+    {% set first_day = draft.days|first|default({}) %}
+    <article class="client-record">
+        <strong>{{ first_day.get('event_type') or 'Booking draft' }}{% if first_day.get('date') %} &middot; {{ first_day.date }}{% endif %}</strong>
+        <span>Last saved {{ draft.updated_at|pos_timestamp }}</span>
+        <div class="client-action-row">
+            <a class="btn primary" href="{{ url_for('booking_request', resume=draft.key) }}">Resume booking</a>
+            {% if request.endpoint == 'client.bookings' %}
+            <details><summary>Discard draft</summary>
+                <form method="post" action="{{ url_for('client_discard_booking_draft', key=draft.key) }}">
+                    <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+                    <input type="hidden" name="version" value="{{ draft.version }}">
+                    <button class="btn" type="submit">Confirm discard</button>
+                </form>
+            </details>
+            {% endif %}
+        </div>
+    </article>
+    {% endfor %}
+</section>
+{% endif %}

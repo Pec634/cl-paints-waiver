@@ -12,6 +12,7 @@
   <div class="client-welcome-art" aria-hidden="true"><img src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="" width="88" height="88"></div>
 </header>
 
+{% include 'client/_booking_drafts.html' %}
 <div class="client-home-priority">
   {% with compact_steps=true %}{% include '_portal_next_steps.html' %}{% endwith %}
   <section class="panel client-home-event">

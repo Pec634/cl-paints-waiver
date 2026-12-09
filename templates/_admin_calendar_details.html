@@ -1,9 +1,13 @@
-{% macro status_class(row) -%}{% if row.get('collection') %}review{% elif not row.booking %}unavailable{% elif row.booking.status == 'Accepted' %}accepted{% else %}review{% endif %}{%- endmacro %}
+{% macro status_class(row) -%}{% if row.get('draft') %}draft{% elif row.get('collection') %}review{% elif not row.booking %}unavailable{% elif row.booking.status == 'Accepted' %}accepted{% else %}review{% endif %}{%- endmacro %}
 {% macro event_title(row) -%}
 {{ row.booking.first_name }} {{ row.booking.last_name }} · {{ row.event.get('event_type') or row.booking.event_type }}{% if row.event.get('theme') or row.booking.theme %} — {{ row.event.get('theme') or row.booking.theme }}{% endif %}
 {%- endmacro %}
 {% macro details(row) %}
-{% if row.get('collection') %}
+{% if row.get('draft') %}
+<p class="calendar-status calendar-status--draft">Draft booking</p><h3>{{ row.label }}</h3>
+<p>{{ row.start.strftime('%A %d %B %Y %H:%M') }} &ndash; {{ row.end.strftime('%H:%M') }} (UK time)</p>
+<p>This time is still available to book.</p><a class="btn" href="{{ url_for('admin_booking_draft', key=row.draft) }}">View draft summary</a>
+{% elif row.get('collection') %}
 <p class="calendar-status calendar-status--review">CL Creates collection game</p><h3>{{ row.label }}</h3><p>{{ row.start.strftime('%d/%m/%Y %H:%M') }} UK time. This is a collection option, not a face-painting booking or availability block.</p><a class="btn" href="{{ url_for('creates_collection') }}">Manage home-game collection</a>
 {% elif row.booking %}
 {% set booking = row.booking %}

@@ -13,6 +13,7 @@
 .calendar-status--review, .availability-day .calendar-event--review { background: #fff3ce; color: #704b00; border-color: #bb890e; }
 .calendar-status--accepted, .availability-day .calendar-event--accepted { background: #e0f3e7; color: #175735; border-color: #2e8754; }
 .calendar-status--unavailable, .availability-day .calendar-event--unavailable { background: #e9edf3; color: #394557; border-color: #758297; }
+.calendar-status--draft, .availability-day .calendar-event--draft { background: #f5edfd; color: #51336d; border-color: #8660a3; border-style: dashed; }
 .calendar-scroll { overflow-x: auto; }
 .calendar-scroll .availability-month { min-width: 770px; }
 .availability-day.outside { opacity: 1; background: #f3f4f6; }

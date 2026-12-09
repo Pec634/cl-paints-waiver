@@ -538,6 +538,8 @@ from client_notifications import define_notification_models, ensure_notification
 notification_models = define_notification_models(db)
 from booking_email_delivery import define_model as define_booking_email_delivery
 BookingEmailDelivery = define_booking_email_delivery(db)
+from booking_drafts import define_model as define_booking_draft
+BookingDraft = define_booking_draft(db)
 from client_notifications import define_read_model
 app.extensions['notification_read_model'] = define_read_model(db)
 from business_tools import define_models as define_tool_models
@@ -834,6 +836,7 @@ def admin_dashboard():
     return render_template(
         "admin_dashboard.html", today=today, outstanding_balance=outstanding_balance,
         failed_booking_email_count=failed_booking_email_count,
+        saved_booking_draft_count=app.extensions['booking_drafts'].active().count(),
         overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
         overdue_bookings=overdue_bookings[:5],
         website_enquiry_new_count=website_enquiry_models[0].query.filter_by(status='new').count(),
@@ -1971,6 +1974,22 @@ def booking_request():
         pricing_rules.update(saved_schedule.get('pricing_rules', {}))
     saved_booking_intake = saved_schedule.get('intake_options', {}) if isinstance(saved_schedule, dict) else {}
     portal_account = None if on_behalf else get_current_client()
+    draft_allowed = bool(portal_account and request.endpoint == 'booking_request' and not seasonal_form
+                         and not getattr(g, 'private_booking', None))
+    draft_key = request.form.get('draft_key') if request.method == 'POST' else request.args.get('resume')
+    draft_version = request.form.get('draft_version', type=int) if request.method == 'POST' else 0
+    saved_draft = None
+    if draft_key and not draft_allowed:
+        if request.method == 'GET' and not portal_account:
+            return redirect(url_for('client.login'))
+        abort(403)
+    if draft_allowed:
+        session.setdefault('client_csrf', secrets.token_urlsafe(32))
+        if draft_key and request.method == 'GET':
+            saved_draft = app.extensions['booking_drafts'].find(portal_account.id, draft_key)
+            draft_version = saved_draft.version
+        elif not draft_key:
+            draft_key, draft_version = secrets.token_urlsafe(24), 0
     reward_client = portal_account if not getattr(g, 'private_booking', None) else None
     Voucher = db._giveaway_voucher
     existing_prize = bool(editing_booking and isinstance(saved_schedule, dict) and saved_schedule.get('giveaway_prize'))
@@ -2040,6 +2059,11 @@ def booking_request():
     if winner_vouchers:
         prize_id = request.args.get('giveaway', type=int)
         form_data['giveaway_code'] = next((item.code for item in winner_vouchers if item.form_id == prize_id), '')
+    if saved_draft:
+        from werkzeug.datastructures import MultiDict
+        saved = saved_draft.values
+        fields = dict(form_data, **saved['fields'], event_schedule=json.dumps(saved['schedule']))
+        form_data = MultiDict(fields)
     error = None
 
     if request.method == "POST":
@@ -2367,6 +2391,8 @@ def booking_request():
                 if claimed_referral:
                     notify_booking_referral_claim(editing_booking)
                 return redirect(url_for('client.booking_detail', booking_id=editing_booking.id))
+            if draft_allowed and request.form.get('draft_key'):
+                app.extensions['booking_drafts'].consume(portal_account.id, draft_key, draft_version)
             db.session.add(booking)
             if voucher:
                 db.session.flush()
@@ -2442,6 +2468,9 @@ def booking_request():
         saved_booking_intake=saved_booking_intake,
         booking_account=booking_account,
         source_website_enquiry=enquiry,
+        draft_key=draft_key if draft_allowed else None,
+        draft_version=draft_version,
+        saved_draft=saved_draft,
         editing_booking=editing_booking,
         edit_version=(request.form.get('booking_version') if request.method == 'POST' else
                       booking_version(editing_booking)) if editing_booking else None,
@@ -3459,6 +3488,8 @@ register_event_day(app, db, Event, Booking, Waiver, BusinessSetting, loyalty_mod
 from client_portal import register_client_portal
 get_current_client = register_client_portal(app, db, ClientAccount, ClientLoginCode, ClientRewardOwner, ClientEnquiry,
     Booking, get_business_settings, lambda *args: send_client_email(*args), booking_schedule_events, admin_required)
+from booking_drafts import BookingDrafts
+app.extensions['booking_drafts'] = BookingDrafts(app, db, BookingDraft, ClientAccount, get_current_client, admin_required)
 register_email_change(app, db, ClientEmailChange, ClientAccount, ClientLoginCode, Waiver,
     [(Booking, Booking.email), (notification_models[1], notification_models[1].email),
      (creates_models[0], creates_models[0].email)], get_current_client, lambda *args: send_client_email(*args))
