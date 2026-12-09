@@ -69,11 +69,14 @@ def _booking_rows(db, Booking, Entry, start, end):
                    f'{label} {entry.kind}', entry.amount, url_for('admin_payments', booking_id=booking.id))
 
 
-def _pos_rows(db, Sale, Refund, start, end):
+def _pos_rows(db, Booking, Sale, Refund, start, end):
     paid_at = db.func.coalesce(Sale.paid_at, Sale.created_at)
     sales = Sale.query.filter(Sale.status == 'Paid', Sale.amount > 0)
     for sale in _datetime_range(sales, paid_at, start, end):
         description = f'SumUp transaction {sale.transaction_code}' if sale.transaction_code else 'Till sale'
+        if sale.booking_extension:
+            booking = db.session.get(Booking, sale.booking_id)
+            description = f'Extra time · {booking.public_reference} · {description}'
         yield _row(_uk_date(sale.paid_at or sale.created_at), 'pos', 'payment', sale.method,
                    sale.reference, description, sale.amount, url_for('pos_sale', sale_id=sale.id))
 
@@ -129,7 +132,7 @@ def load_sources(db, Booking, Entry, Sale, Refund, Cashup, Creates, Moodboard, s
     if source in ('', 'booking'):
         yield from _booking_rows(db, Booking, Entry, start, end)
     if source in ('', 'pos'):
-        yield from _pos_rows(db, Sale, Refund, start, end)
+        yield from _pos_rows(db, Booking, Sale, Refund, start, end)
     if source in ('', 'cashup'):
         yield from _cashup_rows(db, Booking, Cashup, start, end)
     if source in ('', 'creates'):

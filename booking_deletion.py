@@ -15,6 +15,7 @@ PROTECTED = {
     'event': 'This request has linked event records.',
     'connecteam_shift_link': 'This request has linked staff shifts.',
     'booking_follow_up': 'This request has event completion or feedback history.',
+    'pos_sale': 'This request has linked till sales.',
 }
 REQUEST_TABLES = {'booking_activity', 'booking_change', 'booking_date_proposal',
     'booking_message', 'booking_request', 'payment_plan', 'booking_design_media',

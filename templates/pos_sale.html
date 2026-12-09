@@ -6,8 +6,8 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='pos.css') }}">
 <div class="admin">{% include '_pos_sidebar.html' %}<main id="portal-main" class="pos-main" data-pos-manager="{{ 'true' if pos_manager else 'false' }}">
   {% include '_pos_popup_start.html' %}
-  <h1>Sale #{{ sale.id }}</h1><p id="pos-sale-reference" data-reference="{{ sale.reference }}" data-sale-url="{{ url_for('pos_sale', sale_id=sale.id) }}"{% if sale.status == 'Paid' and request.args.get('confirmed') == '1' %} data-paid-confirmed="true" data-next-till-url="{{ url_for('pos_home') }}"{% endif %}{% if payment_time_left %} data-payment-time-left="{{ payment_time_left }}" data-till-url="{{ url_for('pos_home', timed_out=sale.id) }}"{% endif %}>{{ sale.reference }}</p>
-  {% if sale.status == 'Paid' and request.args.get('confirmed') == '1' %}<section class="pos-payment-success" role="status"><div class="pos-success-icon" aria-hidden="true">&#10003;</div><h2>Payment successful</h2><p class="pos-total">&pound;{{ '%.2f'|format(sale.amount) }} paid</p><p>Your sale is confirmed. Returning to the till in <strong id="pos-return-countdown">5</strong> seconds.</p><a class="pos-pay-link" href="{{ url_for('pos_home') }}">Next sale</a></section>{% endif %}
+  <h1>Sale #{{ sale.id }}</h1><p id="pos-sale-reference" data-reference="{{ sale.reference }}" data-sale-url="{{ url_for('pos_sale', sale_id=sale.id) }}"{% if sale.status == 'Paid' and not sale.booking_extension and request.args.get('confirmed') == '1' %} data-paid-confirmed="true" data-next-till-url="{{ url_for('pos_home') }}"{% endif %}{% if payment_time_left %} data-payment-time-left="{{ payment_time_left }}" data-till-url="{{ url_for('pos_home', timed_out=sale.id) }}"{% endif %}>{{ sale.reference }}</p>
+  {% if sale.status == 'Paid' and not sale.booking_extension and request.args.get('confirmed') == '1' %}<section class="pos-payment-success" role="status"><div class="pos-success-icon" aria-hidden="true">&#10003;</div><h2>Payment successful</h2><p class="pos-total">&pound;{{ '%.2f'|format(sale.amount) }} paid</p><p>Your sale is confirmed. Returning to the till in <strong id="pos-return-countdown">5</strong> seconds.</p><a class="pos-pay-link" href="{{ url_for('pos_home') }}">Next sale</a></section>{% endif %}
   <section id="pos-payment-state" class="pos-payment-state" role="status" data-state="{{ 'paid' if sale.status == 'Paid' else 'failed' if sale.status == 'Failed' else 'pending' }}">
     {% if sale.status == 'Paid' %}<strong>Payment received</strong><p>This sale is recorded as paid.</p>
     {% elif sale.status == 'Failed' %}<strong>Payment failed</strong><p>This sale has not been paid.</p>
@@ -17,6 +17,25 @@
     {% elif sale.status == 'Ready' %}<strong>Open the CL Paints POS Android app</strong><p>Use the Android app to take card payments with your Solo Lite.</p>
     {% else %}<strong>Checking card payment</strong><p>The till checks SumUp automatically. Confirm the outcome before attempting another payment.</p>{% endif %}
   </section>
+  {% if sale.booking_extension %}
+    {% set extension = sale.booking_extension %}
+    {% set booking = extension_booking(sale) %}
+    <section class="panel" aria-label="Booking extension">
+      <h2>{{ extension.minutes }} minutes extra time</h2>
+      <p>{{ booking.public_reference }} &middot; {{ booking.first_name }} {{ booking.last_name }}</p>
+      {% if extension.confirmed_finish %}
+        <p role="status"><strong>Extension confirmed. New finish {{ extension.confirmed_finish.strftime('%H:%M') }}.</strong></p>
+        <p>Extra time starts at {{ extension.confirmed_start.strftime('%H:%M') }}.</p>
+      {% elif extension.review_reason %}
+        <p role="alert"><strong>Payment received. Review this booking before resuming.</strong> {{ extension.review_reason }}</p>
+      {% elif sale.status == 'Failed' %}
+        <p>The booked finish time remains {{ extension.original_finish.strftime('%H:%M') }}.</p>
+        <p><a href="{{ url_for('pos_booking_extra_time', booking_day=sale.booking_id ~ ':' ~ sale.event_index) }}">Start a new extra-time checkout</a></p>
+      {% else %}<p>The finish time will update after SumUp confirms the payment.</p>{% endif %}
+      {% if not staff_portal or staff_can('admin_bookings') %}<p><a href="{{ url_for('admin_bookings', _anchor='booking-' ~ sale.booking_id) }}">Open booking details</a></p>{% endif %}
+      <p><a href="{{ url_for('pos_booking_extra_time', booking_day=sale.booking_id ~ ':' ~ sale.event_index, _anchor='extra-time-help') }}">Extra-time till guide</a></p>
+    </section>
+  {% endif %}
   {% for category, message in get_flashed_messages(with_categories=true) %}<p role="alert" class="pos-notice">{{ message }}</p>{% endfor %}
   {% if payment_time_left == 0 %}
   <section class="panel"><h2>Checkout timed out</h2><p>If the payment went through on the reader, check it with SumUp to record the completed sale.</p>

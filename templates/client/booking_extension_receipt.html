@@ -1,0 +1,17 @@
+{% extends 'client/base.html' %}
+{% block title %}Extra-time receipt | CL Paints{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('client.booking_detail', booking_id=booking.id) }}">Back to booking {{ booking.public_reference }}</a></p>
+<section class="panel">
+    <h1>Extra-time receipt</h1>
+    <p>Booking {{ booking.public_reference }} &middot; Sale #{{ sale.id }}</p>
+    <dl class="client-detail">
+        <dt>Payment date</dt><dd>{{ sale.paid_at|pos_timestamp }}</dd>
+        <dt>Payment method</dt><dd>{{ sale.method }}</dd>
+        <dt>Reference</dt><dd>{{ sale.transaction_code or sale.reference }}</dd>
+        {% for item in items %}<dt>{{ item.name }}</dt><dd>&pound;{{ item.price }}</dd>{% endfor %}
+        <dt>Total paid</dt><dd>&pound;{{ '%.2f'|format(sale.amount) }}</dd>
+        {% if sale.refunded_total %}<dt>Refunded</dt><dd>&pound;{{ '%.2f'|format(sale.refunded_total) }}</dd>{% endif %}
+    </dl>
+</section>
+{% endblock %}

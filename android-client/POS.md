@@ -181,6 +181,26 @@ ledger so other visits and free-paint cycles stay consistent.
 
 See [tablet acceptance checks](TABLET-TESTING.md) for the physical device flow.
 
+## Booking extensions at the till
+
+Open **Add booking time** from the till or from today's confirmed booking on
+**Event day**. At the agreed finish time, stop painting and check that the staff,
+venue and next booking allow you to stay. Select the client and booking day,
+agree the duration and price in 15-minute blocks, then take the card payment
+with the usual SumUp reader. You can request an email receipt before paying.
+
+Resume when the sale confirms the extension and displays the new finish time.
+If payment still needs verification, reopen the saved sale to check it. If the
+payment is confirmed but the extension requires review, leave painting paused
+and ask a manager to resolve it from that sale, including refunding it if the
+extension cannot go ahead. The sale is linked in booking details, Payments and
+booking activity. Clients can view their receipt in their booking.
+
+In **Settings → Booking pricing**, set the charge per 15 minutes or leave the
+field blank to use a quarter of the standard hourly rate, rounded to the penny.
+Extra time is recorded as till income once and displayed separately from the
+original booking balance.
+
 ## SumUp configuration
 
 Configure these **on the server**, outside Git:

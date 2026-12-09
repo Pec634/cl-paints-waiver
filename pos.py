@@ -82,7 +82,9 @@ def define_model(db):
         def change_due(self):
             return self.cash_tender - self.amount if self.cash_tender is not None else None
     from pos_cash_exports import define_models as define_cash_exports
+    from booking_extensions import define_model as define_booking_extension
     PosSale.CashExport, PosSale.CashExportLine = define_cash_exports(db)
+    PosSale.Extension = define_booking_extension(db, PosSale)
     return PosSale
 
 
@@ -342,6 +344,9 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                     if item.get('reward_participant_id'):
                         loyalty.release_reward(sale, item['reward_participant_id'])
         sale.reserved_stock_json = None
+        extensions = app.extensions.get('booking_extensions')
+        if extensions:
+            extensions.settle(sale)
         db.session.commit()
         return True
 
@@ -478,6 +483,60 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         token = session.get('client_csrf', '')
         if not token or not secrets.compare_digest(token, request.form.get('csrf_token', '')):
             abort(400)
+
+    @app.route('/admin/pos/extra-time', methods=['GET', 'POST'])
+    @admin_required
+    def pos_booking_extra_time():
+        extensions = app.extensions.get('booking_extensions')
+        if not extensions:
+            abort(404)
+        session.setdefault('client_csrf', secrets.token_urlsafe(32))
+        duration, _, quoted_amount = request.form.get('duration', '').partition(':')
+        minutes = int(duration) if duration.isascii() and duration.isdigit() and len(duration) <= 4 else 15
+        if request.method == 'POST':
+            check()
+            booking_id, separator, index = request.form.get('booking_day', '').partition(':')
+            try:
+                if (not separator or not booking_id.isascii() or not booking_id.isdigit() or len(booking_id) > 10
+                        or not index.isascii() or not index.isdigit() or len(index) > 2):
+                    raise ValueError('Choose a booking day.')
+                if request.form.get('client_agreed') != 'yes':
+                    raise ValueError('Confirm that the client has agreed the extra time and charge.')
+                if not configured():
+                    raise ValueError('SumUp reader payments need configuration before use.')
+                booking, amount, extension = extensions.reserve(int(booking_id), int(index), minutes,
+                    quoted_amount)
+                if amount is None:
+                    return sale_destination(extension)
+                if amount < Decimal('1.00'):
+                    raise ValueError('Card payments start at £1.00.')
+                receipt_email = booking.email if request.form.get('email_receipt') == 'yes' else None
+                name = f'{booking.first_name} {booking.last_name}'
+                trading_event = next((event for event in ledger.events()
+                    if event.booking_id == booking.id and (event.booking_day_number or 1) == int(index) + 1), None) if ledger else None
+                sale = Sale(reference=secrets.token_urlsafe(24), amount=amount, method='Card', status='Ready',
+                    merchant=os.environ['SUMUP_MERCHANT_CODE'],
+                    items_json=json.dumps([dict(name=f'Booking extension · {minutes} minutes', quantity=1,
+                                                price=f'{amount:.2f}')]),
+                    booking_id=booking.id, event_index=int(index), customer_label=name,
+                    trading_event_id=trading_event.id if trading_event else None,
+                    customer_search=f'{name}\n{booking.email}\n{booking.public_reference}',
+                    receipt_email=receipt_email, receipt_status='Requested' if receipt_email else None,
+                    staff_id=session.get('pos_staff_id'), staff_name=access.actor() if access else 'Portal administrator')
+                extension.sale = sale
+                db.session.add(extension)
+                db.session.commit()
+                return sale_destination(sale)
+            except IntegrityError:
+                db.session.rollback()
+                flash('An extra-time sale is already open. Check the till history before retrying.', 'error')
+            except ValueError as exc:
+                db.session.rollback()
+                flash(str(exc), 'error')
+        return render_template('pos_booking_extra_time.html', choices=extensions.choices(),
+            selected=request.form.get('booking_day') or request.args.get('booking_day'),
+            minutes=minutes, rate=extensions.rate(), durations=range(15, 24 * 60, 15),
+            reader_configured=configured())
 
     @app.after_request
     def pos_no_cache(response):
@@ -946,6 +1005,13 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if sale.status == 'Ready' and sale.amount < Decimal('1.00'):
             flash('Card payments start at £1.00.', 'error')
             return redirect(url_for('pos_home'))
+        if sale.status == 'Ready' and sale.booking_extension:
+            try:
+                app.extensions['booking_extensions'].check_start(sale)
+            except ValueError as error:
+                db.session.rollback()
+                flash(str(error), 'error')
+                return redirect(url_for('pos_booking_extra_time', booking_day=f'{sale.booking_id}:{sale.event_index}'))
         # A lost response must never silently create a second card charge.
         cutoff = datetime.utcnow() - timedelta(seconds=30)
         changed = Sale.query.filter_by(id=sale.id, method='Card', status='Ready').filter(

@@ -2014,7 +2014,7 @@ def booking_request():
             pass
     if editing_booking and request.method == 'GET':
         from client_booking_edit import form_values
-        form_data = form_values(editing_booking, booking_schedule_events)
+        form_data = form_values(editing_booking, booking_original_schedule)
     if winner_vouchers:
         prize_id = request.args.get('giveaway', type=int)
         form_data['giveaway_code'] = next((item.code for item in winner_vouchers if item.form_id == prize_id), '')
@@ -2341,7 +2341,7 @@ def booking_request():
                     app.extensions['claim_booking_reward'](
                         reward_client.id, editing_booking, request.form.get('booking_reward_token', ''), discount)
                 save_revision(app, db, editing_booking, booking, portal_account, BookingRequest,
-                              ClientEnquiry, booking_schedule_events, read_address(request.form), settings)
+                              ClientEnquiry, booking_original_schedule, read_address(request.form), settings)
                 if claimed_referral:
                     notify_booking_referral_claim(editing_booking)
                 return redirect(url_for('client.booking_detail', booking_id=editing_booking.id))
@@ -2432,7 +2432,7 @@ def client_edit_booking(booking_id):
     return booking_request()
 
 
-def booking_schedule_events(booking):
+def booking_original_schedule(booking):
     try:
         schedule_data = json.loads(booking.event_schedule or "{}")
         schedule_events = schedule_data.get("events", []) if isinstance(schedule_data, dict) else schedule_data
@@ -2451,6 +2451,12 @@ def booking_schedule_events(booking):
             "publicity_type": booking.publicity_type,
         }]
     return schedule_events
+
+
+def booking_schedule_events(booking):
+    schedule_events = booking_original_schedule(booking)
+    extensions = app.extensions.get('booking_extensions')
+    return extensions.apply_schedule(booking, schedule_events) if extensions else schedule_events
 
 
 def send_booking_status_email(booking):
@@ -2562,6 +2568,7 @@ def admin_bookings():
                 "pitch_fee_required": booking.pitch_fee_required,
                 "estimated_cost": str(booking.total_event_cost or 0),
             }]
+        events = app.extensions['booking_extensions'].apply_schedule(booking, events)
         hours = sum(float(event.get("duration_hours", 0)) for event in events)
         payment = app.extensions['payment_summary'](booking)
         upcoming_days = []
@@ -3458,6 +3465,8 @@ app.extensions['pos_ledger'] = PosLedger(app, db, PosSale, PosRefund, Event)
 from pos_staff import PosAccess
 pos_access = PosAccess(app, db, pos_staff_models, admin_required)
 app.extensions['pos_access'] = pos_access
+from booking_extensions import BookingExtensions
+app.extensions['booking_extensions'] = BookingExtensions(app, db, Booking, PosSale, get_business_settings, get_current_client)
 pos_access.register()
 from portal_passkeys import register as register_passkeys
 register_passkeys(app, db, PortalPasskey, PasskeyChallenge, ClientAccount, ClientLoginEvent, pos_staff_models[0], get_current_client)
@@ -3503,7 +3512,7 @@ from booking_lifecycle import register as register_booking_lifecycle
 register_booking_lifecycle(app, db, booking_lifecycle_models, Booking, Event, notification_models[0],
     BookingMessage, BookingRequest, tool_models[1], get_current_client, admin_required,
     booking_schedule_events, ADMIN_EMAIL, lambda *args: send_client_email(*args), get_business_settings,
-    BookingInvoice, InvoiceDocument)
+    BookingInvoice, InvoiceDocument, booking_original_schedule)
 from portal_experience import register as register_portal_experience
 register_portal_experience(app, db, PortalRead, Booking, ClientAccount, Waiver, BookingMessage, BookingRequest,
     notification_models[0], notification_models[1], tool_models[1], native_form_models[0], native_form_models[1],
@@ -3589,7 +3598,7 @@ register_client_timeline(app, db, ClientAccount, Booking, BookingMessage, Client
 from booking_import import register as register_booking_import
 register_booking_import(app, db, Booking, tool_models[1], admin_required)
 from booking_edit import register as register_booking_edit
-register_booking_edit(app, db, Booking, Event, admin_required, booking_schedule_events, get_business_settings)
+register_booking_edit(app, db, Booking, Event, admin_required, booking_original_schedule, get_business_settings)
 from booking_terms import register as register_booking_terms
 register_booking_terms(app, db, BusinessSetting, admin_required)
 from booking_on_behalf import register as register_booking_on_behalf

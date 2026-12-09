@@ -1,0 +1,17 @@
+{% set extensions = booking_extension_sales(booking) %}
+{% if extensions %}
+<section class="panel"><h2>Extra time</h2>
+    {% for extension in extensions %}
+    {% set sale = extension.sale %}
+    <p>{{ extension.booking_day.strftime('%d %b %Y') }} &middot; {{ extension.minutes }} minutes &middot; &pound;{{ '%.2f'|format(sale.amount) }} paid
+        {% if extension.confirmed_finish %}&middot; Extended finish {{ extension.confirmed_finish.strftime('%H:%M') }}{% else %}&middot; Extension awaiting review{% endif %}
+        {% if sale.refunded_total %}&middot; &pound;{{ '%.2f'|format(sale.refunded_total) }} refunded{% endif %}
+    </p>
+    {% if request.endpoint.startswith('admin_') %}
+        {% if not staff_portal or staff_can('pos_sale') %}<p><a href="{{ url_for('pos_sale', sale_id=sale.id) }}">View till sale #{{ sale.id }} and receipt</a></p>{% endif %}
+    {% else %}
+        <p><a href="{{ url_for('client_extension_receipt', sale_id=sale.id) }}">View extra-time receipt</a></p>
+    {% endif %}
+    {% endfor %}
+</section>
+{% endif %}

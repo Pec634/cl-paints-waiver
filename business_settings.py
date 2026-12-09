@@ -7,7 +7,7 @@ import json
 from login_reviews import DEFAULT_REVIEWS, read_reviews, validate_reviews
 
 DEFAULTS = dict(business_name='CL Paints', contact_email='info@clpaints.com', phone='',
-                website='https://my.clpaints.com/', hourly_rate='45.00', minimum_hours='2',
+                website='https://my.clpaints.com/', hourly_rate='45.00', extra_time_rate='', minimum_hours='2',
                 max_event_dates='10', free_miles='10', mile_rate='1.00', travel_cap='50.00',
                 recovery_email='')
 from client_notifications import EMAIL_DEFAULTS, validate_email_settings
@@ -208,6 +208,13 @@ def register_settings(app, db, Setting, Credential, Reset, admin_required, fallb
                         raise ValueError('Public app URL must be an HTTPS address with no path, credentials or query.')
                     values['public_app_url'] = public_url
                 elif section in {'booking', 'travel'}:
+                    if section == 'booking' and 'extra_time_rate' in request.form:
+                        extra_rate = request.form['extra_time_rate'].strip()
+                        if extra_rate:
+                            rate = Decimal(extra_rate)
+                            if not rate.is_finite() or not Decimal('1.00') <= rate <= Decimal('2500.00') or rate != rate.quantize(Decimal('.01')):
+                                raise ValueError('Enter an extra-time rate from £1.00 to £2,500.00 per 15 minutes, or leave it blank.')
+                        values['extra_time_rate'] = extra_rate
                     limits = {'hourly_rate': ('0.01', '10000'), 'minimum_hours': ('0.5', '24'),
                               'max_event_dates': ('1', '10')} if section == 'booking' else {
                                   'free_miles': ('0', '10000'), 'mile_rate': ('0', '1000'), 'travel_cap': ('0', '10000')}

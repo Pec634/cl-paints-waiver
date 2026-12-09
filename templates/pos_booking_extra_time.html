@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block title %}Add booking time | CL Paints{% endblock %}
+{% block body %}
+<link rel="stylesheet" href="{{ url_for('static', filename='pos.css') }}">
+<div class="admin">{% include '_pos_sidebar.html' %}<main id="portal-main" class="pos-main">
+    <p><a href="{{ url_for('pos_home') }}">Back to till</a></p>
+    <h1>Add booking time</h1>
+    {% for message in get_flashed_messages() %}<p role="alert">{{ message }}</p>{% endfor %}
+    {% if not reader_configured %}<p role="status">Set up the SumUp reader in Point of sale before taking a card payment.</p>{% endif %}
+    {% if choices %}
+    <form method="post" class="panel client-form" id="pos-extra-time">
+        <input type="hidden" name="csrf_token" value="{{ session.client_csrf }}">
+        <label>Today's confirmed booking
+            <select name="booking_day" required>
+                <option value="">Choose a booking</option>
+                {% for booking, index, day in choices %}
+                {% set key = booking.id ~ ':' ~ index %}
+                <option value="{{ key }}" data-finish="{{ day.finish_time }}" {% if selected == key %}selected{% endif %}>{{ booking.first_name }} {{ booking.last_name }} &middot; {{ booking.public_reference }} &middot; {{ day.start_time }}–{{ day.finish_time }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Extra time and charge
+            <select name="duration">
+                {% for duration in durations %}
+                {% set amount = rate * (duration // 15) %}
+                <option value="{{ duration }}:{{ '%.2f'|format(amount) }}" {% if duration == minutes %}selected{% endif %}>{{ duration }} minutes &middot; &pound;{{ '%.2f'|format(amount) }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <p id="pos-extra-time-finish" aria-live="polite"></p>
+        <label><input type="checkbox" name="client_agreed" value="yes" required> Painting has stopped, the venue and team can stay, and the client agrees to the extra time and charge.</label>
+        <label><input type="checkbox" name="email_receipt" value="yes"> Email the receipt to the booking contact.</label>
+        <button class="btn primary" {% if not reader_configured %}disabled{% endif %}>Take card payment</button>
+    </form>
+    {% else %}<p>There are no confirmed bookings today.</p>{% endif %}
+    <details class="panel" id="extra-time-help">
+        <summary>Taking payment for extra time</summary>
+        <ol>
+            <li>Stop painting at the agreed finish time. Check the venue and staff can stay before offering an extension.</li>
+            <li>Agree the duration and price in 15-minute increments, then take the payment using the usual till reader.</li>
+            <li>Resume when the sale confirms the extension and displays the new finish time. If the sale asks for review, resolve it from the saved sale before resuming or charging again.</li>
+        </ol>
+        <p>The sale appears in till history and on the booking. Its receipt is available to the client in their booking.</p>
+        <details><summary>Booking terms and conditions</summary>{{ booking_terms_html() }}</details>
+    </details>
+</main></div>
+<script src="{{ url_for('static', filename='pos-extra-time.js') }}" defer></script>
+{% endblock %}

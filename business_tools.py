@@ -249,10 +249,12 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         if selected not in ('all','outstanding','deposit','overdue','follow_up','invoice_mismatch','finance_review'): abort(400)
         pending_checkouts = set()
         invoice_sync_issues = {}
+        extension_issues = {}
         if selected == 'finance_review':
             pending_checkouts = set(db.session.scalars(db.select(Checkout.booking_id).where(
                 Checkout.recorded.is_(False), Checkout.provider_id.is_not(None)).distinct()))
             invoice_sync_issues = app.extensions['invoice_reconciliation_issues']()
+            extension_issues = app.extensions['booking_extensions'].finance_issues()
         due_soon = today + timedelta(days=7)
         reminders = {}
         if selected == 'follow_up':
@@ -278,7 +280,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             if active and balance_remaining > 0 and payment['balance_due'] and payment['balance_due'] <= due_soon:
                 follow_up.append(dict(label='Balance', amount=balance_remaining, date=payment['balance_due']))
             warnings = app.extensions['invoice_amount_warnings'](invoices.get(booking.id, ()), payment) if active else []
-            finance_issues = invoice_sync_issues.get(booking.id, [])
+            finance_issues = invoice_sync_issues.get(booking.id, []) + extension_issues.get(booking.id, [])
             if selected == 'finance_review':
                 if payment['total'] == 0 and payment['paid'] > 0:
                     finance_issues.append('Money received on a booking with a £0.00 total.')

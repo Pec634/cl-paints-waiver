@@ -7,6 +7,8 @@ Clients with a booking marked Awaiting Payment can pay through the embedded
 SumUp Payment Widget. Admin payment links and payments on confirmed bookings
 use SumUp Hosted Checkout.
 
+On-the-day booking extensions use the [staff till and its SumUp reader](android-client/POS.md#booking-extensions-at-the-till).
+
 ## 1. Prepare a test account
 
 Sign in to your existing SumUp account. Open Developer Settings and create a

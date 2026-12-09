@@ -26,6 +26,7 @@
       {% endif %}
       {% endif %}
       <div class="event-day-actions">
+        {% if selected == today and (not staff_portal or staff_can('pos_booking_extra_time')) %}<a class="btn" href="{{ url_for('pos_booking_extra_time', booking_day=row.booking.id ~ ':' ~ row.event_index) }}">Add booking time</a>{% endif %}
         <a class="btn" href="{{ url_for('admin_staff_timesheets', event_key='b:' ~ row.booking.id ~ ':' ~ row.event_index) }}">Staff timesheets</a>
         <a class="btn" href="{{ url_for('admin_booking_cashup',booking_id=row.booking.id,day=row.event_index) }}">Cash-up &amp; sharing</a>
         <a class="btn" href="{{ url_for('admin_bookings') }}#booking-{{ row.booking.id }}">Booking details</a>

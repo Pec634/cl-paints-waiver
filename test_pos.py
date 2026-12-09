@@ -1,10 +1,12 @@
 import json
 import os
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from unittest.mock import patch
 import test_loyalty as fixtures
 from pos import parse_items
+from test_admin_polish_browser import BrowserChecks, EDGE
 
 main = fixtures.main
 
@@ -46,6 +48,89 @@ class PosTest(unittest.TestCase):
         self.fixture.waiver.is_archived = True
         main.db.session.commit()
         self.assertNotIn(b'SOURCE', self.admin.get('/admin/pos?q=Alex').data)
+
+    def test_extra_time_is_one_verified_till_sale_with_linked_booking_receipt(self):
+        now = datetime.now(ZoneInfo('Europe/London')).replace(hour=14, minute=0, second=0, microsecond=0)
+        booking = self.fixture.fixture.booking(self.fixture.account.email, status='Accepted',
+            event_date=now.date(), start_time='12:00', finish_time='14:00')
+        path = '/admin/pos/extra-time'
+        form = dict(csrf_token='admin-token', booking_day=f'{booking.id}:0',
+                    duration='30:22.50', client_agreed='yes')
+        with patch('booking_extensions.datetime', wraps=datetime) as clock:
+            clock.now.return_value = now
+            self.assertIn(booking.public_reference.encode(), self.admin.get(path).data)
+            response = self.admin.post(path, data=form)
+            sale = main.PosSale.query.one()
+            self.assertEqual(sale.booking_id, booking.id)
+            self.assertEqual(response.location, self.admin.post(path, data=form).location)
+            self.assertEqual(main.booking_schedule_events(booking)[0]['finish_time'], '14:00')
+            sale_path = f'/admin/pos/sales/{sale.id}'
+            self.assertIn(b'sumupmerchant://pay', self.admin.post(sale_path + '/start', data=form).data)
+            payment = dict(status='SUCCESSFUL', currency='GBP', amount='22.50',
+                           transaction_code='EXTRA-TEST', foreign_transaction_id=sale.reference,
+                           timestamp=now.astimezone(timezone.utc).isoformat())
+            with patch('pos.reader_transaction', return_value=payment):
+                for _ in range(2):
+                    self.assertEqual(self.admin.post(sale_path + '/verify', data=form).status_code, 302)
+
+        self.assertEqual(main.PosSale.query.count(), 1)
+        self.assertEqual(main.tool_models[1].query.count(), 0)
+        self.assertEqual(main.booking_schedule_events(booking)[0]['finish_time'], '14:30')
+        self.assertIn(b'New finish 14:30', self.admin.get(sale_path).data)
+        receipt = f'/client/booking-extension-receipts/{sale.id}'
+        self.assertEqual(main.app.test_client().get(receipt).status_code, 302)
+        self.assertIn(b'EXTRA-TEST', self.fixture.client.get(receipt).data)
+        self.assertIn(receipt.encode(), self.fixture.client.get(f'/client/bookings/{booking.id}').data)
+        income = self.admin.get('/admin/income', query_string={'tax_year': 'all', 'q': 'EXTRA-TEST'})
+        self.assertEqual(income.status_code, 200)
+        self.assertIn(booking.public_reference.encode(), income.data)
+        self.assertEqual(main.booking_original_schedule(booking)[0]['finish_time'], '14:00')
+
+    def test_extra_time_paid_after_a_conflict_requires_review(self):
+        now = datetime.now(ZoneInfo('Europe/London')).replace(hour=14, minute=0, second=0, microsecond=0)
+        booking = self.fixture.fixture.booking(self.fixture.account.email, status='Accepted',
+            event_date=now.date(), start_time='12:00', finish_time='14:00')
+        form = dict(csrf_token='admin-token', booking_day=f'{booking.id}:0', duration='30:22.50', client_agreed='yes')
+        path = '/admin/pos/extra-time'
+        with patch('booking_extensions.datetime', wraps=datetime) as clock:
+            clock.now.return_value = now - timedelta(minutes=1)
+            self.assertIn(b'Stop at the agreed finish time', self.admin.post(path, data=form).data)
+            self.assertEqual(main.PosSale.query.count(), 0)
+            clock.now.return_value = now
+            self.admin.post(path, data=form)
+            sale = main.PosSale.query.one()
+            sale_path = f'/admin/pos/sales/{sale.id}'
+            self.assertIn(b'sumupmerchant://pay', self.admin.post(sale_path + '/start', data=form).data)
+            main.db.session.add(main.tool_models[2](starts_at=now.replace(tzinfo=None) + timedelta(minutes=15),
+                ends_at=now.replace(tzinfo=None) + timedelta(hours=1), reason='Booked during checkout'))
+            main.db.session.commit()
+            result = dict(status='SUCCESSFUL', currency='GBP', amount='22.50',
+                transaction_code='EXTRA-CONFLICT', foreign_transaction_id=sale.reference,
+                timestamp=now.astimezone(timezone.utc).isoformat())
+            with patch('pos.reader_transaction', return_value=result):
+                self.admin.post(sale_path + '/verify', data=form)
+            self.assertEqual(sale.status, 'Paid')
+            self.assertIsNone(sale.booking_extension.confirmed_finish)
+            self.assertIn(b'Review this booking before resuming', self.admin.get(sale_path).data)
+            self.assertEqual(main.booking_schedule_events(booking)[0]['finish_time'], '14:00')
+            self.assertIn(b'overlaps another booking', self.admin.get('/admin/payments?filter=finance_review').data)
+
+    @unittest.skipUnless(EDGE.is_file(), 'Microsoft Edge is not installed')
+    def test_extra_time_quote_shows_booking_and_card_price_in_browser(self):
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        booking = self.fixture.fixture.booking(self.fixture.account.email, status='Accepted',
+            event_date=today, start_time='12:00', finish_time='14:00')
+        markup = self.admin.get('/admin/pos/extra-time', query_string={'booking_day': f'{booking.id}:0'}).data
+        BrowserChecks.browser(self, markup, """
+            const form = document.querySelector('#pos-extra-time');
+            assert(form.elements.booking_day.value.endsWith(':0'), 'Booking day was not selected');
+            assert(form.elements.duration.value === '15:11.25', 'Initial price mismatch');
+            form.elements.duration.value = '30:22.50';
+            change(form.elements.duration);
+            assert(form.elements.duration.selectedOptions[0].textContent.includes('£22.50'), 'Charge is not visible');
+            assert(document.querySelector('#pos-extra-time-finish').textContent, 'Finish estimate is missing');
+            assert(!form.elements.client_agreed.checked, 'Client confirmation must be explicit');
+        """, 900)
 
     def test_cash_totals_idempotency_csrf_and_consent_history(self):
         self.assertEqual(self.create(csrf_token='bad').status_code, 400)

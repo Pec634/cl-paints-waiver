@@ -50,7 +50,8 @@ def define_models(db):
 
 
 def register(app, db, models, Booking, Event, Change, Message, BookingRequest, Entry,
-             current_client, admin_required, schedule, admin_email, send_email, settings, Invoice, InvoiceDocument):
+             current_client, admin_required, schedule, admin_email, send_email, settings, Invoice, InvoiceDocument,
+             original_schedule):
     Activity, Proposal, FollowUp = models
     app.extensions['booking_followup_model'] = FollowUp
     zone = ZoneInfo('Europe/London')
@@ -213,6 +214,21 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
             rows.extend(app.extensions['cashup_timeline'](booking))
         if admin and app.extensions.get('historical_finances_timeline'):
             rows.extend(app.extensions['historical_finances_timeline'](booking))
+        extensions = app.extensions.get('booking_extensions')
+        if extensions:
+            for extension in extensions.paid(booking.id):
+                sale = extension.sale
+                details = f'{extension.minutes} minutes · £{sale.amount:.2f}'
+                if extension.confirmed_finish:
+                    details += f' · Finish {extension.confirmed_finish:%H:%M}'
+                else:
+                    details += ' · Extension awaiting review'
+                link = url_for('pos_sale' if admin else 'client_extension_receipt', sale_id=sale.id)
+                if admin and session.get('pos_staff_id') and not app.extensions['pos_access'].allowed('pos_sale'):
+                    link = None
+                rows.append(dict(at=sale.paid_at or sale.created_at, label='Extra time paid',
+                    actor=(sale.staff_name or 'CL Paints') if admin else 'CL Paints', details=details,
+                    link=link))
         return sorted(rows, key=lambda row: row['at'], reverse=True)
 
     @app.context_processor
@@ -333,7 +349,7 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
                 return redirect(target)
             from client_notifications import booking_snapshot
             before = booking_snapshot(booking, schedule)
-            events = [dict(e) for e in schedule(booking)]
+            events = [dict(e) for e in original_schedule(booking)]
             item = events[proposal.event_index]
             item.update(date=proposal.starts_at.date().isoformat(), start_time=proposal.starts_at.strftime('%H:%M'), finish_time=proposal.ends_at.strftime('%H:%M'))
             try:
@@ -389,7 +405,7 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
         booking = Booking.query.filter(Booking.id == booking_id, db.func.lower(Booking.email) == account.email).first_or_404()
         fields = ('client_type', 'title', 'job_title', 'date_of_birth', 'ethnicity', 'ethnicity_detail', 'religion', 'payment_preference')
         result = {key: str(getattr(booking, key) or '') for key in fields}
-        events = [dict(e) for e in schedule(booking)]
+        events = [dict(e) for e in original_schedule(booking)]
         for item in events:
             for field in ('event_address', 'event_type', 'theme', 'pitch_fee_required', 'publicity_type',
                           'charge_type', 'location_type', 'expected_attendees', 'celebrates_christmas_easter', 'additional_info'):
