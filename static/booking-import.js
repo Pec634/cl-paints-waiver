@@ -5,6 +5,10 @@
   const addressLabels = {property: 'House / flat / suite or address line 1', street: 'Street / address line 2',
     city: 'City / town', state: 'County / state', postcode: 'Postcode', country: 'Country', country_code: 'Country code'};
   const label = name => {
+    const paymentLabels = {total_event_cost: 'Agreed event price (£)', travel_charge: 'Travel charge (£)',
+      legacy_booking_reference: 'Old booking reference', received_amount: 'Payment already received (£)', received_date: 'Original payment date',
+      received_method: 'Original payment method (SumUp, Cash or Bank transfer)', receipt_reference: 'Receipt or transfer reference'};
+    if (!config.editing && paymentLabels[name]) return paymentLabels[name];
     if (name === 'booking_hourly_rate') return 'Hourly rate for this booking only (£)';
     if (name === 'travel_miles') return 'One-way road miles';
     if (name === 'estimated_cost' && config.pricing) return 'Calculated event cost (£)';
@@ -26,7 +30,8 @@
     emailaddress: 'email', telephone: 'phone', phonenumber: 'phone', mobile: 'phone',
     dob: 'date_of_birth', date: 'event_date', bookingdate: 'event_date',
     venue: 'event_address', venueaddress: 'event_address', endtime: 'finish_time',
-    notes: 'additional_info', cost: 'total_event_cost', postcodeaddress: 'client_address'};
+    notes: 'additional_info', cost: 'total_event_cost', postcodeaddress: 'client_address',
+    bookingreference: 'legacy_booking_reference', clientbookingrequestid: 'legacy_booking_reference'};
   let source, selectors = [];
   let quoteTimer, quoteSequence = 0;
   function editorRows() {
@@ -291,7 +296,7 @@
         if (field.startsWith('client_address')) return 'Client address';
         if (field.startsWith('event_address')) return 'Event venue address';
         if (['event_date', 'start_time', 'finish_time', 'event_type', 'theme', 'pitch_fee_required', 'expected_attendees', 'publicity_type', 'location_type', 'charge_type', 'celebrates_christmas_easter', 'additional_info'].includes(field)) return 'Event details';
-        if (['payment_preference', 'promo_code', 'signature', 'internal_notes', 'booking_hourly_rate', 'total_event_cost', 'travel_charge'].includes(field)) return 'Pricing, payment and supporting information';
+        if (['payment_preference', 'promo_code', 'signature', 'internal_notes', 'booking_hourly_rate', 'total_event_cost', 'travel_charge', 'legacy_booking_reference', 'received_amount', 'received_date', 'received_method', 'receipt_reference'].includes(field)) return 'Pricing, payment and supporting information';
         return 'Client details';
       };
       previewFields.forEach(field => {
@@ -337,12 +342,49 @@
         const previous = eventDays.lastElementChild;
         addDay(eventDays, previous ? {...dayValues(previous), event_date: '', _original_index: undefined} : {});
       }); detail.append(add);
+      if (!config.editing) {
+        const figures = document.createElement('p');
+        const number = value => Math.round(Number(String(value || '').replace(/[£,]/g, '')) * 100);
+        const pounds = value => `£${(value / 100).toFixed(2)}`;
+        const refreshFigures = () => {
+          const values = Object.fromEntries([...detail.querySelectorAll('[data-field]')].map(input => [input.dataset.field, input.value]));
+          const eventCosts = [...eventDays.children].map(card => dayValues(card).estimated_cost || '');
+          const price = eventCosts.some(value => String(value).trim())
+            ? eventCosts.reduce((total, value) => total + number(value), 0) : number(values.total_event_cost);
+          const total = price + number(values.travel_charge);
+          const received = number(values.received_amount);
+          figures.textContent = [total, received].every(value => Number.isFinite(value) && value >= 0)
+            ? `Agreed total ${pounds(total)} · Already received ${pounds(received)} · Remaining ${pounds(Math.max(0, total - received))}`
+              + (total === 0 ? ' · Check the agreed price.' : received === 0 ? ' · Check for payments already received.' : '')
+            : 'Enter valid amounts to preview the balance.';
+        };
+        detail.addEventListener('input', refreshFigures);
+        detail.addEventListener('click', refreshFigures);
+        refreshFigures();
+        detail.append(figures);
+      }
       el('preview').append(detail);
     });
     el('review-panel').hidden = false;
     message(config.editing ? 'Edit the details below, review your changes, then save. Client-visible changes will appear in the portal.' : `${source.rows.length} bookings ready to review. Columns were matched automatically. Check the details and addresses below; use “Adjust automatic column matching” only if a match needs changing.`);
     el('review-panel').scrollIntoView({behavior: 'smooth'});
     refreshPricing();
+  });
+  el('check-import')?.addEventListener('click', async () => {
+    const rows = editorRows();
+    if (!rows.length) { message('There are no bookings to check.', [], true); return; }
+    const button = el('check-import');
+    button.disabled = true;
+    try {
+      const result = await send({action: 'review', rows}, true);
+      if (result) {
+        const warnings = result.reviews.flatMap(row => row.warnings.map(warning => `Booking ${row.index}: ${warning}`));
+        message(result.errors.length ? 'Correct the issues before importing.' : 'Booking review complete.',
+          [...result.errors, ...warnings], true);
+      }
+    } catch (_) {
+      message('The review could not be completed. Try checking the bookings again.', [], true);
+    } finally { button.disabled = false; }
   });
   el('save-button').addEventListener('click', async () => {
     if (!el('confirm-import').checked) { message('Review the bookings and tick the confirmation box first. Editing any field clears this confirmation.', [], true); return; }

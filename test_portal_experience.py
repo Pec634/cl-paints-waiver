@@ -69,6 +69,31 @@ class PortalExperienceTest(unittest.TestCase):
         self.assertIn(b'No matching bookings',self.admin.get('/admin/search?q=zzzzneverexists').data)
         self.assertEqual(self.admin.get('/admin/search',query_string={'q':'a'*101}).status_code,400)
 
+    def test_finance_search_and_activity_open_the_matching_booking(self):
+        booking_id = self.booking.id
+        self.booking.internal_notes = 'Legacy booking reference: LEGACY-491'
+        main.db.session.commit()
+        payments = f'/admin/bookings/{booking_id}/payments'
+        self.admin.get(payments)
+        with self.admin.session_transaction() as state:
+            entry_token = state[f'payment_entry_{booking_id}']
+        self.admin.post(payments, data=dict(csrf_token='admin-token', action='entry', kind='payment',
+            entry_token=entry_token, amount='10.00', method='Cash', paid_date=datetime.now().date().isoformat(),
+            receipt_reference='RECEIPT-491'))
+        response = self.admin.post(f'/admin/bookings/{booking_id}/invoices',
+            data=dict(csrf_token='admin-token', reference='INV-491', purpose='Deposit', amount='10.00',
+                      due_date='2027-01-01', payment_url='https://pay.sumup.com/test'))
+        self.assertEqual(response.status_code, 302)
+        for query, target in [('INV-491', payments), ('RECEIPT-491', payments + '#payment-'),
+                              ('LEGACY-491', f'/admin/bookings/{booking_id}/activity')]:
+            page = self.admin.get('/admin/search', query_string={'q': query})
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(target.encode(), page.data)
+        page = self.admin.get(f'/admin/bookings/{booking_id}/activity')
+        self.assertIn(b'Payment recorded', page.data)
+        self.assertIn(b'SumUp invoice linked', page.data)
+        self.assertNotIn(b'Recorder unavailable', page.data)
+
     def test_errors_have_recovery_links_and_preserve_api_responses(self):
         page = self.client.get('/client/bookings/999999')
         self.assertEqual(page.status_code,404)

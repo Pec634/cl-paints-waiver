@@ -1,10 +1,41 @@
 <h3>{{ booking.public_reference }} &middot; {{ booking.first_name }} {{ booking.last_name }}</h3><p>{{ booking.email }} &middot; {{ booking.phone }} &middot; {{ booking.status }}</p>
 {% if booking_checklists is defined %}{% with checklist_progress=booking_checklists.get(booking.id) %}{% include '_admin_checklist_progress.html' %}{% endwith %}{% endif %}
+{% if row.readiness %}
+{% set checklist = booking_checklists.get(booking.id) %}
+<section class="panel">
+    <h2>Event readiness</h2>
+    <dl class="calendar-details">
+        <dt>Venue</dt><dd>{{ 'Ready' if row.readiness.venue else 'Venue details missing' }}{% if not row.readiness.venue and (not staff_portal or staff_can('admin_edit_booking')) %} &middot; <a href="{{ url_for('admin_edit_booking', booking_id=booking.id) }}">Edit venue</a>{% endif %}</dd>
+        <dt>Staff</dt><dd>{{ 'Assigned' if row.readiness.staff else 'Assignment needed' }}{% if not row.readiness.staff and (not staff_portal or staff_can('admin_staff_timesheets')) %} &middot; <a href="{{ url_for('admin_staff_timesheets', assign_booking=booking.id) }}">Assign staff</a>{% endif %}</dd>
+        {% if not staff_portal or staff_can('admin_payments') %}
+        <dt>Payment</dt><dd>{% if row.payment.total == 0 and row.payment.paid > 0 %}Review the booking price{% elif row.payment.outstanding > 0 %}&pound;{{ '%.2f'|format(row.payment.outstanding) }} outstanding{% elif row.payment.total > 0 %}Paid in full{% else %}No payment due{% endif %}{% if row.payment.outstanding > 0 or (row.payment.total == 0 and row.payment.paid > 0) %} &middot; <a href="{{ url_for('admin_payments', booking_id=booking.id) }}">Review payments</a>{% endif %}</dd>
+        {% endif %}
+        <dt>Checklist</dt><dd>
+            {% if not checklist %}Unpublished{% elif checklist.completed|length < checklist['items']|length %}Incomplete{% else %}Complete{% endif %}
+            {% if (not checklist or checklist.completed|length < checklist['items']|length) and (not staff_portal or staff_can('admin_booking_pack')) %} &middot; <a href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Open event pack</a>{% endif %}
+        </dd>
+    </dl>
+</section>
+{% endif %}
 {% if booking.business_name %}<p><strong>Business name</strong> {{ booking.business_name }}</p>{% endif %}
 <p><a class="btn small" href="{{ url_for('admin_share_booking',booking_id=booking.id) }}">Private booking link &amp; QR code</a></p>
                                     {% include '_admin_reschedule_credits.html' %}
                                     {% include '_booking_client_profile.html' %}{% include '_booking_intake_details.html' %}
                                     <p><a class="btn small" href="{{ url_for('admin_payments',booking_id=booking.id) }}">Payments &amp; deposit</a> {% if booking.status == 'Accepted' %}<a class="btn small" href="{{ url_for('connecteam_rota') }}">Staff rota</a>{% endif %}</p>
+{% if row.payment is defined and (not staff_portal or staff_can('admin_payments')) %}
+<section aria-label="Booking finances">
+    <h4>Booking finances</h4>
+    <dl class="calendar-details">
+        <dt>Agreed total</dt><dd>&pound;{{ '%.2f'|format(row.payment.total) }}</dd>
+        <dt>Received after refunds</dt><dd>&pound;{{ '%.2f'|format(row.payment.paid) }}</dd>
+        <dt>Remaining balance</dt><dd>&pound;{{ '%.2f'|format(row.payment.outstanding) }}</dd>
+        {% if row.payment.outstanding > 0 %}
+            {% if row.payment.deposit_due and row.payment.paid < row.payment.deposit %}<dt>Deposit due</dt><dd>{{ row.payment.deposit_due.strftime('%d %b %Y') }}</dd>{% endif %}
+            {% if row.payment.balance_due %}<dt>Balance due</dt><dd>{{ row.payment.balance_due.strftime('%d %b %Y') }}</dd>{% endif %}
+        {% endif %}
+    </dl>
+</section>
+{% endif %}
                                     <dl class="calendar-details">
                                         <dt>Internal notes</dt><dd>{{ booking.internal_notes or "None" }}</dd><dt>Request type</dt><dd>{{ "Availability" if booking.request_type == "availability" else "Booking" }}</dd>
                                         <dt>Scheduled hours</dt><dd>{{ "%.2f"|format(row.total_hours) }} hours</dd>
@@ -44,6 +75,26 @@
                                         <dt>Client signature</dt><dd>{{ booking.signature }}</dd>
                                         <dt>CL Paints signature</dt><dd>{{ booking.company_signature or "Not signed" }}</dd>
                                     </dl>
-{% set booking_invoices = invoice_links(booking) %}{% include '_booking_invoices.html' %}
 {% include '_booking_cashup_summary.html' %}
 <p><a class="btn" href="{{ url_for('admin_staff_timesheets') }}">Assign staff &amp; review timesheets</a></p>
+{% set invoice_records = invoice_links(booking) %}
+{% set invoice_files = invoice_documents(booking) %}
+{% set proof_ids = [] %}
+{% if row.payment is defined and (not staff_portal or staff_can('admin_payments')) %}
+{% set proof_ids = booking_payment_proofs(booking.id) %}
+{% endif %}
+<section class="panel"><h2>Invoices and receipts</h2>
+    {% for invoice in invoice_records %}
+    <p>Invoice {{ invoice.reference }} &middot; {{ invoice.purpose }} &middot; &pound;{{ '%.2f'|format(invoice.amount) }} &middot; Due {{ invoice.due_date.strftime('%d/%m/%Y') }}
+        <a href="{{ invoice.payment_url }}" target="_blank" rel="noopener noreferrer">View in SumUp</a></p>
+    {% endfor %}
+    {% for document in invoice_files %}
+    <p><a href="{{ url_for('invoice_document', document_id=document.id) }}">{{ 'Download invoice PDF' if document.filename.lower().endswith('.pdf') else 'Download invoice' }}</a> &middot; {{ document.filename }}</p>
+    {% endfor %}
+    {% if proof_ids %}
+    {% for entry in row.payment.entries if entry.id in proof_ids %}
+    <p><a href="{{ url_for('admin_payment_proof', booking_id=booking.id, entry_id=entry.id) }}">{{ 'Download receipt' if entry.kind == 'payment' else 'Download refund proof' }}</a> &middot; &pound;{{ '%.2f'|format(entry.amount) }} &middot; {{ entry.paid_date.strftime('%d %b %Y') }}</p>
+    {% endfor %}
+    {% endif %}
+    {% if not invoice_records and not invoice_files and not proof_ids %}<p>No invoices or receipts attached.</p>{% endif %}
+</section>

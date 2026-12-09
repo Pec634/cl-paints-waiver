@@ -21,20 +21,35 @@
         <section class="stats dashboard-stats" aria-label="Overview">
             <a href="{{ url_for('admin_bookings', filter='review') }}"><article><span>Bookings awaiting review</span><strong>{{ pending_count }}</strong><small>Review client requests →</small></article></a>
             <a href="{{ url_for('admin_bookings', filter='payment') }}"><article><span>Awaiting Payment</span><strong>{{ awaiting_payment_count }}</strong><small>View bookings awaiting payment &rarr;</small></article></a>
+            <article class="dashboard-confirmed"><a href="{{ url_for('admin_bookings', filter='upcoming') }}"><span>Upcoming confirmed bookings</span><strong>{{ upcoming_booking_count }}</strong></a><a href="{{ url_for('admin_bookings', filter='confirmed') }}"><small>{{ confirmed_booking_count }} confirmed in total</small></a></article>
             <a href="{{ url_for('admin_clients') }}"><article><span>Client accounts</span><strong>{{ client_signup_count }}</strong><small>{{ client_signup_month_count }} this month · View clients →</small></article></a>
             <a href="{{ url_for('admin_participants') }}"><article><span>Valid waivers</span><strong>{{ valid_waiver_count }}</strong><small>View participant records →</small></article></a>
             <a href="{{ url_for('rewards.dashboard', section='earned') }}"><article><span>Rewards available</span><strong>{{ reward_count }}</strong><small>View earned rewards →</small></article></a>
         </section>
         {% set can_view_balances = not staff_portal or staff_can('payments_overview') %}
-        <nav class="workspace-shortcuts" aria-label="Daily priorities">{% if can_view_balances %}<a href="{{ url_for('payments_overview', filter='outstanding') }}"><strong>&pound;{{ '{:,.2f}'.format(outstanding_balance) }} outstanding</strong><span>View active bookings with balances</span></a>{% endif %}<a href="{{ url_for('event_day_dashboard') }}"><strong>Today's events</strong><span>Check-in, waiver kiosk and loyalty tools</span></a><a href="{{ url_for('admin_reports', view='targets') }}"><strong>Company targets</strong><span>Financial-year progress and comparisons</span></a></nav>
+        <nav class="workspace-shortcuts{% if can_view_balances %} workspace-shortcuts-with-balances{% endif %}" aria-label="Daily priorities">{% if can_view_balances %}<a href="{{ url_for('payments_overview', filter='outstanding') }}"><strong>&pound;{{ '{:,.2f}'.format(outstanding_balance) }} outstanding</strong><span>View active bookings with balances</span></a>
+            <div class="dashboard-overdue">
+                <a href="{{ url_for('payments_overview', filter='overdue') }}">
+                    <strong>&pound;{{ '{:,.2f}'.format(overdue_balance) }} overdue</strong>
+                    <span>{{ overdue_booking_count }} booking{{ '' if overdue_booking_count == 1 else 's' }} past the balance due date</span>
+                </a>
+                {% if overdue_bookings %}
+                <details>
+                    <summary>Overdue bookings</summary>
+                    {% for item in overdue_bookings %}
+                    <a href="{{ url_for('admin_payments', booking_id=item.booking.id) }}">
+                        <strong>{{ item.booking.first_name }} {{ item.booking.last_name }} &middot; &pound;{{ '{:,.2f}'.format(item.amount) }} overdue</strong>
+                        <span>{{ item.booking.public_reference }} &middot; Due <time datetime="{{ item.due_date.isoformat() }}">{{ item.due_date.strftime('%d/%m/%Y') }}</time></span>
+                    </a>
+                    {% endfor %}
+                </details>
+                {% endif %}
+            </div>
+            {% endif %}<a href="{{ url_for('event_day_dashboard') }}"><strong>Today's events</strong><span>Check-in, waiver kiosk and loyalty tools</span></a><a href="{{ url_for('admin_reports', view='targets') }}"><strong>Company targets</strong><span>Financial-year progress and comparisons</span></a></nav>
         <div class="dashboard-grid dashboard-priority dashboard-work-row">
             {% include '_daily_operations.html' %}
             <section class="panel dashboard-scroll-panel" tabindex="0" aria-labelledby="dashboard-attention-title">
-                {% set visible_overdue_count = overdue_booking_count if can_view_balances else 0 %}
-                <div class="panel-heading"><div><h2 id="dashboard-attention-title">Needs attention</h2><p>Booking reviews, unread messages, website enquiries, payments due and waivers expiring within 30 days.</p></div><span class="dashboard-count">{{ pending_count + expiring_count + portal_next_steps_total + website_enquiry_new_count + creates_attention_count + visible_overdue_count }}</span></div>
-                {% if visible_overdue_count %}
-                <a class="dashboard-item" href="{{ url_for('payments_overview', filter='overdue') }}"><div><span class="dashboard-tag dashboard-tag-amber">Overdue balances</span><h3>&pound;{{ '{:,.2f}'.format(overdue_balance) }}</h3><p>{{ visible_overdue_count }} booking{{ '' if visible_overdue_count == 1 else 's' }} past the balance due date</p></div><span aria-hidden="true">&rarr;</span></a>
-                {% endif %}
+                <div class="panel-heading"><div><h2 id="dashboard-attention-title">Needs attention</h2><p>Booking reviews, unread messages, website enquiries, payments due and waivers expiring within 30 days.</p></div><span class="dashboard-count">{{ pending_count + expiring_count + portal_next_steps_total + website_enquiry_new_count + creates_attention_count }}</span></div>
                 {% if website_enquiry_new_count %}<a class="dashboard-item" href="{{ url_for('communications_public_enquiries',state='new') }}"><div><span class="dashboard-tag dashboard-tag-amber">Website enquiries</span><h3>{{ website_enquiry_new_count }} new public messages</h3><p>Read and reply to messages from the Contact us form.</p></div><span aria-hidden="true">&rarr;</span></a>{% endif %}
                 {% for order in creates_attention %}<a class="dashboard-item" href="{{ url_for('creates_order',order_id=order.id) }}"><div><span class="dashboard-tag">CL Creates &middot; {{ order.status }}</span><h3>{{ order.number }} &middot; {{ order.first_name }} {{ order.last_name }}</h3><p>{{ next_order_action(order) }}</p></div><span aria-hidden="true">&rarr;</span></a>{% endfor %}
                 {% if creates_attention_count > 5 %}<p><a href="{{ url_for('creates_admin') }}">View all {{ creates_attention_count }} active CL Creates orders</a></p>{% endif %}
@@ -45,12 +60,25 @@
                 <a class="dashboard-item" href="{{ url_for('admin_waiver_detail', waiver_id=waiver.id) }}"><div><span class="dashboard-tag dashboard-tag-amber">Waiver expiring</span><h3>{{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}</h3><p>{{ waiver.waiver_reference }} · Expires {{ waiver.expiry_date.strftime('%d/%m/%Y') }}</p></div><span aria-hidden="true">→</span></a>
                 {% endfor %}
                 {% for step in portal_next_steps %}<a class="dashboard-item" href="{{ step.link }}"><div><span class="dashboard-tag">Next step</span><h3>{{ step.label }}</h3><p>{{ step.detail }}</p></div><span aria-hidden="true">&rarr;</span></a>{% endfor %}
-                {% if not pending_count and not expiring_count and not portal_next_steps_total and not website_enquiry_new_count and not creates_attention_count and not visible_overdue_count %}<div class="dashboard-empty"><h3>You're up to date.</h3><p>No outstanding actions here.</p></div>{% endif %}
+                {% if not pending_count and not expiring_count and not portal_next_steps_total and not website_enquiry_new_count and not creates_attention_count %}<div class="dashboard-empty"><h3>You're up to date.</h3><p>No outstanding actions here.</p></div>{% endif %}
                 {% if portal_next_steps_total > 8 %}<p class="dashboard-footnote">Showing the first eight message, request and payment actions. Open Bookings to review all records.</p>{% endif %}
                 {% if pending_count > 5 or expiring_count > 5 %}<p class="dashboard-footnote">Showing the first five items in each group. Open Bookings or Participants to see all records.</p>{% endif %}
             </section>
         </div>
         <div class="dashboard-grid dashboard-priority dashboard-work-row">
+            <section class="panel dashboard-scroll-panel" tabindex="0" aria-labelledby="preparation-heading">
+                <div class="panel-heading"><div><h2 id="preparation-heading">Next 7 days</h2><p>Preparation for confirmed events</p></div></div>
+                {% for item in preparation_week %}
+                {% set checklist = preparation_checklists.get(item.booking.id) %}
+                <a class="dashboard-item" href="{{ url_for('admin_bookings', filter='upcoming', _anchor='booking-' ~ item.booking.id) }}">
+                    <div><h3>{{ item.booking.first_name }} {{ item.booking.last_name }}</h3>
+                    <p>{{ item.date.strftime('%a %d %b') }} &middot; {{ item.event.start_time }} &middot; {{ item.booking.public_reference }}</p>
+                    {% if can_view_balances and item.outstanding > 0 %}<p>&pound;{{ '{:,.2f}'.format(item.outstanding) }} outstanding</p>{% endif %}
+                    {% if not item.event.event_address|default('', true)|trim %}<p>Venue details missing</p>{% endif %}
+                    {% if checklist and checklist.completed|length < checklist['items']|length %}<p>Checklist incomplete</p>{% elif not checklist %}<p>Checklist unpublished</p>{% endif %}</div><span aria-hidden="true">&rarr;</span>
+                </a>
+                {% else %}<p>No confirmed events in the next seven days.</p>{% endfor %}
+            </section>
             <section class="panel dashboard-upcoming">
                 <div class="panel-heading"><div><h2>Upcoming bookings</h2><p>The next five accepted booking dates.</p></div><a class="btn" href="{{ url_for('admin_bookings') }}">View all bookings</a></div>
                 {% for item in upcoming_bookings %}

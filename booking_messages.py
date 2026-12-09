@@ -207,11 +207,15 @@ def register(app, db, Message, Attachment, Booking, Change, current_client, admi
             if booking.status != 'Accepted':
                 continue
             payment = app.extensions['payment_summary'](booking)
+            balance_due = payment['balance_due']
+            if endpoint == 'admin_dashboard' and balance_due and balance_due < today:
+                # The dashboard lists these bookings under Overdue balances.
+                continue
             deposit_remaining = min(payment['outstanding'], max(0, payment['deposit'] - payment['paid']))
             due = None
             if deposit_remaining and payment['deposit_due'] and payment['deposit_due'] <= today:
                 due = ('Deposit due', deposit_remaining)
-            elif payment['outstanding'] and payment['balance_due'] and payment['balance_due'] <= today:
+            elif payment['outstanding'] and balance_due and balance_due <= today:
                 due = ('Balance due', payment['outstanding'])
             if due:
                 rows.append(dict(label=due[0], detail=f'{booking.public_reference} · £{due[1]:.2f}',

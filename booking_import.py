@@ -9,6 +9,8 @@ from pathlib import Path
 
 from flask import request, session, render_template, jsonify, abort
 from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric
+from zoneinfo import ZoneInfo
+from booking_cashup import money
 
 MAX_ROWS = 200
 MAX_COLUMNS = 500
@@ -360,7 +362,37 @@ def convert_row(row, columns):
     return result
 
 
-def register(app, db, Booking, admin_required):
+PAYMENT_FIELDS = ('received_amount', 'received_date', 'received_method', 'receipt_reference')
+
+
+def imported_payment(row, today):
+    amount = money(str(row.get('received_amount') or '0'))
+    paid_date = str(row.get('received_date') or '').strip()
+    method = str(row.get('received_method') or '').strip()
+    reference = str(row.get('receipt_reference') or '').strip()
+    if not amount:
+        if paid_date or method or reference:
+            raise ValueError('Enter the amount already received for the supplied payment details.')
+        return None
+    try:
+        paid_date = datetime.fromisoformat(paid_date).date()
+    except ValueError:
+        try:
+            paid_date = datetime.strptime(paid_date, '%d/%m/%Y').date()
+        except ValueError as exc:
+            raise ValueError('Enter the original date of the payment already received.') from exc
+    if paid_date > today:
+        raise ValueError('The original payment date cannot be in the future.')
+    methods = {name.lower(): name for name in ('SumUp', 'Cash', 'Bank transfer')}
+    if method.lower() not in methods:
+        raise ValueError('Use SumUp, Cash or Bank transfer for the original payment method.')
+    if len(reference) > 200:
+        raise ValueError('Keep the receipt reference to 200 characters.')
+    return dict(amount=amount, paid_date=paid_date, method=methods[method.lower()],
+                note=f'Payment received before booking import. {reference}'.strip())
+
+
+def register(app, db, Booking, PaymentEntry, admin_required):
     columns = [column for column in Booking.__table__.columns if column.name != 'id']
 
     @app.route('/admin/bookings/import', methods=['GET', 'POST'])
@@ -368,7 +400,9 @@ def register(app, db, Booking, admin_required):
     def admin_import_bookings():
         if request.method == 'GET':
             token = session.setdefault('booking_import_token', secrets.token_urlsafe(32))
-            return render_template('admin_booking_import.html', fields=list(FORM_FIELDS), event_fields=list(EVENT_FIELDS), token=token)
+            return render_template('admin_booking_import.html',
+                fields=[*FORM_FIELDS, 'total_event_cost', 'travel_charge', 'legacy_booking_reference', *PAYMENT_FIELDS],
+                event_fields=list(EVENT_FIELDS), token=token)
         if not secrets.compare_digest(session.get('booking_import_token', ''), request.headers.get('X-Import-Token', '')) or not session.get('booking_import_token'):
             abort(400)
         if request.content_length and request.content_length > 4 * MAX_BYTES:
@@ -386,10 +420,18 @@ def register(app, db, Booking, admin_required):
         rows = payload.get('rows')
         if not isinstance(rows, list) or not rows or len(rows) > MAX_ROWS or not all(isinstance(row, dict) for row in rows):
             return jsonify(error='Provide between 1 and 200 booking rows.'), 400
-        records, errors, seen = [], [], set()
+        records, errors, seen, reviews = [], [], set(), []
+        today = datetime.now(ZoneInfo('Europe/London')).date()
         for index, row in enumerate(rows, 1):
             try:
                 values = convert_row(row, columns)
+                legacy_reference = str(row.get('legacy_booking_reference') or '').strip()
+                if legacy_reference:
+                    if len(legacy_reference) > 100 or len(legacy_reference.splitlines()) != 1:
+                        raise ValueError('Enter the old booking reference on one line using up to 100 characters.')
+                    values['internal_notes'] = '\n'.join(filter(None, (values.get('internal_notes'),
+                        f'Legacy booking reference: {legacy_reference}')))
+                payment = imported_payment(row, today)
                 events = json.loads(values['event_schedule'])['events'] if values.get('event_schedule') else [dict(date=values['event_date'].isoformat(), start_time=values['start_time'])]
                 existing_keys = set()
                 for existing in Booking.query.filter_by(email=values['email']).all():
@@ -400,18 +442,34 @@ def register(app, db, Booking, admin_required):
                             existing_keys.add((item.get('date'), item.get('start_time')))
                     except (ValueError, TypeError, AttributeError):
                         pass
+                row_keys = set()
                 for event in events:
                     key = (values['email'], event['date'], event['start_time'])
-                    if key in seen or (key[1], key[2]) in existing_keys:
+                    if key in seen or key in row_keys or (key[1], key[2]) in existing_keys:
                         raise ValueError(f'A booking with this email, date ({key[1]}) and start time already exists.')
-                    seen.add(key)
-                records.append(Booking(**values))
+                    row_keys.add(key)
+                seen.update(row_keys)
+                records.append((Booking(**values), payment))
+                total = values['total_event_cost'] + values['travel_charge']
+                received = payment['amount'] if payment else Decimal(0)
+                warnings = []
+                if not total:
+                    warnings.append('Booking total is zero. Check the agreed price.')
+                if not received and total:
+                    warnings.append('No historical payment entered. Check whether a deposit or balance was already paid.')
+                reviews.append(dict(index=index, total=f'{total:.2f}', received=f'{received:.2f}',
+                                    outstanding=f'{max(Decimal(0), total - received):.2f}', warnings=warnings))
             except ValueError as exc:
                 errors.append(f'Booking {index}: {exc}')
+        if payload.get('action') == 'review':
+            return jsonify(reviews=reviews, errors=errors)
         if errors:
             return jsonify(error='Nothing was imported. Correct these rows and retry.', errors=errors), 400
         try:
-            db.session.add_all(records)
+            db.session.add_all(booking for booking, _ in records)
+            db.session.flush()
+            db.session.add_all(PaymentEntry(booking_id=booking.id, kind='payment',
+                token=secrets.token_urlsafe(32), **payment) for booking, payment in records if payment)
             db.session.commit()
         except Exception:
             db.session.rollback()

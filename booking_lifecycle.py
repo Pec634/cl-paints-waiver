@@ -50,7 +50,7 @@ def define_models(db):
 
 
 def register(app, db, models, Booking, Event, Change, Message, BookingRequest, Entry,
-             current_client, admin_required, schedule, admin_email, send_email, settings):
+             current_client, admin_required, schedule, admin_email, send_email, settings, Invoice, InvoiceDocument):
     Activity, Proposal, FollowUp = models
     app.extensions['booking_followup_model'] = FollowUp
     zone = ZoneInfo('Europe/London')
@@ -103,6 +103,16 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
             if changes:
                 session_db.add(Activity(booking_id=booking.id, actor=who, role=role,
                                         details=json.dumps(changes)))
+
+    finance_types = {Entry: 'payment', Invoice: 'invoice', InvoiceDocument: 'document'}
+
+    @event.listens_for(db.session.session_factory, 'after_flush')
+    def audit_finance(session_db, flush_context):
+        records = [item for item in session_db.new if type(item) in finance_types]
+        if records:
+            who, _ = actor()
+            session_db.add_all(Activity(booking_id=item.booking_id, actor=who, role='finance',
+                details=f'{finance_types[type(item)]}:{item.id}') for item in records)
 
     def owner(booking_id):
         account = current_client()
@@ -157,8 +167,14 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
             if admin:
                 row['acknowledgement'] = dict(email_sent_at=change.email_sent_at, acknowledged_at=change.acknowledged_at)
             rows.append(row)
+        finance_actors = {}
         if admin:
-            for audit in Activity.query.filter_by(booking_id=booking.id, change_id=None).all():
+            for audit in Activity.query.filter_by(booking_id=booking.id, change_id=None).order_by(Activity.id):
+                if audit.role == 'finance':
+                    finance_actors[audit.details] = audit.actor
+                    continue
+                if audit.role == 'finreview':
+                    continue
                 changes = json.loads(audit.details)
                 rows.append(dict(at=audit.created_at, label='Internal booking details updated', actor=audit.actor,
                     details='\n'.join(f'{key}: {value["before"]} → {value["after"]}' for key, value in changes.items())))
@@ -170,8 +186,17 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
             if item.reviewed_at:
                 rows.append(dict(at=item.reviewed_at, label=f'{item.kind.capitalize()} request {item.status.lower()}', actor='CL Paints', details=item.response))
         for entry in Entry.query.filter_by(booking_id=booking.id).all():
-            rows.append(dict(at=entry.recorded_at, label=f'{entry.kind.capitalize()} recorded', actor='CL Paints',
+            who = finance_actors.get(f'payment:{entry.id}', 'Recorder unavailable') if admin else 'CL Paints'
+            rows.append(dict(at=entry.recorded_at, label=f'{entry.kind.capitalize()} recorded', actor=who,
                 details=f'£{entry.amount:.2f} · {entry.method} · Payment date {entry.paid_date}'))
+        if admin:
+            for invoice in Invoice.query.filter_by(booking_id=booking.id):
+                rows.append(dict(at=invoice.created_at, label='SumUp invoice linked',
+                    actor=finance_actors.get(f'invoice:{invoice.id}', 'Recorder unavailable'),
+                    details=f'{invoice.reference} · {invoice.purpose} · £{invoice.amount:.2f}'))
+            for document in InvoiceDocument.query.filter_by(booking_id=booking.id):
+                rows.append(dict(at=document.created_at, label='Invoice document uploaded',
+                    actor=finance_actors.get(f'document:{document.id}', 'Recorder unavailable'), details=document.filename))
         for proposal in Proposal.query.filter_by(booking_id=booking.id).all():
             rows.append(dict(at=proposal.created_at, label='Replacement date proposed', actor=proposal.proposed_by if admin else 'CL Paints',
                 details=f'Event day {proposal.event_index + 1}: {proposal.starts_at:%d/%m/%Y %H:%M} – {proposal.ends_at:%H:%M} · {proposal.reason}'))

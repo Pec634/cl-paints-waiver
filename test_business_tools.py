@@ -165,6 +165,8 @@ class BusinessToolsTest(unittest.TestCase):
             {'date': (today + timedelta(days=offset)).isoformat()}
             for offset in (-1, 0, 1, 7)
         ]})
+        self.fixture.fixture.booking('past@example.com', status='Accepted', event_date=yesterday)
+        self.fixture.fixture.booking('pending@example.com', status='Awaiting Payment', event_date=today)
         main.db.session.commit()
 
         calendar = self.admin.get('/admin/calendar').get_data(as_text=True)
@@ -174,6 +176,9 @@ class BusinessToolsTest(unittest.TestCase):
         for label in ('Today', 'In 1 day', 'In 7 days'):
             self.assertIn(f'class="dashboard-tag dashboard-countdown">{label}</span>', dashboard)
         self.assertEqual(dashboard.count('class="dashboard-tag dashboard-countdown"'), 3)
+        self.assertIn('href="/admin/bookings?filter=upcoming"><span>Upcoming confirmed bookings</span><strong>1</strong>', dashboard)
+        self.assertIn('href="/admin/bookings?filter=confirmed"><small>2 confirmed in total</small>', dashboard)
+        self.assertEqual(dashboard.count('Checklist unpublished'), 2)
 
     def test_calendar_status_titles_date_specific_details_and_admin_access(self):
         import json
@@ -249,6 +254,51 @@ class BusinessToolsTest(unittest.TestCase):
         main.db.session.commit()
         self.assertEqual(summary(self.booking)['balance_due'], today + timedelta(days=1))
         self.assertNotIn(reference, self.admin.get('/admin/payments?filter=overdue').data)
+
+    def test_dashboard_overdue_amounts_link_to_their_booking_payments(self):
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        self.booking.status = 'Accepted'
+        self.booking.total_event_cost = Decimal('135.00')
+        older = self.fixture.fixture.booking('older@example.com', status='Accepted',
+                                             event_date=today-timedelta(days=2), total_event_cost=Decimal('50'))
+        due_today = self.fixture.fixture.booking('today@example.com', status='Accepted',
+                                                 event_date=today, total_event_cost=Decimal('20'))
+        main.db.session.add(Plan(booking_id=self.booking.id, balance_due=today-timedelta(days=1)))
+        main.db.session.add(Entry(booking_id=self.booking.id, token='dashboard-deposit', amount=Decimal('67.50'),
+                                  kind='payment', method='SumUp', paid_date=today-timedelta(days=7)))
+        main.db.session.commit()
+
+        response = self.admin.get('/admin/dashboard')
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn('href="/admin/payments?filter=overdue"', page)
+        self.assertIn('&pound;117.50', page)
+        self.assertIn('2 bookings past the balance due date', page)
+        for booking, amount in [(self.booking, '67.50'), (older, '50.00')]:
+            path = f'/admin/bookings/{booking.id}/payments'
+            link = f'href="{path}"'
+            self.assertEqual(page.count(link), 1)
+            row = page.partition(link)[2].partition('</a>')[0]
+            self.assertIn(booking.public_reference, row)
+            self.assertIn(f'&pound;{amount} overdue', row)
+            self.assertEqual(self.admin.get(path).status_code, 200)
+        self.assertLess(page.index(f'/admin/bookings/{older.id}/payments'),
+                        page.index(f'/admin/bookings/{self.booking.id}/payments'))
+        due_today_link = f'href="/admin/bookings/{due_today.id}/payments"'
+        self.assertIn(due_today_link, page)
+        due_today_row = page.partition(due_today_link)[2].partition('</a>')[0]
+        self.assertIn('<h3>Balance due</h3>', due_today_row)
+        queue = self.admin.get('/admin/payments?filter=follow_up').get_data(as_text=True)
+        self.assertIn('Payment follow-up', queue)
+        self.assertIn('£67.50', queue)
+        self.assertIn(self.booking.public_reference, queue)
+        path = f'/admin/bookings/{self.booking.id}/payments'
+        response = self.admin.post(path, data={'csrf_token': 'admin-token', 'action': 'log_payment_reminder'})
+        self.assertTrue(response.location.endswith('/admin/payments?filter=follow_up'))
+        queue = self.admin.get(response.location).get_data(as_text=True)
+        self.assertIn(f'Last payment reminder &middot; {today:%d %b %Y}', queue)
+        self.assertIn('Agreed total', self.admin.get('/admin/bookings').get_data(as_text=True))
+
     def test_enquiry_status_reply_saved_and_emailed_once(self):
         self.client.post('/client/contact',data={'csrf_token':self.fixture.fixture.csrf(),'subject':'Access','message':'Where do we meet?'})
         enquiry=main.ClientEnquiry.query.one()
@@ -260,6 +310,22 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertEqual(main.db.session.get(Workflow,enquiry.id).status,'resolved')
         self.assertIn(b'Meet at the entrance.',self.client.get('/client/contact').data)
         self.assertEqual(main.app.test_client().post(path,data={'csrf_token':'admin-token'}).status_code,302)
+
+    def test_booking_readiness_and_finance_checks(self):
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        self.booking.status = 'Accepted'
+        self.booking.event_date = today + timedelta(days=1)
+        self.booking.event_address = ''
+        self.booking.total_event_cost = Decimal('0')
+        main.db.session.add(Entry(booking_id=self.booking.id, token='review-readiness-payment', amount=Decimal('10'),
+                                  kind='payment', method='Cash', paid_date=today))
+        main.db.session.commit()
+        details = self.admin.get('/admin/bookings?filter=upcoming').get_data(as_text=True)
+        for label in ('Event readiness', 'Venue details missing', 'Assignment needed', 'Review the booking price', 'Unpublished'):
+            self.assertIn(label, details)
+        queue = self.admin.get('/admin/payments?filter=finance_review').get_data(as_text=True)
+        self.assertIn('Money received on a booking with a £0.00 total.', queue)
+        self.assertIn(f'/admin/bookings/{self.booking.id}/payments', queue)
 
     def test_loyalty_correction_latest_first_and_no_reclaim(self):
         _, path1=self.fixture.event()

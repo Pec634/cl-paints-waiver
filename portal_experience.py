@@ -18,7 +18,8 @@ def define_model(db):
 
 
 def register(app, db, Read, Booking, Account, Waiver, Message, Request, Change, Notice,
-             Entry, Form, Submission, lifecycle, current_client, admin_required, Enquiry, Workflow, Invoice):
+             Entry, Form, Submission, lifecycle, current_client, admin_required, Enquiry, Workflow, Invoice,
+             InvoiceDocument, Proof):
     _, Proposal, FollowUp = lifecycle
     signer = URLSafeTimedSerializer(app.secret_key, salt='portal-notifications')
 
@@ -175,8 +176,25 @@ def register(app, db, Read, Booking, Account, Waiver, Message, Request, Change, 
                     expressions.append(model.id == number)
                 return model.query.filter(or_(*expressions)).order_by(model.id.desc()).limit(20).all()
 
+            matches = []
+            for model, reference, label in ((Invoice, Invoice.reference, 'SumUp invoice'),
+                                            (InvoiceDocument, InvoiceDocument.filename, 'Invoice file')):
+                for record, booking in db.session.query(model, Booking).join(Booking, model.booking_id == Booking.id
+                        ).filter(db.func.lower(reference).like(pattern, escape='\\')).order_by(model.id.desc()).limit(20):
+                    value = record.reference if model is Invoice else record.filename
+                    matches.append(dict(title=f'{label} {value}', detail=f'{booking.public_reference} · {booking.first_name} {booking.last_name}',
+                        link=url_for('admin_payments', booking_id=booking.id)))
+            for entry, booking, filename in db.session.query(Entry, Booking, Proof.filename).join(
+                    Booking, Entry.booking_id == Booking.id).outerjoin(Proof, Proof.entry_id == Entry.id).filter(
+                    or_(db.func.lower(Entry.note).like(pattern, escape='\\'),
+                        db.func.lower(Proof.filename).like(pattern, escape='\\'))).order_by(Entry.id.desc()).limit(20):
+                matches.append(dict(title=filename or f'{entry.kind.capitalize()} · £{entry.amount:.2f}',
+                    detail=f'{booking.public_reference} · {booking.first_name} {booking.last_name}',
+                    link=url_for('admin_payments', booking_id=booking.id, _anchor=f'payment-{entry.id}')))
+            groups.append(('Invoices and payment records', matches[:20]))
+
             groups.append(('Bookings', [dict(title=b.public_reference, detail=f'{b.first_name} {b.last_name} · {b.event_type} · {b.status}',
-                link=url_for('admin_booking_activity', booking_id=b.id)) for b in search(Booking, [Booking.email, Booking.first_name + ' ' + Booking.last_name, Booking.phone, Booking.event_type, Booking.event_address])]))
+                link=url_for('admin_booking_activity', booking_id=b.id)) for b in search(Booking, [Booking.email, Booking.first_name + ' ' + Booking.last_name, Booking.phone, Booking.event_type, Booking.event_address, Booking.internal_notes])]))
             groups.append(('Clients', [dict(title=f'{a.first_name} {a.last_name}', detail=f'{a.account_number} · {a.email}',
                 link=url_for('admin_client_profile',client_id=a.id)) for a in search(Account, [Account.first_name + ' ' + Account.last_name, Account.email, Account.phone])]))
             groups.append(('Waivers', [dict(title=w.waiver_reference, detail=f'{w.responsible_first_name} {w.responsible_last_name}',

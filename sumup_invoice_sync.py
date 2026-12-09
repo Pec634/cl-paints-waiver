@@ -75,7 +75,15 @@ def invoice_reference(transaction):
     return match.group(1).strip() if match else None
 
 
-def register(app, db, Invoice, Booking, Entry, admin_required):
+def register(app, db, Invoice, Booking, Entry, admin_required, Activity):
+    def finance_review_issues():
+        issues = {}
+        for row in Activity.query.filter_by(role='finreview').order_by(Activity.id):
+            issues.setdefault(row.booking_id, []).append(row.details)
+        return issues
+
+    app.extensions['invoice_reconciliation_issues'] = finance_review_issues
+
     def sync(days=90, booking_id=None, apply=False):
         merchant = os.getenv('SUMUP_MERCHANT_CODE', '')
         if not merchant or not os.getenv('SUMUP_API_KEY'):
@@ -90,6 +98,12 @@ def register(app, db, Invoice, Booking, Entry, admin_required):
         transactions = history(merchant, days)
         candidates = {}
         receipt_transactions = []
+        reviews_by_booking = {}
+        def review(invoice, message):
+            issue = f'Invoice {invoice.reference}: {message}'
+            report['review'].append(issue)
+            reviews_by_booking.setdefault(invoice.booking_id, []).append(issue)
+
         for row in transactions:
             reference = invoice_reference(row)
             if reference not in invoices:
@@ -103,7 +117,7 @@ def register(app, db, Invoice, Booking, Entry, admin_required):
                 booking = Booking.query.filter_by(id=invoice.booking_id).with_for_update().one()
                 token_for = lambda row: PREFIX + hashlib.sha256((merchant + ':' + row['id']).encode()).hexdigest()[:60]
                 if len(rows) != 1:
-                    report['review'].append(f'Invoice {reference}: multiple transactions; review in SumUp.')
+                    review(invoice, 'multiple transactions; review in SumUp.')
                     continue
                 row = rows[0]
                 token = token_for(row)
@@ -122,7 +136,7 @@ def register(app, db, Invoice, Booking, Entry, admin_required):
                 except (InvalidOperation, KeyError, TypeError, ValueError):
                     valid = False
                 if not valid:
-                    report['review'].append(f'Invoice {reference}: payment details, refund or status need review.')
+                    review(invoice, 'payment details, refund or status need review.')
                     continue
                 if existing:
                     report['already_recorded'] += 1
@@ -132,11 +146,11 @@ def register(app, db, Invoice, Booking, Entry, admin_required):
                 entries = Entry.query.filter_by(booking_id=booking.id).all()
                 # Existing manual/checkout money may already include this invoice payment.
                 if any(not entry.token.startswith(PREFIX) for entry in entries):
-                    report['review'].append(f'Invoice {reference}: existing ledger entries need duplicate review.')
+                    review(invoice, 'existing ledger entries need duplicate review.')
                     continue
                 paid = sum((entry.amount if entry.kind == 'payment' else -entry.amount for entry in entries), Decimal(0))
                 if paid + amount > booking.total_event_cost + booking.travel_charge:
-                    report['review'].append(f'Invoice {reference}: payment exceeds the booking balance.')
+                    review(invoice, 'payment exceeds the booking balance.')
                     continue
                 report['matched'] += 1
                 if apply:
@@ -147,6 +161,11 @@ def register(app, db, Invoice, Booking, Entry, admin_required):
                     receipt_transactions.append((token, row['id']))
                     report['recorded'] += 1
             if apply:
+                booking_ids = {invoice.booking_id for invoice in invoices.values()}
+                Activity.query.filter(Activity.booking_id.in_(booking_ids), Activity.role == 'finreview').delete(
+                    synchronize_session=False)
+                db.session.add_all(Activity(booking_id=target_id, role='finreview', actor='SumUp payment check',
+                    details=issue) for target_id, issues in reviews_by_booking.items() for issue in issues)
                 db.session.commit()
             else:
                 db.session.rollback()

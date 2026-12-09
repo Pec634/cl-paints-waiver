@@ -1,5 +1,5 @@
 """Operational tools: payment ledger, availability, reminders and enquiry workflow."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 from contextlib import closing
@@ -66,7 +66,7 @@ def define_models(db):
     return PaymentPlan, PaymentEntry, AvailabilityBlock, EnquiryWorkflow, ReminderSend, LoyaltyCorrection, BookingPaymentProof
 
 def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loyalty_models, notification_models,
-                   current_client, admin_required, settings, send_email, schedule):
+                   current_client, admin_required, settings, send_email, schedule, Checkout):
     Plan, Entry, Block, Workflow, Reminder, Correction, Proof = models
     app.extensions['booking_payment_proof_model'] = Proof
     _, Balance, Visit, Custodian, _ = loyalty_models
@@ -133,6 +133,22 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         booking = Booking.query.filter_by(id=booking_id).with_for_update().first_or_404()
         if request.method == 'POST':
             check()
+            if request.form.get('action') == 'log_payment_reminder':
+                from payment_workflow import ACTIVE_PAYMENT_STATUSES
+                if booking.status not in ACTIVE_PAYMENT_STATUSES or summary(booking)['outstanding'] <= 0:
+                    abort(400)
+                today = datetime.now(ZoneInfo('Europe/London')).date()
+                key = f'{booking.id}:{today.isoformat()}:payment-reminder'
+                if db.session.get(Reminder, key) is None:
+                    db.session.add(Reminder(key=key, sent_at=datetime.utcnow()))
+                    try:
+                        db.session.commit()
+                    except IntegrityError:
+                        db.session.rollback()
+                        if db.session.get(Reminder, key) is None:
+                            raise
+                flash('Payment reminder recorded.', 'success')
+                return redirect(url_for('payments_overview', filter='follow_up'))
             if request.form.get('action') == 'proof':
                 from invoice_documents import read_document_upload
                 entry = Entry.query.filter_by(id=request.form.get('entry_id', type=int), booking_id=booking.id, kind='payment').first_or_404()
@@ -178,6 +194,11 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                     if method not in ('SumUp', 'Cash'):
                         raise ValueError('Choose SumUp or Cash as the payment method.')
                     note = request.form.get('note','').strip()
+                    reference = request.form.get('receipt_reference', '').strip()
+                    if reference:
+                        if len(reference) > 200 or len(reference.splitlines()) != 1:
+                            raise ValueError('Enter the receipt or transfer reference on one line using up to 200 characters.')
+                        note = f'Receipt or transfer reference: {reference}' + (f'\n{note}' if note else '')
                     paid_date = parse_date(request.form.get('paid_date',''))
                     if not method or len(method)>100 or len(note)>500 or not paid_date or paid_date>datetime.now(ZoneInfo('Europe/London')).date():
                         raise ValueError('Enter a payment method and valid past or current payment date; keep notes under 501 characters.')
@@ -225,7 +246,20 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
 
         today = datetime.now(ZoneInfo('Europe/London')).date()
         selected = request.args.get('filter', 'outstanding')
-        if selected not in ('all','outstanding','deposit','overdue','invoice_mismatch'): abort(400)
+        if selected not in ('all','outstanding','deposit','overdue','follow_up','invoice_mismatch','finance_review'): abort(400)
+        pending_checkouts = set()
+        invoice_sync_issues = {}
+        if selected == 'finance_review':
+            pending_checkouts = set(db.session.scalars(db.select(Checkout.booking_id).where(
+                Checkout.recorded.is_(False), Checkout.provider_id.is_not(None)).distinct()))
+            invoice_sync_issues = app.extensions['invoice_reconciliation_issues']()
+        due_soon = today + timedelta(days=7)
+        reminders = {}
+        if selected == 'follow_up':
+            for reminder in Reminder.query.filter(Reminder.key.endswith(':payment-reminder'), Reminder.sent_at.is_not(None)
+                                                  ).order_by(Reminder.sent_at.desc()):
+                booking_id, reminder_date, _ = reminder.key.split(':')
+                reminders.setdefault(booking_id, date.fromisoformat(reminder_date))
         rows = []
         totals = dict(received=Decimal(0), outstanding=Decimal(0), deposits=Decimal(0), overdue=Decimal(0))
         bookings = Booking.query.order_by(Booking.submitted_at.desc()).all()
@@ -236,16 +270,35 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             remaining = min(payment['outstanding'], max(Decimal(0), payment['deposit']-payment['paid'])) if active else Decimal(0)
             deposit_due = bool(remaining and payment['deposit_due'] and payment['deposit_due'] <= today)
             overdue = active and payment['outstanding'] > 0 and bool(payment['balance_due']) and payment['balance_due'] < today
+            follow_up = []
+            if (remaining and payment['deposit_due'] and payment['deposit_due'] <= due_soon
+                    and (not payment['balance_due'] or payment['deposit_due'] <= payment['balance_due'])):
+                follow_up.append(dict(label='Deposit', amount=remaining, date=payment['deposit_due']))
+            balance_remaining = payment['outstanding'] - (remaining if follow_up else Decimal(0))
+            if active and balance_remaining > 0 and payment['balance_due'] and payment['balance_due'] <= due_soon:
+                follow_up.append(dict(label='Balance', amount=balance_remaining, date=payment['balance_due']))
             warnings = app.extensions['invoice_amount_warnings'](invoices.get(booking.id, ()), payment) if active else []
+            finance_issues = invoice_sync_issues.get(booking.id, [])
+            if selected == 'finance_review':
+                if payment['total'] == 0 and payment['paid'] > 0:
+                    finance_issues.append('Money received on a booking with a £0.00 total.')
+                if booking.id in pending_checkouts:
+                    finance_issues.append('An online checkout needs a payment status check.')
             totals['received'] += payment['paid']
             if active: totals['outstanding'] += payment['outstanding']
             if deposit_due: totals['deposits'] += remaining
             if overdue: totals['overdue'] += payment['outstanding']
             match = selected == 'all' or (selected == 'outstanding' and active and payment['outstanding'] > 0) or (selected == 'deposit' and deposit_due) or (selected == 'overdue' and overdue) or (selected == 'invoice_mismatch' and warnings)
-            if match:
+            if match or (selected == 'follow_up' and follow_up) or (selected == 'finance_review' and (warnings or finance_issues)):
                 rows.append(dict(booking=booking, payment=payment, deposit_remaining=remaining, overdue=overdue,
-                                 deposit_due=deposit_due, invoice_amount_warnings=warnings))
-        return render_template('admin_payments_overview.html', rows=rows, totals=totals, selected=selected)
+                                 deposit_due=deposit_due, invoice_amount_warnings=warnings,
+                                 follow_up=sorted(follow_up, key=lambda item: item['date']),
+                                 finance_issues=finance_issues,
+                                 last_reminder=reminders.get(str(booking.id))))
+        if selected == 'follow_up':
+            rows.sort(key=lambda row: row['follow_up'][0]['date'])
+        return render_template('admin_payments_overview.html', rows=rows, totals=totals, selected=selected,
+                               today=today, client_csrf=csrf())
 
     def calendar_rows():
         buffer = int(settings().get('calendar_buffer_minutes','60'))

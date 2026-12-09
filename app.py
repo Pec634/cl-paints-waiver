@@ -798,16 +798,19 @@ def admin_dashboard():
     expiring_query = valid_waivers.filter(Waiver.expiry_date < expiry_limit)
     pending_query = Booking.query.filter_by(status="Under Review")
     upcoming = []
+    confirmed_booking_count = 0
+    overdue_bookings = []
     outstanding_balance = overdue_balance = Decimal(0)
-    overdue_booking_count = 0
     for booking in Booking.query.filter(Booking.status.in_(ACTIVE_PAYMENT_STATUSES)).all():
         payment = app.extensions['payment_summary'](booking)
         outstanding_balance += payment['outstanding']
         if payment['outstanding'] > 0 and payment['balance_due'] and payment['balance_due'] < today:
             overdue_balance += payment['outstanding']
-            overdue_booking_count += 1
+            overdue_bookings.append({"booking": booking, "amount": payment["outstanding"],
+                                     "due_date": payment["balance_due"]})
         if booking.status != 'Accepted':
             continue
+        confirmed_booking_count += 1
         for event in booking_schedule_events(booking):
             try:
                 event_date = datetime.strptime(event["date"], "%Y-%m-%d").date()
@@ -815,15 +818,19 @@ def admin_dashboard():
                 continue
             if event_date >= today:
                 upcoming.append({"booking": booking, "event": event, "date": event_date,
-                                 "days_until": (event_date - today).days})
+                                 "days_until": (event_date - today).days,
+                                 "outstanding": payment["outstanding"]})
     upcoming.sort(key=lambda item: (item["date"], item["event"].get("start_time", "")))
+    preparation_week = [item for item in upcoming if item["days_until"] < 7]
+    overdue_bookings.sort(key=lambda item: (item["due_date"], item["booking"].id))
     reward_count = fetch_one("SELECT COUNT(*) AS total FROM referrals WHERE status = 'earned'")["total"]
     correspondence = db.session.query(ClientEnquiry, ClientAccount).join(
         ClientAccount, ClientAccount.id == ClientEnquiry.client_id).order_by(
         ClientEnquiry.created_at.desc(), ClientEnquiry.id.desc()).limit(5).all()
     return render_template(
         "admin_dashboard.html", today=today, outstanding_balance=outstanding_balance,
-        overdue_balance=overdue_balance, overdue_booking_count=overdue_booking_count,
+        overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
+        overdue_bookings=overdue_bookings[:5],
         website_enquiry_new_count=website_enquiry_models[0].query.filter_by(status='new').count(),
         creates_attention_count=creates_models[0].query.filter(creates_models[0].status.notin_(['Shipped', 'Ready for collection'])).count(),
         creates_attention=creates_models[0].query.filter(creates_models[0].status.notin_(['Shipped', 'Ready for collection'])).order_by(creates_models[0].created_at.asc()).limit(5).all(),
@@ -839,7 +846,11 @@ def admin_dashboard():
         pending_bookings=pending_query.order_by(Booking.submitted_at.asc()).limit(5).all(),
         expiring_count=expiring_query.count(),
         expiring_waivers=expiring_query.order_by(Waiver.expiry_date.asc()).limit(5).all(),
-        upcoming_bookings=upcoming[:5], upcoming_booking_count=len(upcoming))
+        upcoming_bookings=upcoming[:5], upcoming_booking_count=len({item["booking"].id for item in upcoming}),
+        preparation_week=preparation_week,
+        preparation_checklists=app.extensions['booking_checklists'](
+            list({item['booking'].id for item in preparation_week})),
+        confirmed_booking_count=confirmed_booking_count)
 
 
 @app.get("/waiver")
@@ -2528,6 +2539,10 @@ def admin_bookings():
         [booking.id for booking in bookings if booking.status == 'Under Review'])
     filter_counts = dict.fromkeys(dict(filters), 0)
     booking_rows = []
+    Staff, Assignment, _, _ = staff_time_models
+    assigned_days = set(db.session.scalars(db.select(Assignment.event_key).join(
+        Staff, Assignment.staff_id == Staff.id).where(Assignment.enabled.is_(True),
+        Staff.active.is_(True), Assignment.event_key.like('b:%'))))
     for booking in bookings:
         try:
             saved_schedule = json.loads(booking.event_schedule or "{}")
@@ -2549,13 +2564,15 @@ def admin_bookings():
             }]
         hours = sum(float(event.get("duration_hours", 0)) for event in events)
         payment = app.extensions['payment_summary'](booking)
-        dates = []
-        for event in events:
-            try: dates.append(datetime.strptime(event.get('date',''), '%Y-%m-%d').date())
+        upcoming_days = []
+        for index, event in enumerate(events):
+            try:
+                if datetime.strptime(event.get('date',''), '%Y-%m-%d').date() >= today:
+                    upcoming_days.append((index, event))
             except (ValueError,TypeError): pass
         active = booking.status in ('Accepted','Under Review','Awaiting Payment')
         flags = dict(all=True, review=booking.status == 'Under Review', payment=booking.status == 'Awaiting Payment', confirmed=booking.status == 'Accepted',
-            upcoming=booking.status == 'Accepted' and any(date >= today for date in dates),
+            upcoming=booking.status == 'Accepted' and bool(upcoming_days),
             deposit=active and payment['deposit'] > payment['paid'] and bool(payment['deposit_due']) and payment['deposit_due'] <= today,
             balance=active and payment['outstanding'] > 0,
             acknowledgement=booking.id in pending_acknowledgements,
@@ -2571,6 +2588,11 @@ def admin_bookings():
             "pricing_rules": saved_schedule.get("pricing_rules", DEFAULT_BUSINESS_SETTINGS) if isinstance(saved_schedule, dict) else DEFAULT_BUSINESS_SETTINGS,
             "public_event_count": sum(event.get("publicity_type") == "Public" for event in events),
             "payment_outstanding": payment['outstanding'],
+            "payment": payment,
+            "readiness": dict(
+                venue=all((event.get('event_address') or '').strip() for _, event in upcoming_days),
+                staff=all(f'b:{booking.id}:{index}' in assigned_days for index, _ in upcoming_days),
+            ) if flags['upcoming'] else None,
             "invoice_amount_warnings": app.extensions['invoice_amount_warnings'](
                 invoices_by_booking.get(booking.id, ()), payment),
             "created_events": Event.query.filter_by(booking_id=booking.id).order_by(Event.booking_day_number.asc()).all(),
@@ -2582,6 +2604,7 @@ def admin_bookings():
         bookings=bookings,
         booking_rows=booking_rows,
         booking_checklists=app.extensions['booking_checklists']([row['booking'].id for row in booking_rows]),
+        booking_payment_proofs=app.extensions['payment_proof_ids'],
         pending_acknowledgements=pending_acknowledgements,
         referral_codes=referral_codes,
         booking_filters=filters, active_booking_filter=active_filter, booking_filter_counts=filter_counts,
@@ -3416,7 +3439,8 @@ register_notifications(app, db, notification_models, Booking, ClientAccount, Cli
 
 from business_tools import register_tools
 register_tools(app, db, tool_models, Booking, ClientAccount, ClientEnquiry, Participant, loyalty_models, notification_models,
-    get_current_client, admin_required, get_business_settings, lambda *args: send_client_email(*args), booking_schedule_events)
+    get_current_client, admin_required, get_business_settings, lambda *args: send_client_email(*args), booking_schedule_events,
+    SumupCheckout)
 
 from sumup_invoices import register as register_sumup_invoices
 register_sumup_invoices(app, db, BookingInvoice, Booking, admin_required, get_current_client, booking_schedule_events)
@@ -3444,7 +3468,8 @@ register_refunds(app, db, PosSale, PosRefund, pos_access.required, pos_reader_tr
 from pos_operations import register as register_pos_operations
 register_pos_operations(app, db, pos_operation_models, PosSale, Waiver, pos_access, app.extensions['pos_ledger'])
 from sumup_invoice_sync import register as register_sumup_invoice_sync
-register_sumup_invoice_sync(app, db, BookingInvoice, Booking, tool_models[1], admin_required)
+register_sumup_invoice_sync(app, db, BookingInvoice, Booking, tool_models[1], admin_required,
+    booking_lifecycle_models[0])
 from google_calendar_sync import register as register_google_calendar_sync
 register_google_calendar_sync(app, db, BusinessSetting, Booking, booking_schedule_events, get_business_settings, admin_required)
 from booking_cashup import register as register_booking_cashup
@@ -3477,11 +3502,13 @@ app.extensions['availability_block_model'] = tool_models[2]
 from booking_lifecycle import register as register_booking_lifecycle
 register_booking_lifecycle(app, db, booking_lifecycle_models, Booking, Event, notification_models[0],
     BookingMessage, BookingRequest, tool_models[1], get_current_client, admin_required,
-    booking_schedule_events, ADMIN_EMAIL, lambda *args: send_client_email(*args), get_business_settings)
+    booking_schedule_events, ADMIN_EMAIL, lambda *args: send_client_email(*args), get_business_settings,
+    BookingInvoice, InvoiceDocument)
 from portal_experience import register as register_portal_experience
 register_portal_experience(app, db, PortalRead, Booking, ClientAccount, Waiver, BookingMessage, BookingRequest,
     notification_models[0], notification_models[1], tool_models[1], native_form_models[0], native_form_models[1],
-    booking_lifecycle_models, get_current_client, admin_required, ClientEnquiry, tool_models[3], BookingInvoice)
+    booking_lifecycle_models, get_current_client, admin_required, ClientEnquiry, tool_models[3], BookingInvoice,
+    InvoiceDocument, tool_models[6])
 from record_imports import register as register_record_imports
 register_record_imports(app, db, record_import_models, ClientAccount, Booking, get_current_client, admin_required)
 
@@ -3560,7 +3587,7 @@ register_client_timeline(app, db, ClientAccount, Booking, BookingMessage, Client
                          tool_models[1], creates_models[0], creates_models[1], admin_required)
 
 from booking_import import register as register_booking_import
-register_booking_import(app, db, Booking, admin_required)
+register_booking_import(app, db, Booking, tool_models[1], admin_required)
 from booking_edit import register as register_booking_edit
 register_booking_edit(app, db, Booking, Event, admin_required, booking_schedule_events, get_business_settings)
 from booking_terms import register as register_booking_terms

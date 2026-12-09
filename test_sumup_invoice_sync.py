@@ -77,6 +77,9 @@ class SumupInvoiceSyncTest(unittest.TestCase):
         with patch('sumup_invoice_sync.provider_get', return_value=dict(items=[self.row, dict(self.row, id='second')])):
             self.assertTrue(self.sync(apply=True)['review'])
         self.assertEqual(Entry.query.count(), 1)
+        queue = self.admin.get('/admin/payments?filter=finance_review')
+        self.assertIn(b'Invoice 2026-016: multiple transactions', queue.data)
+        self.assertIn(f'/admin/bookings/{self.booking.id}/payments'.encode(), queue.data)
 
     def test_provider_failure_rolls_back_previously_matched_payment(self):
         main.db.session.add(main.BookingInvoice(booking_id=self.booking.id, reference='2026-017',

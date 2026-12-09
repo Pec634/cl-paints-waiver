@@ -4,6 +4,7 @@ import unittest
 from datetime import datetime, time
 
 from booking_import import parse_file, convert_row
+from test_admin_polish_browser import BrowserChecks, EDGE
 import test_business_tools as fixtures
 
 main = fixtures.main
@@ -56,14 +57,62 @@ class BookingImportTest(unittest.TestCase):
                 convert_row(dict(self.row, **changes), columns)
 
     def test_mapping_uses_booking_form_fields(self):
-        from booking_import import FORM_FIELDS
+        from booking_import import FORM_FIELDS, PAYMENT_FIELDS
         page = self.admin.get(self.path).get_data(as_text=True)
         config = json.loads(page.split('<script id="import-config" type="application/json">', 1)[1].split('</script>', 1)[0])
-        self.assertEqual(config['fields'], list(FORM_FIELDS))
+        self.assertEqual(config['fields'], [*FORM_FIELDS, 'total_event_cost', 'travel_charge', 'legacy_booking_reference', *PAYMENT_FIELDS])
         self.assertIn('first_name', config['fields'])
         self.assertIn('event_address', config['fields'])
         for internal in ('id', 'submitted_at', 'terms_accepted_at', 'referral_verified', 'event_schedule', 'company_signature', 'status'):
             self.assertNotIn(internal, config['fields'])
+
+    def test_finance_review_is_read_only_and_saves_historical_deposit_once(self):
+        row = dict(self.row, total_event_cost='135', received_amount='67.50',
+                   received_date='2026-09-22', received_method='Bank transfer', receipt_reference='RECEIPT-17')
+        response = self.admin.post(self.path, headers=self.headers, json={'action': 'review', 'rows': [row, row]})
+        self.assertEqual(response.json['reviews'][0]['outstanding'], '67.50')
+        self.assertIn('already exists', response.json['errors'][0])
+        self.assertIsNone(main.Booking.query.filter_by(email=row['email']).first())
+        self.assertEqual(fixtures.Entry.query.count(), 0)
+
+        response = self.admin.post(self.path, headers=self.headers, json={'rows': [row]})
+        self.assertEqual(response.status_code, 200)
+        booking = main.Booking.query.filter_by(email=row['email']).one()
+        summary = main.app.extensions['payment_summary'](booking)
+        self.assertEqual(str(summary['outstanding']), '67.50')
+        self.assertEqual(summary['entries'][0].method, 'Bank transfer')
+        self.assertIn('RECEIPT-17', summary['entries'][0].note)
+        self.assertEqual(self.admin.post(self.path, headers=self.headers, json={'rows': [row]}).status_code, 400)
+        self.assertEqual(fixtures.Entry.query.count(), 1)
+
+    @unittest.skipUnless(EDGE.is_file(), 'Microsoft Edge is not installed')
+    def test_import_preview_updates_balance_when_a_payment_is_entered(self):
+        markup = self.admin.get(self.path).data
+        headers = list(self.row)
+        source = {'headers': headers, 'rows': [[self.row[field] for field in headers]]}
+        markup = markup.replace(b'"initialSource": null', b'"initialSource": ' + json.dumps(source).encode(), 1)
+        BrowserChecks.browser(self, markup, """
+            const detail = document.querySelector('#preview .import-booking');
+            assert(detail, 'Import preview did not load');
+            for (const [field, value] of [['total_event_cost', '135'], ['received_amount', '67.50']]) {
+                const control = detail.querySelector('[data-field="' + field + '"]');
+                control.value = value;
+                control.dispatchEvent(new Event('input', {bubbles: true}));
+            }
+            assert(detail.textContent.includes('Remaining £67.50'), 'Balance did not update');
+            window.fetch = async (_url, options) => {
+                const request = JSON.parse(options.body);
+                assert(request.action === 'review', 'Check did not ask for a read-only review');
+                assert(request.rows[0].received_amount === '67.50', 'Review lost the edited payment');
+                return new Response(JSON.stringify({reviews: [], errors: ['Duplicate booking']}), {
+                    headers: {'Content-Type': 'application/json'}
+                });
+            };
+            document.querySelector('#check-import').click();
+            await new Promise(resolve => setTimeout(resolve, 20));
+            assert(document.querySelector('#import-errors').textContent.includes('Duplicate booking'),
+                   'The import review did not show the duplicate');
+        """, 1200)
 
     def test_legacy_export_assembles_addresses_without_losing_columns(self):
         headers, rows = parse_file('legacy.csv', (
