@@ -31,7 +31,7 @@ AREAS = (
     ('website','Website builder & pages','admin_website_builder','Edit and publish website content.'),
     ('gallery','Studio gallery moderation','studio_gallery_admin','Review and moderate client gallery designs.'),
     ('creates','CL Creates','creates_admin','Manage CL Creates orders, products, payments and fulfilment.'),
-    ('imports','Record imports','admin_record_imports','Import client and booking records.'),
+    ('imports','Record imports','admin_record_imports','Import client and booking records. Legacy waiver imports also require the waiver permission.'),
     ('booking_terms','Booking terms','admin_booking_terms','Edit booking terms and conditions.'),
     ('notifications','Activity & notifications','admin_notification_centre','View portal activity and notifications.'),
 )
@@ -74,7 +74,7 @@ for area, names in {
     'events': 'admin_events admin_event_from_booking admin_create_event admin_rename_event admin_set_event_status admin_archive_event admin_restore_event admin_delete_event admin_event_waiver_qr admin_event_waiver_print',
     'moodboards': 'admin_moodboard_upload admin_moodboard_rename admin_moodboard_delete admin_moodboard admin_moodboard_prices admin_event_moodboard admin_event_moodboard_save admin_event_moodboard_copy admin_event_moodboard_qr admin_event_moodboard_print admin_event_account_qr admin_event_public_link_qr',
     'rewards': 'admin_rewards admin_create_referral_code admin_import_referral_codes admin_deactivate_referral_code',
-    'waivers': 'admin_waivers admin_participants admin_archived_waivers archive_waiver delete_waiver admin_waiver_detail',
+    'waivers': 'admin_waivers admin_participants admin_archived_waivers admin_legacy_waivers archive_waiver delete_waiver admin_waiver_detail',
 }.items():
     ENDPOINT_AREAS.update(dict.fromkeys(names.split(),area))
 

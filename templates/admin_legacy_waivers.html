@@ -1,0 +1,77 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Legacy waivers | CL Paints{% endblock %}
+{% block content %}
+<header class="admin-clients-heading">
+    <div>
+        <h1>Legacy waivers</h1>
+        <p>Historical records from previous waiver forms, kept for reference.</p>
+    </div>
+    {% if not staff_portal or staff_can('admin_record_imports') %}
+    <a class="btn" href="{{ url_for('admin_record_imports', kind='waivers') }}">Import legacy waivers</a>
+    {% endif %}
+</header>
+<section class="panel" aria-labelledby="legacy-waiver-search">
+    <form method="get" class="portal-filter">
+        <label id="legacy-waiver-search">
+            Find a legacy waiver
+            <input type="search" name="q" value="{{ query }}" maxlength="150" placeholder="Name, email, reference or event">
+        </label>
+        <button class="btn primary">Search</button>
+        {% if query %}<a class="btn" href="{{ url_for('admin_legacy_waivers') }}">Clear search</a>{% endif %}
+    </form>
+</section>
+<section class="panel" aria-labelledby="legacy-waiver-records">
+    <h2 id="legacy-waiver-records">Imported waivers</h2>
+    {% for record in records %}
+    {% set values = record['values'] %}
+    {% set name = ([values.get('responsible_first_name') or '', values.get('responsible_last_name') or '']|join(' '))|trim %}
+    <article class="client-record">
+        <strong>{{ values.get('responsible_name') or name or values.get('source_reference') or 'Name not recorded' }}</strong>
+        {% if values.get('event_name') %}<span>{{ values['event_name'] }}</span>{% endif %}
+        {% if values.get('signed_date') %}<span>Signed {{ values['signed_date'] }}</span>{% endif %}
+        <details>
+            <summary>View record</summary>
+            <dl class="client-detail">
+                {% for key, label, required in fields %}
+                {% set value = values.get(key) %}
+                <dt>{{ label }}</dt>
+                <dd class="client-message">{{ 'Not recorded' if value is none or value == '' else value }}</dd>
+                {% endfor %}
+                <dt>Source file</dt>
+                <dd>{{ record.filename }}</dd>
+                {% if record.row_number %}
+                <dt>Source row</dt>
+                <dd>{{ record.row_number }}</dd>
+                {% endif %}
+                <dt>Imported on</dt>
+                <dd>{{ record.imported_at|booking_history_time }}</dd>
+            </dl>
+        </details>
+        {% if record.source_data %}
+        <details>
+            <summary>View original columns</summary>
+            <dl class="client-detail">
+                {% for label, value in record.source_data.items() %}
+                <dt>{{ label }}</dt>
+                <dd class="client-message">{{ value }}</dd>
+                {% endfor %}
+            </dl>
+        </details>
+        {% endif %}
+    </article>
+    {% else %}
+    <p>{{ 'No legacy waivers match your search.' if query else 'No legacy waivers have been imported.' }}</p>
+    {% endfor %}
+    {% if pagination.pages > 1 %}
+    <nav class="client-action-row" aria-label="Legacy waiver pagination">
+        {% if pagination.has_prev %}
+        <a class="btn" href="{{ url_for('admin_legacy_waivers', q=query, page=pagination.prev_num) }}">Previous</a>
+        {% endif %}
+        <span>Page {{ pagination.page }} of {{ pagination.pages }}</span>
+        {% if pagination.has_next %}
+        <a class="btn" href="{{ url_for('admin_legacy_waivers', q=query, page=pagination.next_num) }}">Next</a>
+        {% endif %}
+    </nav>
+    {% endif %}
+</section>
+{% endblock %}

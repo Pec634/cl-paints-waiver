@@ -576,6 +576,8 @@ from portal_experience import define_model as define_portal_read_model
 PortalRead = define_portal_read_model(db)
 from record_imports import define_models as define_record_import_models
 record_import_models = define_record_import_models(db)
+from legacy_waivers import define_model as define_legacy_waiver_model
+LegacyWaiver = define_legacy_waiver_model(db)
 from phone_push import define_models as define_phone_push_models
 phone_push_models = define_phone_push_models(db)
 from admin_client_profiles import define_model as define_admin_client_note
@@ -3582,7 +3584,7 @@ register_portal_experience(app, db, PortalRead, Booking, ClientAccount, Waiver, 
     booking_lifecycle_models, get_current_client, admin_required, ClientEnquiry, tool_models[3], BookingInvoice,
     InvoiceDocument, tool_models[6])
 from record_imports import register as register_record_imports
-register_record_imports(app, db, record_import_models, ClientAccount, Booking, get_current_client, admin_required)
+register_record_imports(app, db, record_import_models, ClientAccount, Booking, LegacyWaiver, admin_required)
 
 from kiosk import register as register_kiosk
 register_kiosk(app, db, KioskSession, BusinessSetting, Event, Waiver, get_current_client,

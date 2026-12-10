@@ -1,4 +1,4 @@
-"""Admin-only, staged client and booking imports with explicit review."""
+"""Staged client, booking and historical waiver imports with explicit review."""
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO, StringIO
@@ -16,6 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from dateutil.relativedelta import relativedelta
 from defusedxml.common import DefusedXmlException
 
+import legacy_waivers
+
 CLIENT_FIELDS = [('email', 'Email', True), ('first_name', 'First name', True),
                  ('last_name', 'Surname', True), ('phone', 'Phone', False), ('address', 'Full address / address line 1', False),
                  ('address_line_2', 'Address line 2', False), ('address_line_3', 'Address line 3', False),
@@ -30,6 +32,7 @@ BOOKING_FIELDS = CLIENT_FIELDS + [(name, label, required) for name, label, requi
     ('total_event_cost', 'Event estimate (£)', False), ('travel_charge', 'Travel charge (£)', False),
     ('submitted_at', 'Original submission date', False), ('signature', 'Original signature (if recorded)', False),
     ('source_reference', 'Original booking reference', False))]
+IMPORT_FIELDS = {'clients': CLIENT_FIELDS, 'bookings': BOOKING_FIELDS, 'waivers': legacy_waivers.FIELDS}
 
 
 def define_models(db):
@@ -58,9 +61,12 @@ def define_models(db):
 def read_table(filename, content, kind='bookings'):
     if not content or len(content) > 5_000_000:
         raise ValueError('Choose a non-empty CSV, XLSX or PDF file up to 5 MB.')
+    if kind == 'waivers' and not filename.lower().endswith(('.csv', '.xlsx')):
+        raise ValueError('Use a CSV or Excel XLSX file for legacy waivers.')
     if filename.lower().endswith('.pdf'):
         from pdf_imports import read_pdf
         return read_pdf(content, CLIENT_FIELDS if kind == 'clients' else BOOKING_FIELDS)
+    table, row_numbers = [], []
     if filename.lower().endswith('.csv'):
         try:
             text = content.decode('utf-8-sig')
@@ -70,11 +76,11 @@ def read_table(filename, content, kind='bookings'):
             dialect = csv.Sniffer().sniff(text[:8192], delimiters=',;\t')
         except csv.Error:
             dialect = csv.excel
-        table = []
         try:
-            for row in csv.reader(StringIO(text), dialect):
+            for number, row in enumerate(csv.reader(StringIO(text), dialect), 1):
                 if any(str(value).strip() for value in row):
                     table.append(row)
+                    row_numbers.append(number)
                 if len(table) > 501:
                     raise ValueError('Import no more than 500 data rows at a time.')
         except csv.Error:
@@ -90,7 +96,6 @@ def read_table(filename, content, kind='bookings'):
                 sheet = workbook.worksheets[0]
                 if sheet.max_column and sheet.max_column > 60:
                     raise ValueError('Use no more than 60 columns.')
-                table = []
                 for physical_row, row in enumerate(sheet.iter_rows(), 1):
                     if physical_row > 501:
                         raise ValueError('Import no more than 500 data rows at a time.')
@@ -99,6 +104,7 @@ def read_table(filename, content, kind='bookings'):
                     values = [cell.value.isoformat() if isinstance(cell.value, (datetime, date, time)) else str(cell.value) if cell.value is not None else '' for cell in row]
                     if any(value.strip() for value in values):
                         table.append(values)
+                        row_numbers.append(physical_row)
                     if len(table) > 501:
                         raise ValueError('Import no more than 500 data rows at a time.')
             finally:
@@ -119,10 +125,14 @@ def read_table(filename, content, kind='bookings'):
         if len(values) > len(headers) or any(len(str(value)) > 4000 for value in values):
             raise ValueError('Check the column count and keep each cell under 4,001 characters.')
         rows.append([str(value).strip() for value in values] + [''] * (len(headers) - len(values)))
+    if kind == 'waivers':
+        if any('\x00' in value for row in table for value in row):
+            raise ValueError('Remove invalid characters from the waiver file and upload it again.')
+        return dict(headers=headers, rows=rows, row_numbers=row_numbers[1:])
     return dict(headers=headers, rows=rows)
 
 
-def register(app, db, models, Account, Booking, current_client, admin_required):
+def register(app, db, models, Account, Booking, LegacyWaiver, admin_required):
     Batch, Receipt = models
 
     def owner():
@@ -134,6 +144,12 @@ def register(app, db, models, Account, Booking, current_client, admin_required):
     def check():
         if not secrets.compare_digest(csrf(), request.form.get('csrf_token', '')):
             abort(400)
+
+    def can_view_waivers():
+        if not session.get('pos_staff_id'):
+            return True
+        access = app.extensions.get('pos_access')
+        return bool(access and access.allowed('admin_legacy_waivers'))
 
     def parse_date(value):
         for format in ('%Y-%m-%d', '%d/%m/%Y', '%Y-%m-%dT%H:%M:%S'):
@@ -204,10 +220,12 @@ def register(app, db, models, Account, Booking, current_client, admin_required):
                 values[key].casefold() for key in ('event_date', 'start_time', 'finish_time', 'event_address', 'event_type')]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
-    def preview(batch):
+    def preview(batch, selected=None):
         payload = json.loads(batch.payload)
         mapping = json.loads(batch.mapping)
-        fields = CLIENT_FIELDS if batch.kind == 'clients' else BOOKING_FIELDS
+        if batch.kind == 'waivers':
+            return legacy_waivers.preview_rows(LegacyWaiver, payload, mapping, selected)
+        fields = IMPORT_FIELDS[batch.kind]
         rows, seen = [], set()
         for index, row in enumerate(payload['rows']):
             values = {key: row[mapping[key]] if key in mapping else '' for key, _, _ in fields}
@@ -235,12 +253,16 @@ def register(app, db, models, Account, Booking, current_client, admin_required):
         for batch in expired:
             batch.payload = '{}'; batch.mapping = '{}'; batch.state = 'Expired'
         db.session.commit()
+        waiver_access = can_view_waivers()
+        kind = request.args.get('kind', 'clients')
         if request.method == 'POST':
             check()
             try:
                 kind = request.form.get('kind')
-                if kind not in ('clients', 'bookings'):
-                    raise ValueError('Choose clients or bookings.')
+                if kind not in IMPORT_FIELDS:
+                    raise ValueError('Choose an import type.')
+                if kind == 'waivers' and not waiver_access:
+                    abort(403)
                 upload = request.files.get('file')
                 if not upload:
                     raise ValueError('Choose a file to upload.')
@@ -248,28 +270,33 @@ def register(app, db, models, Account, Booking, current_client, admin_required):
                 batch = Batch(id=secrets.token_hex(32), owner=owner(), kind=kind,
                     filename=(upload.filename or '').replace('\\','/').split('/')[-1][:255], payload=json.dumps(payload),
                     expires_at=datetime.utcnow() + timedelta(hours=24))
-                fields = CLIENT_FIELDS if kind == 'clients' else BOOKING_FIELDS
-                normalized = {re.sub(r'[^a-z0-9]', '', header.lower()): index for index, header in enumerate(payload['headers'])}
-                for key, aliases in {'address': ['addressline1','streetaddress','fulladdress'],
-                                     'city': ['town','towncity'], 'county': ['region','state'],
-                                     'postcode': ['postalcode','zipcode','zip']}.items():
-                    if key not in normalized:
-                        match = next((normalized[alias] for alias in aliases if alias in normalized), None)
-                        if match is not None: normalized[key] = match
-                batch.mapping = json.dumps({key: normalized[re.sub(r'[^a-z0-9]', '', key)] for key, _, _ in fields if re.sub(r'[^a-z0-9]', '', key) in normalized})
+                if kind == 'waivers':
+                    batch.mapping = json.dumps(legacy_waivers.suggested_mapping(payload['headers']))
+                else:
+                    normalized = {re.sub(r'[^a-z0-9]', '', header.lower()): index for index, header in enumerate(payload['headers'])}
+                    for key, aliases in {'address': ['addressline1','streetaddress','fulladdress'],
+                                         'city': ['town','towncity'], 'county': ['region','state'],
+                                         'postcode': ['postalcode','zipcode','zip']}.items():
+                        if key not in normalized:
+                            match = next((normalized[alias] for alias in aliases if alias in normalized), None)
+                            if match is not None: normalized[key] = match
+                    batch.mapping = json.dumps({key: normalized[re.sub(r'[^a-z0-9]', '', key)] for key, _, _ in IMPORT_FIELDS[kind] if re.sub(r'[^a-z0-9]', '', key) in normalized})
                 db.session.add(batch); db.session.commit()
                 return redirect(url_for('admin_record_import_review', batch_id=batch.id))
             except ValueError as problem:
                 flash(str(problem), 'error')
-        return render_template('admin_imports.html', client_csrf=csrf())
+        return render_template('admin_imports.html', client_csrf=csrf(), selected_kind=kind,
+                               can_import_waivers=waiver_access)
 
     @app.route('/admin/imports/<batch_id>', methods=['GET', 'POST'])
     @admin_required
     def admin_record_import_review(batch_id):
         batch = Batch.query.filter_by(id=batch_id, owner=owner()).with_for_update().first_or_404()
+        if batch.kind == 'waivers' and not can_view_waivers():
+            abort(403)
         if batch.state == 'Expired' or batch.expires_at < datetime.utcnow() and batch.state != 'Complete':
             abort(410)
-        fields = CLIENT_FIELDS if batch.kind == 'clients' else BOOKING_FIELDS
+        fields = IMPORT_FIELDS[batch.kind]
         if request.method == 'POST':
             check()
             if batch.state == 'Complete':
@@ -308,20 +335,27 @@ def register(app, db, models, Account, Booking, current_client, admin_required):
             elif action == 'save':
                 if request.form.get('confirm') != 'yes':
                     abort(400)
-                rows = preview(batch)  # Recheck duplicates and validation at save time.
                 selected = set(request.form.getlist('row', type=int))
+                rows = preview(batch, selected)  # Recheck duplicates and validation at save time.
                 if not selected or selected - {row['index'] for row in rows}:
                     flash('Select at least one valid row to import.', 'error')
                 elif any(row['error'] for row in rows if row['index'] in selected):
                     flash('Correct invalid rows in your source file before importing them.', 'error')
                 else:
                     try:
+                        if batch.kind == 'waivers' and not Batch.query.filter_by(id=batch.id, state='Pending').update(
+                                {Batch.state: 'Complete'}):
+                            return redirect(url_for('admin_record_import_review', batch_id=batch.id))
                         for row in rows:
                             if row['index'] not in selected:
                                 continue
                             if row['duplicate']:
                                 batch.skipped += 1; continue
                             values = row['values']
+                            if batch.kind == 'waivers':
+                                db.session.add(legacy_waivers.make_record(LegacyWaiver, batch, row))
+                                batch.imported += 1
+                                continue
                             if batch.kind == 'clients':
                                 item = Account(email=values['email'], first_name=values['first_name'], last_name=values['last_name'], phone=values['phone'], address=values['address'])
                             else:
@@ -358,8 +392,23 @@ def register(app, db, models, Account, Booking, current_client, admin_required):
     @app.get('/admin/imports/template/<kind>')
     @admin_required
     def admin_record_import_template(kind):
-        if kind not in ('clients', 'bookings'):
+        if kind not in IMPORT_FIELDS:
             abort(404)
+        if kind == 'waivers' and not can_view_waivers():
+            abort(403)
         output = StringIO(); writer = csv.writer(output)
-        writer.writerow([key for key, _, _ in CLIENT_FIELDS if kind == 'clients'] if kind == 'clients' else [key for key, _, _ in BOOKING_FIELDS])
+        writer.writerow([key for key, _, _ in IMPORT_FIELDS[kind]])
         return send_file(BytesIO(output.getvalue().encode('utf-8-sig')), mimetype='text/csv', as_attachment=True, download_name=f'{kind}-import-template.csv')
+
+    @app.get('/admin/waivers/legacy')
+    @admin_required
+    def admin_legacy_waivers():
+        query = request.args.get('q', '').replace('\x00', '').strip()[:150]
+        records = LegacyWaiver.query
+        if query:
+            records = records.filter(LegacyWaiver.search_text.contains(query.casefold(), autoescape=True))
+        pagination = records.order_by(LegacyWaiver.id.desc()).paginate(per_page=25, error_out=False)
+        response = app.make_response(render_template('admin_legacy_waivers.html',
+            query=query, records=pagination.items, pagination=pagination, fields=legacy_waivers.FIELDS))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response

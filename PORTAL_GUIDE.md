@@ -126,6 +126,14 @@ zero. Imported estimates are not payments received. No notification emails or
 consent confirmations are created; original signatures may be copied but remain
 unverified. Imported clients still verify their email when signing in.
 
+For older waivers, choose **Legacy waivers** and upload an XLSX or CSV with one
+waiver per row. Match the columns the old form collected and review the rows
+before saving. Each row needs at least one mapped value. Missing fields display
+as **Not recorded**. The import keeps the populated source columns, including
+any original references and signing dates. Find saved records under
+**Clients & rewards → Legacy waivers**. These are for historical lookup.
+Current waiver status, check-in and loyalty use waivers signed through the app.
+
 Review accepted bookings carefully because they reserve calendar space. Import
 previews are private to the uploading admin session, expire after 24 hours, and
 their staged contents are cleared when imported or when expired batches are

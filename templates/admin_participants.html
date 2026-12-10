@@ -20,9 +20,10 @@ Participants | CL Paints
             <p>View participants recorded through CL Paints waivers.</p>
         </div>
 
-        <a class="btn" href="{{ url_for('admin_archived_waivers') }}">
-            Archived Waivers
-        </a>
+        <div class="client-action-row">
+            <a class="btn" href="{{ url_for('admin_archived_waivers') }}">Archived Waivers</a>
+            <a class="btn" href="{{ url_for('admin_legacy_waivers') }}">Legacy waivers</a>
+        </div>
     </div>
             <!-- WAIVER STATISTICS -->
     <section class="stats" id="participantStats">

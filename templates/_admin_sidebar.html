@@ -32,6 +32,7 @@
             ('Staff & permissions', 'pos_staff_manage', 'Staff accounts & permissions', current == 'pos_staff_manage'),
             ('Clients & rewards', 'admin_clients', 'Clients', current in ['admin_clients','admin_client_profile']),
             ('Clients & rewards', 'admin_participants', 'Participants', current in ['admin_participants', 'admin_waivers', 'admin_archived_waivers', 'admin_waiver_detail']),
+            ('Clients & rewards', 'admin_legacy_waivers', 'Legacy waivers', current == 'admin_legacy_waivers'),
             ('Clients & rewards', 'admin_rewards', 'Rewards', current == 'admin_rewards' or current.startswith('rewards.')),
             ('Clients & rewards', 'loyalty.check_in', 'Loyalty visits & check-in', current == 'loyalty.check_in'),
             ('Messages & enquiries', 'admin_notification_centre', 'Activity & notifications', current == 'admin_notification_centre'),
