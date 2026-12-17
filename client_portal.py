@@ -13,6 +13,7 @@ from flask import Blueprint, render_template, request, session, redirect, url_fo
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from email_validator import validate_email, EmailNotValidError
+from portal_passkeys import remember_passkey_return
 
 
 def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, settings, send_email,
@@ -59,6 +60,7 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
         def wrapped(*args, **kwargs):
             account = current_account()
             if account is None:
+                remember_passkey_return('client')
                 return redirect(url_for('client.login'))
             return view(account, *args, **kwargs)
         return wrapped

@@ -214,8 +214,10 @@ class PortalPasskeysTest(unittest.TestCase):
         self.assertIn('/account/passkeys/owner?return_to_app=1',result.get_json()['next'])
         self.assertEqual(self.client.get(result.get_json()['next'],base_url=ORIGIN).status_code,200)
 
-    def begin_browser_login(self, role, credential_role=None):
+    def begin_browser_login(self, role, credential_role=None, previous_screen=None, counter=1):
         self.session()
+        if previous_screen:
+            self.assertEqual(self.client.get(previous_screen, base_url=ORIGIN).status_code, 302)
         response=self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':role},headers={'Origin':ORIGIN,'X-Passkey-CSRF':'test-token'})
         self.assertEqual(response.status_code,200,response.data)
         next_url=response.get_json()['next']
@@ -225,7 +227,7 @@ class PortalPasskeysTest(unittest.TestCase):
         app_client=self.client
         self.client=browser
         try:
-            response=self.post(role,'signin','finish',self.assertion(credential_role or role, signin_role=role))
+            response=self.post(role,'signin','finish',self.assertion(credential_role or role, counter=counter, signin_role=role))
             self.assertEqual(response.status_code,200,response.data)
             self.assertIn('/auth/app/redirect?',response.get_json()['next'])
         finally: self.client=app_client
@@ -246,6 +248,24 @@ class PortalPasskeysTest(unittest.TestCase):
                 with self.client.session_transaction(base_url=ORIGIN) as state:
                     self.assertEqual(state.get('pos_staff_id'), self.staff.id if role == 'staff' else None)
                     self.assertEqual(bool(state.get('admin_authenticated')), role == 'owner')
+
+    def test_passkey_returns_to_protected_screen_for_all_roles(self):
+        for role, path in (('client', '/client/bookings?tab=upcoming'),
+                           ('staff', '/admin/bookings?status=Accepted'),
+                           ('owner', '/admin/pos?history_event=unallocated')):
+            with self.subTest(role=role):
+                self.credential_id = f'resume-{role}'.encode()
+                self.register(role)
+                self.session()
+                self.assertEqual(self.client.get(path, base_url=ORIGIN).status_code, 302)
+                signin_role = 'client' if role == 'client' else 'work'
+                result = self.post(signin_role, 'signin', 'finish', self.assertion(role, signin_role=signin_role))
+                self.assertEqual(result.json['next'], path)
+                main.PortalPasskey.AppLogin.query.delete()
+                main.db.session.commit()
+                _, ticket, code = self.begin_browser_login(signin_role, credential_role=role, previous_screen=path, counter=2)
+                complete = self.client.get(f'/auth/app/complete?ticket={ticket.id}&code={code}', base_url=ORIGIN)
+                self.assertEqual(complete.location, path)
 
     def test_common_admin_signin_preserves_role_and_enrolment_boundaries(self):
         self.session('owner')

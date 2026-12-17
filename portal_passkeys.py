@@ -15,6 +15,25 @@ from sqlalchemy.exc import IntegrityError
 DEFAULT_PASSKEY_ORIGIN = 'https://cl-paints-waiver.onrender.com'
 
 
+def remember_passkey_return(area):
+    if request.method != 'GET':
+        return
+    if request.accept_mimetypes and request.accept_mimetypes.best != 'text/html':
+        return
+    destination = request.full_path if request.query_string else request.path
+    if (len(destination) <= 1200 and destination.startswith('/') and not destination.startswith('//')
+            and '\\' not in destination and not any(character.isspace() for character in destination)):
+        session[f'passkey_return_{area}'] = [destination, datetime.utcnow().timestamp()]
+
+
+def passkey_return_destination(role):
+    area = 'client' if role == 'client' else 'admin'
+    saved = session.get(f'passkey_return_{area}')
+    if saved and 0 <= datetime.utcnow().timestamp() - saved[1] < 600:
+        return saved[0]
+    return url_for({'client': 'client.dashboard', 'staff': 'staff_portal_home', 'owner': 'admin_dashboard'}[role])
+
+
 def ensure_schema(db):
     if 'passkey_app_login' in inspect(db.engine).get_table_names():
         columns = {column['name'] for column in inspect(db.engine).get_columns('passkey_app_login')}
@@ -227,9 +246,9 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         scan = session.get('loyalty_scan_token')
         form_id = session.get('native_return_form')
         photo_id = session.get('client_pending_participant_photo')
+        destination = passkey_return_destination(role)
         session.clear()
         if account:
-            destination = url_for('client.dashboard')
             session.update(client_id=account.id,client_signed_in=datetime.now().timestamp(),client_remember=False,client_csrf=secrets.token_urlsafe(32))
             session.permanent=False
             if scan: destination = url_for('loyalty.scan',token=scan)
@@ -239,9 +258,9 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         now = datetime.utcnow().timestamp()
         if role == 'staff':
             session.update(pos_staff_id=staff.id,pos_signed_in_at=now,pos_last_activity=now,client_csrf=secrets.token_urlsafe(32))
-            return redirect(url_for('staff_portal_home'))
+            return redirect(destination)
         session.update(admin_authenticated=True,admin_signed_in_at=now,admin_last_activity=now)
-        return redirect(url_for('admin_dashboard'))
+        return redirect(destination)
 
     def guard(view):
         @wraps(view)
@@ -402,9 +421,9 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
 
         app_ticket_id = session.pop('app_auth_browser_ticket', None)
         pending_setup = session.pop('passkey_setup_request',None)
+        destination = passkey_return_destination(verified_role)
         if account:
             timestamp = datetime.now().timestamp()
-            destination = url_for('client.dashboard')
             photo_id = session.pop('client_pending_participant_photo', None)
             scan = session.pop('loyalty_scan_token', None)
             form_id = session.pop('native_return_form', None)
@@ -424,10 +443,8 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             session.clear()
             if staff:
                 session.update(pos_staff_id=staff.id, pos_last_activity=timestamp, pos_signed_in_at=timestamp)
-                destination = url_for('staff_portal_home')
             else:
                 session.update(admin_authenticated=True, admin_last_activity=timestamp, admin_signed_in_at=timestamp)
-                destination = url_for('admin_dashboard')
         if app_ticket_id:
             ticket = db.session.get(Key.AppLogin, app_ticket_id)
             if ticket and not ticket.consumed and ticket.role == role and ticket.expires > datetime.utcnow():

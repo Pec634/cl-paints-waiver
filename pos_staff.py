@@ -8,6 +8,7 @@ import secrets
 from flask import abort, flash, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
+from portal_passkeys import remember_passkey_return
 from staff_permissions import AREAS, KEYS, SHARED_PRIVATE, permissions, required_area
 
 
@@ -77,6 +78,7 @@ class PosAccess:
             session.clear()
             if request.is_json or request.headers.get('Accept')=='application/json':
                 return {'error':'Your staff session has ended. Sign in with your PIN again.'},401
+            remember_passkey_return('admin')
             login = 'admin_login' if not request.path.startswith('/admin/pos') and 'admin_login' in self.app.view_functions else 'pos_staff_login'
             return redirect(url_for(login,expired=1))
         if request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1':

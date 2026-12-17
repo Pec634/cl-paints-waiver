@@ -67,7 +67,7 @@
         if (enrol && response.getTransports) data.response.transports = response.getTransports();
         stage = 'verifying with portal';
         const {next} = await post(button.dataset.finish, {credential: data, name: container.querySelector('[name="passkey_name"]')?.value});
-        if (autoPrompt) location.replace(next);
+        if (!enrol) location.replace(next);
         else location.assign(next);
       } catch (error) {
         button.hidden = false;

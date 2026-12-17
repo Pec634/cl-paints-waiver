@@ -54,6 +54,7 @@ def admin_required(view_function):
         if not session.get("admin_authenticated"):
             if request.headers.get('Accept') == 'application/json':
                 return {'error':'Your admin session has ended. Sign in again, then retry.'}, 401
+            remember_passkey_return('admin')
             return redirect(url_for("admin_login"))
         now = datetime.utcnow().timestamp()
         previous = session.get('admin_last_activity', now)
@@ -62,6 +63,7 @@ def admin_required(view_function):
             session.pop('admin_last_activity', None)
             if request.headers.get('Accept') == 'application/json':
                 return {'error':'Your admin session has expired. Sign in again, then retry.'}, 401
+            remember_passkey_return('admin')
             return redirect(url_for('admin_login', expired=1))
         if request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1':
             session['admin_last_activity'] = now
@@ -619,6 +621,7 @@ PosRefund = define_refund_model(db)
 from pos_staff import define_models as define_pos_staff_models
 pos_staff_models = define_pos_staff_models(db)
 from portal_passkeys import define_models as define_passkey_models
+from portal_passkeys import remember_passkey_return
 PortalPasskey, PasskeyChallenge = define_passkey_models(db)
 from pos_operations import define_models as define_pos_operation_models
 pos_operation_models = define_pos_operation_models(db)
@@ -1817,6 +1820,7 @@ def booking_request():
     if request.endpoint == 'client_edit_booking':
         account = get_current_client()
         if not account:
+            remember_passkey_return('client')
             return redirect(url_for('client.login'))
         editing_booking = Booking.query.filter(
             Booking.id == request.view_args['booking_id'],
@@ -1857,6 +1861,7 @@ def booking_request():
     saved_draft = None
     if draft_key and not draft_allowed:
         if request.method == 'GET' and not portal_account:
+            remember_passkey_return('client')
             return redirect(url_for('client.login'))
         abort(403)
     if draft_allowed:
@@ -1905,6 +1910,7 @@ def booking_request():
         if repeat_id and portal_account:
             form_data.update(app.extensions['repeat_booking_details'](portal_account, repeat_id))
     elif request.method == 'GET' and request.args.get('repeat'):
+        remember_passkey_return('client')
         return redirect(url_for('client.login'))
     if request.method == 'GET' and request.args.get('preferred_date') and not request.args.get('repeat'):
         try:
