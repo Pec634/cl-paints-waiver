@@ -1,0 +1,54 @@
+{% from '_admin_calendar_details.html' import status_class, event_title with context %}
+{% set search = calendar_query or none %}
+{% set search_page = calendar_search_page if calendar_search_page > 1 else none %}
+{% set month_label = month.strftime('%B %Y') %}
+<section class="panel" id="calendar-booking-search" aria-labelledby="calendar-booking-search-title">
+  <div class="calendar-bookings-heading">
+    <h2 id="calendar-booking-search-title">Bookings by date</h2>
+    {% if can_open_bookings %}<a class="btn small" href="{{ url_for('admin_bookings') }}">All bookings</a>{% endif %}
+  </div>
+  <form class="portal-filter" method="get" action="{{ url_for('admin_calendar') }}">
+    <input type="hidden" name="month" value="{{ selected_month }}">
+    <label>Search bookings across months
+      <input type="search" name="q" value="{{ search or '' }}" placeholder="Name, email, reference, event, venue or date" maxlength="150">
+    </label>
+    <button class="btn primary" type="submit">Search</button>
+    {% if search %}<a class="btn" href="{{ url_for('admin_calendar', month=selected_month) }}">Clear search</a>{% endif %}
+  </form>
+  {% if calendar_matches %}
+  <p role="status">
+    {{ calendar_search_total }}{% if search %} matching{% endif %} booking {{ 'date' if calendar_search_total == 1 else 'dates' }}{% if not search %} in {{ month_label }}{% endif %}
+  </p>
+  <div class="calendar-booking-list" tabindex="0" role="region" aria-label="{{ 'Matching booking dates' if search else 'Booking dates in ' ~ month_label }}">
+    {% for match in calendar_matches %}
+    {% set result = match.row %}
+    {% set venue = result.event.get('event_address', result.booking.event_address) %}
+    <article class="client-record" data-calendar-booking-result="{{ result.booking.id }}">
+      <h3>{{ event_title(result) }}</h3>
+      <div>
+        <time datetime="{{ result.start.isoformat(timespec='minutes') }}">{{ result.start.strftime('%a %d %b %Y %H:%M') }}</time>–{{ result.end.strftime('%H:%M') }} (UK time)
+        {% if venue %} &middot; {{ venue }}{% endif %}
+      </div>
+      <div>{{ result.booking.public_reference }} <strong class="calendar-status calendar-status--{{ status_class(result) }}">{{ result.booking.status }}</strong></div>
+      <div class="calendar-booking-actions">
+        {% if can_open_bookings %}<a class="btn small" href="{{ url_for('admin_booking_detail', booking_id=result.booking.id) }}">View booking</a>{% endif %}
+        {% if 1900 <= result.start.year <= 2100 %}
+        <a class="btn small" href="{{ url_for('admin_calendar', month=result.start.strftime('%Y-%m'), q=search, search_page=search_page, _anchor='calendar-booking-' ~ result.booking.id ~ '-' ~ result.day) }}">Show on calendar</a>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% if calendar_search_pages > 1 %}
+  <nav class="calendar-booking-pages" aria-label="Booking pages">
+    {% if calendar_search_page > 1 %}<a class="btn small" href="{{ url_for('admin_calendar', month=selected_month, q=search, search_page=calendar_search_page - 1, _anchor='calendar-booking-search') }}">Previous results</a>{% endif %}
+    <span>Page {{ calendar_search_page }} of {{ calendar_search_pages }}</span>
+    {% if calendar_search_page < calendar_search_pages %}<a class="btn small" href="{{ url_for('admin_calendar', month=selected_month, q=search, search_page=calendar_search_page + 1, _anchor='calendar-booking-search') }}">Next results</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% elif search %}
+  <p role="status">No calendar bookings match your search.</p>
+  {% else %}
+  <p role="status">No bookings in {{ month_label }}. Search or select another month.</p>
+  {% endif %}
+</section>

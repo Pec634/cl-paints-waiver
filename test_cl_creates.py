@@ -96,6 +96,28 @@ class CreatesTest(unittest.TestCase):
             self.client.post('/cl-creates', data=data)
             self.assertEqual(self.Order.query.count(), 0)
 
+    def test_rejected_order_restores_both_headband_designs(self):
+        data = self.form()
+        data.update(product=['custom', str(self.product.id)], wording=['TEAM BLUE', 'RAINBOW'],
+                    word_shape=['Heart', ''], quantity=['2', '3'], colour=['Blue', 'Pink'],
+                    letter_finish=['Plain', 'Glitter'], glitter_colour=['', 'Silver'],
+                    word_colour_1=['Red', 'Gold'], custom_order_declaration='')
+        response = self.client.post('/cl-creates', data=data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.Order.query.count(), 0)
+        saved_lines = response.data.split(b'id="creates-lines">', 1)[1].split(b'</div>\n<template', 1)[0]
+        first, second = saved_lines.split(b'<fieldset class="creates-line">')[1:]
+        for line, expected in (
+            (first, (b'value="TEAM BLUE"', b'value="2"', b'value="Heart" selected', b'value="Red" selected')),
+            (second, (b'value="RAINBOW"', b'value="3"', b'value="Silver" selected', b'value="Gold" selected',
+                      f'value="{self.product.id}" selected'.encode())),
+        ):
+            for marker in expected:
+                self.assertIn(marker, line)
+        data['custom_order_declaration'] = 'yes'
+        self.assertEqual(self.client.post('/cl-creates', data=data).status_code, 302)
+        self.assertEqual(len(self.Order.query.one().items), 2)
+
     def test_admin_manages_colours_and_glitter_letter_choices(self):
         token = self.admin_token()
         path = '/admin/cl-creates/colours'

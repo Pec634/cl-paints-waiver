@@ -6,7 +6,7 @@ import secrets
 import hashlib
 from zoneinfo import ZoneInfo
 from email_validator import EmailNotValidError, validate_email
-from flask import abort, flash, redirect, render_template, request, session, url_for, send_file, jsonify
+from flask import abort, flash, make_response, redirect, render_template, request, session, url_for, send_file, jsonify
 from itsdangerous import Signer
 from sqlalchemy.exc import IntegrityError
 from native_form_fields import parse_fields, field_answers
@@ -75,6 +75,21 @@ def available(form, now=None):
 
 def answers(form, submitted, uploads=None):
     return field_answers(form, submitted, uploads)
+
+
+def photo_participants(form_values):
+    try:
+        people = json.loads(form_values.get('participants') or '[]')
+    except ValueError:
+        return []
+    if not isinstance(people, list):
+        return []
+    return [
+        dict(name=person['name'][:150] if isinstance(person.get('name'), str) else '',
+             description=person['description'][:300] if isinstance(person.get('description'), str) else '',
+             consent=person.get('consent') is True)
+        for person in people[:20] if isinstance(person, dict)
+    ]
 
 
 def register(app,db,models,Account,Booking,current_client,admin_required,send_email,Waiver):
@@ -429,6 +444,16 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
         db.session.delete(form)
         return True
 
+    def display_form(form, token, guest_giveaway, *, error=None):
+        response = make_response(render_template(
+            'native_form.html', form=form, fields=json.loads(form.fields_json),
+            csrf=csrf(), submission_token=token, guest_giveaway=guest_giveaway,
+            submission_error=error,
+            participants=photo_participants(request.form) if error and form.kind == 'photo' else [],
+        ))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+
     @app.get('/forms/<int:form_id>')
     def native_form_open(form_id):
         form=db.get_or_404(Form,form_id)
@@ -444,9 +469,8 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
             session['native_return_form']=form.id
             return redirect(url_for('client.login'))
         workflows['track'](form);db.session.commit()
-        return render_template('native_form.html',form=form,fields=json.loads(form.fields_json),csrf=csrf(),
-            guest_giveaway=guest_giveaway,
-            submission_token=session.setdefault('native_form_'+str(form.id),secrets.token_urlsafe(32)))
+        token = session.setdefault(f'native_form_{form.id}', secrets.token_urlsafe(32))
+        return display_form(form, token, guest_giveaway)
 
     @app.post('/forms/<int:form_id>')
     def native_form_submit(form_id):
@@ -566,8 +590,8 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
             else:
                 flash('This entry has already been received. Giveaway entry is limited to one per account per giveaway.','error')
         except ValueError as error:
-            db.session.rollback();flash(str(error),'error')
-            return render_template('native_form.html',form=form,fields=json.loads(form.fields_json),csrf=csrf(),submission_token=token,guest_giveaway=guest_giveaway)
+            db.session.rollback()
+            return display_form(form, token, guest_giveaway, error=str(error))
         return redirect(url_for('native_form_open',form_id=form.id))
 
     @app.get('/client/form-submissions/<int:submission_id>')

@@ -442,7 +442,7 @@
 .pos-main .pos-waiver-dropdown .pos-waiver{padding:12px 0}
 .pos-waiver-name{display:block;font-size:1rem}
 .pos-waiver mark{background:#ffe3a0;color:#493100;border-radius:3px;padding:1px 3px}
-.pos-waiver[data-consent-status]:not([data-consent-status=Valid]){border-left:4px solid #bd3654;padding-left:12px!important}
+.pos-waiver[data-consent-status]:not([data-consent-status=Valid]):not([data-consent-status="Expiring Soon"]){border-left:4px solid #bd3654;padding-left:12px!important}
 .pos-consent-warning{color:#92233d;font-weight:700}
 .pos-main .pos-paint-people{min-inline-size:0;border:0;padding:0;margin:8px 0}
 .pos-paint-people legend{padding:0;font-size:.82rem;font-weight:700}

@@ -91,7 +91,7 @@ class ClientPortalTest(unittest.TestCase):
         admin = main.app.test_client()
         with admin.session_transaction() as state:
             state['admin_authenticated'] = True
-        for admin_path in ('/admin/bookings', f'/admin/bookings/{booking.id}/event-pack'):
+        for admin_path in (f'/admin/bookings/{booking.id}', f'/admin/bookings/{booking.id}/event-pack'):
             markup = admin.get(admin_path).data
             self.assertIn(b'1 of 2 complete', markup)
             self.assertIn(b'<strong>Complete</strong>', markup)
@@ -363,10 +363,11 @@ class ClientPortalTest(unittest.TestCase):
         self.assertEqual(main.ClientAccount.query.one().address, '10\nAbbey Road\nLondon\nNW10 7TR\nUnited Kingdom')
         with patch.object(main, 'send_client_email', return_value=True) as send:
             self.client.post('/client/contact', data={'csrf_token': self.csrf(), 'subject': 'Booking help', 'message': 'Please help.'})
-        self.assertEqual(send.call_args.args[0], main.get_business_settings()['contact_email'])
-        self.assertIn('client@example.com', send.call_args.args[2])
-        self.assertIn('Please help.', send.call_args.args[2])
-        self.assertIn('#enquiry-', send.call_args.args[2])
+        recipient, _, notification = send.call_args_list[0].args
+        self.assertEqual(recipient, main.get_business_settings()['contact_email'])
+        self.assertIn('client@example.com', notification)
+        self.assertIn('Please help.', notification)
+        self.assertIn('#enquiry-', notification)
         self.assertEqual(main.ClientEnquiry.query.count(), 1)
         self.assertEqual(self.client.post('/client/logout', data={}).status_code, 400)
 
@@ -407,7 +408,7 @@ class ClientPortalTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'value="client@example.com" readonly', page.data)
         self.assertIn(b'/api/waivers/account', page.data)
-        self.assertIn(b'without selecting an event', page.data)
+        self.assertIn(b'Your face painting waiver', page.data)
         self.assertEqual(main.Event.query.count(), 0)
         data = dict(responsible_first_name='Test', responsible_last_name='Client', responsible_email='someone@example.com',
             signature_text='Test Client', liability_acknowledged=True, responsible_authority=True,
@@ -443,13 +444,33 @@ class ClientPortalTest(unittest.TestCase):
         self.assertIn(b'value="business" selected', page)
         self.assertIn(b'value="Dr" selected', page)
         self.assertIn(b'value="yes" required checked', page)
-        self.assertIn(b'id="ethnicityGroup" disabled', page)
-        self.assertIn(b'name="religion" disabled', page)
+        self.assertNotIn(b'name="ethnicity"', page)
+        self.assertNotIn(b'name="religion"', page)
+        profile_page = self.client.get('/client/account').data
+        self.assertNotIn(b'name="ethnicity"', profile_page)
+        self.assertNotIn(b'name="religion"', profile_page)
         self.assertIn(b'value="Example Events Ltd"', self.client.get('/client/account').data)
         self.assertEqual(self.client.post('/client/account', data=dict(data, business_name='Updated Events Ltd')).status_code, 302)
         self.assertIn(b'value="Updated Events Ltd"', self.client.get('/booking').data)
         self.assertEqual(self.client.post('/client/account', data=dict(data, business_name='')).status_code, 302)
         self.assertNotIn(b'Updated Events Ltd', self.client.get('/booking').data)
+
+    def test_private_booking_profile_keeps_legacy_details_without_asking_again(self):
+        account = self.signup()
+        historical = dict(ethnicity='Legacy group', ethnicity_detail='Legacy background', religion='Legacy response')
+        billing_details = {**historical, 'address_property': '5', 'address_street': 'High Street',
+                           'address_city': 'London', 'address_postcode': 'SW1A 1AA',
+                           'address_country': 'United Kingdom'}
+        saved = main.ClientBillingAddress(client_id=account.id, details=billing_details)
+        main.db.session.add(saved)
+        main.db.session.commit()
+        self.assertEqual(self.client.get('/client/account').status_code, 200)
+        profile = {key: value for key, value in billing_details.items() if key not in historical}
+        profile.update(csrf_token=self.csrf(), first_name='Test', last_name='Client', phone='+447911123456',
+                       date_of_birth='1990-01-01', client_type='individual')
+        self.assertEqual(self.client.post('/client/account', data=profile).status_code, 302)
+        for key, value in historical.items():
+            self.assertEqual(saved.details[key], value)
 
     def test_client_calendar_does_not_expose_booking_information(self):
         self.booking('secret@example.com', status='Accepted', first_name='SECRET PERSON', event_address='SECRET VENUE')
@@ -533,10 +554,11 @@ class ClientPortalTest(unittest.TestCase):
                 'subject': 'Booking help', 'message': 'Please help.'})
             self.assertEqual(response.status_code, 302)
             self.assertEqual(main.ClientEnquiry.query.count(), 1)
-            send.assert_called_once()
+            self.assertEqual(send.call_args_list[0].args[0], main.get_business_settings()['contact_email'])
+            sent = send.call_count
             self.client.post('/client/contact', data={'csrf_token': self.csrf(),
                 'subject': 'Duplicate', 'message': 'Please help.'})
-            send.assert_called_once()
+            self.assertEqual(send.call_count, sent)
 
 
 if __name__ == '__main__':

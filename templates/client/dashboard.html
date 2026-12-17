@@ -1,18 +1,12 @@
 {% extends 'client/base.html' %}
 {% block content %}
-{% include 'client/_giveaway_countdown.html' %}
 <header class="top client-welcome client-home-welcome">
   <div>
     <h1>Hello, {{ client_account.first_name }}!</h1>
-    <div class="client-action-row">
-      <a class="btn primary" href="{{ url_for('booking_request') }}">Request a booking</a>
-      <a class="btn" href="{{ url_for('loyalty.new_waiver') }}">Complete a waiver</a>
-    </div>
   </div>
   <div class="client-welcome-art" aria-hidden="true"><img src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="" width="88" height="88"></div>
 </header>
 
-{% include 'client/_booking_drafts.html' %}
 <div class="client-home-priority">
   {% with compact_steps=true %}{% include '_portal_next_steps.html' %}{% endwith %}
   <section class="panel client-home-event">
@@ -32,9 +26,16 @@
     {% endif %}
   </section>
 </div>
+<div class="client-action-row">
+  <a class="btn" href="{{ url_for('booking_request') }}">Request a booking</a>
+  <a class="btn" href="{{ url_for('loyalty.new_waiver') }}">Complete a waiver</a>
+</div>
+{% include 'client/_booking_drafts.html' %}
+{% include 'client/_giveaway_countdown.html' %}
 
 <div class="client-summary client-home-summary">
   <a class="panel" href="{{ url_for('client.bookings') }}"><strong>{{ pending }}</strong><span>Requests awaiting review</span></a>
+  {% if awaiting_payment %}<a class="panel" href="{{ url_for('client_payments') }}"><strong>{{ awaiting_payment }}</strong><span>Awaiting payment</span></a>{% endif %}
   <a class="panel" href="{{ url_for('client.rewards') }}"><strong>{{ rewards|selectattr('status', 'equalto', 'earned')|list|length }}</strong><span>Rewards available</span></a>
 </div>
 

@@ -14,7 +14,7 @@
 <h3>Staff already selected</h3>
 {% for assignment in assignments.values() if assignment.enabled and assignment.event_key.startswith('b:' ~ assign_booking.id ~ ':') %}<p>{{ staff_map[assignment.staff_id].name }} &middot; {{ assignment.event_date }} &middot; {{ assignment.event_name }}</p>{% else %}<p>No staff selected for this booking yet.</p>{% endfor %}
 <details><summary>Add a new staff member</summary><form method="post" class="client-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="staff"><label>Staff name<input name="name" maxlength="120" required></label><div><button class="btn">Create staff &amp; personal clocking link</button></div></form></details>
-<p><a class="btn primary" href="{{ url_for('admin_bookings', _anchor='booking-' ~ assign_booking.id) }}">Done &mdash; back to booking</a></p>
+<p><a class="btn primary" href="{{ url_for('admin_booking_detail', booking_id=assign_booking.id) }}">Done &mdash; back to booking</a></p>
 </section><script src="{{ url_for('static',filename='operational-sheets.js') }}" defer></script>
 {% endif %}
 <section class="panel" id="working-now"><h2>Working now</h2><p>Refresh this page for the latest clocking records.</p>

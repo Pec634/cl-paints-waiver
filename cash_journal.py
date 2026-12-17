@@ -67,12 +67,15 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
     def position():
         physical = []
         checks = latest_checks()
+        first_closed_ids = (db.session.query(db.func.min(Cashup.id)).filter_by(phase='Closed')
+                            .group_by(Cashup.booking_id, Cashup.event_index, Cashup.event_date))
+        first_closings = {(row.booking_id, row.event_index, row.event_date): (row.recorded_at, row.id)
+                          for row in Cashup.query.filter(Cashup.id.in_(first_closed_ids))}
         for row in checks:
             if row.phase != 'Closed' or row.values.get('no_cash_handled'):
                 continue
-            first = Cashup.query.filter_by(booking_id=row.booking_id, event_index=row.event_index,
-                event_date=row.event_date, phase='Closed').order_by(Cashup.id).first()
-            physical.append((first.recorded_at, first.id, row))
+            first_at, first_id = first_closings[row.booking_id, row.event_index, row.event_date]
+            physical.append((first_at, first_id, row))
         baseline = max(physical, key=lambda item: (item[0], item[1])) if physical else None
         opening = Movement.query.filter_by(kind='opening').order_by(Movement.id).first()
         if baseline:
@@ -90,12 +93,14 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
         if at is not None:
             moves = moves.filter(Movement.recorded_at > at)
         applied = []
+        till_changed = False
         for movement in moves.order_by(Movement.id).all():
             if till is None:
                 raise ValueError('Record initial cash counts before adding transfers.')
             till += movement.amount * ((movement.destination == 'till') - (movement.source == 'till'))
             safe += movement.amount * ((movement.destination == 'safe') - (movement.source == 'safe'))
             applied.append(movement.id)
+            till_changed |= 'till' in (movement.source, movement.destination)
         last = physical_records.order_by(Movement.id.desc()).first()
         version = f'{row.id if row else 0}:{last.id if last else 0}'
         pos_ledger = app.extensions.get('pos_ledger')
@@ -103,7 +108,9 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
         if pos_cash and pos_cash['count']:
             till += pos_cash['amount']
             version += ':pos:'+pos_cash['version']
+            till_changed = True
         return dict(till=till, safe=safe, version=version, movement_ids=applied, baseline=row,
+                    till_changed=till_changed,
                     has_movements=last is not None or bool(pos_cash and pos_cash['count']),
                     active=any(item.phase != 'Closed' for item in checks))
 
@@ -122,7 +129,7 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
         if baseline and baseline.values.get('denominations', {}).get('closing_till') is not None and (not at or baseline.recorded_at > at):
             current = baseline.values['denominations']['closing_till']
             at, source = baseline.recorded_at, 'Event closing till count'
-            fresh = not state['movement_ids'] and not state['active']
+            fresh = not state['till_changed'] and not state['active']
         safe_counts = baseline.values.get('denominations', {}).get('closing_safe') if baseline else None
         safe_fresh = safe_counts is not None and not state['active']
         if safe_fresh and state['movement_ids']:

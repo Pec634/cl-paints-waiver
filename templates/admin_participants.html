@@ -1,4 +1,3 @@
-{% from '_participant_photo_button.html' import photo_button with context %}
 {% extends 'base.html' %}
 
 {% block title %}
@@ -11,7 +10,7 @@ Participants | CL Paints
 
     {% include '_admin_sidebar.html' %}
 
-    <main>
+    <main id="portal-main" tabindex="-1" data-waiver-csrf="{{ waiver_csrf }}">
 
     <div class="top">
         <div>
@@ -52,265 +51,29 @@ Participants | CL Paints
         <div class="panel-heading">
             <div>
                 <h2>Participant Records</h2>
-                <p>Participants recorded on active waiver records.</p>
+                <p>Search signed, archived and imported waivers.</p>
             </div>
         </div>
 
-        <div class="waiver-tools">
-
-            <select id="participantSearchType">
-                <option value="name">Name</option>
-                <option value="event">Event</option>
-                <option value="reference">Waiver Reference</option>
-            </select>
-
-            <input
-                type="search"
-                id="participantSearch"
-                placeholder="Search participants"
-                autocomplete="off"
-            >
-
-        </div>
+        <form id="participantSearchForm" class="portal-filter" method="get" action="{{ url_for('admin_participants') }}">
+            <label>
+                Search waivers
+                <input type="search" id="participantSearch" name="q" value="{{ q or '' }}"
+                       placeholder="Name, email, event, date or reference" autocomplete="off" maxlength="150">
+            </label>
+            <button class="btn primary" type="submit">Search</button>
+        </form>
+        <p id="participantSearchStatus" role="status" hidden></p>
 
         <div class="participant-folders" id="participantFolders">
-        {% if event_groups %}
-            {% for event_id, group in event_groups.items() %}
-            <details class="participant-folder" data-event="{{ event_id|tojson|forceescape }}">
-                <summary>
-                    <span class="participant-folder-title">
-                        <strong>{{ group["event"] }}</strong>
-                        <span>{{ group["event_date"] or "Date not set" }}</span>
-                    </span>
-                    <span class="participant-folder-count">
-                        {{ group["participants"]|length }} participants
-                    </span>
-                </summary>
-
-                <div class="table-wrap">
-                    <table class="waiver-table">
-                        <thead>
-                            <tr>
-                                <th>Name</th>
-                                <th>Age</th>
-                                <th>Event</th>
-                                <th>Waiver Reference</th>
-                                <th>Waiver Date</th>
-                                <th>Status</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for participant in group["participants"] %}
-                            <tr class="participant-row">
-                                <td data-label="Name">
-                                    <strong>
-                                        {{ participant.first_name }}
-                                        {{ participant.last_name }}
-                                    </strong>
-                                </td>
-                                <td data-label="Age">{{ participant.age }}</td>
-                                <td data-label="Event">{{ participant.waiver.event_name }}</td>
-                                <td data-label="Waiver Reference">{{ participant.waiver.waiver_reference }}</td>
-                                <td data-label="Waiver Date">{{ participant.waiver.signed_date.strftime("%d/%m/%Y") }}</td>
-                                <td data-label="Status">{{ participant.waiver.status }}</td>
-                                <td data-label="Action">
-                                    <div class="participant-actions">{{ photo_button(participant, true) }}
-                                        <a
-                                            class="btn small"
-                                            href="{{ url_for('admin_waiver_detail', waiver_id=participant.waiver.id) }}"
-                                        >
-                                            View Waiver
-                                        </a>
-                                        <button
-                                            type="button"
-                                            class="btn small archive-btn"
-                                            data-waiver-id="{{ participant.waiver.id }}"
-                                            data-waiver-reference="{{ participant.waiver.waiver_reference }}"
-                                        >
-                                            Archive Waiver
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="btn small delete-waiver-btn"
-                                            data-waiver-id="{{ participant.waiver.id }}"
-                                            data-waiver-reference="{{ participant.waiver.waiver_reference }}"
-                                        >
-                                            Delete Waiver
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </details>
-            {% endfor %}
-        {% else %}
-        <p class="participant-empty">No participants have been recorded yet.</p>
-        {% endif %}
+            {% include '_participant_waiver_browser.html' %}
         </div>
     </section>
 
 </main>
 
-<script>
-document.addEventListener("DOMContentLoaded", () => {
-    const searchInput =
-        document.getElementById("participantSearch");
+<script src="{{ url_for('static', filename='participant-search.js') }}" defer></script>
 
-    const searchType =
-        document.getElementById("participantSearchType");
-
-    const container = document.getElementById("participantFolders");
-
-    if (!searchInput || !searchType) {
-        return;
-    }
-
-    function filterParticipants() {
-        const searchValue =
-            searchInput.value.trim().toLowerCase();
-
-        const selectedType =
-            searchType.value;
-
-        container.querySelectorAll(".participant-folder").forEach((folder) => {
-            const rows = folder.querySelectorAll(".participant-row");
-            let hasVisibleRows = false;
-
-            rows.forEach((row) => {
-                const cells = row.querySelectorAll("td");
-                const columnIndex = {
-                    name: 0,
-                    event: 2,
-                    reference: 3
-                }[selectedType];
-                const textToSearch =
-                    cells[columnIndex].textContent.toLowerCase();
-                const matches = textToSearch.includes(searchValue);
-
-                row.hidden = !matches;
-                hasVisibleRows = hasVisibleRows || matches;
-            });
-
-            folder.hidden = !hasVisibleRows;
-
-            if (searchValue && hasVisibleRows) {
-                folder.open = true;
-            }
-        });
-    }
-
-    let refreshing = false;
-    let lastRecords;
-    async function refreshParticipants() {
-        if (document.hidden || refreshing || container.querySelector('dialog[open]')) return;
-        refreshing = true;
-        try {
-            const response = await fetch(location.href, {cache: 'no-store', headers: {'X-Portal-Refresh': '1'}});
-            if (!response.ok || response.redirected) return;
-            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-            const incoming = page.getElementById('participantFolders');
-            const stats = page.getElementById('participantStats');
-            if (!incoming || !stats || container.querySelector('dialog[open]')) return;
-            document.getElementById('participantStats').innerHTML = stats.innerHTML;
-            if (incoming.innerHTML === lastRecords || container.contains(document.activeElement)) return;
-            lastRecords = incoming.innerHTML;
-            const open = new Set([...container.querySelectorAll('details[open]')].map(folder => folder.dataset.event));
-            incoming.querySelectorAll('details').forEach(folder => { folder.open = open.has(folder.dataset.event); });
-            container.replaceChildren(...incoming.children);
-            filterParticipants();
-            document.dispatchEvent(new Event('participant-records-refreshed'));
-        } catch (_) {
-            // The next refresh can recover from an interrupted connection.
-        } finally {
-            refreshing = false;
-        }
-    }
-    lastRecords = container.innerHTML;
-    setInterval(refreshParticipants, 3000);
-
-    searchInput.addEventListener(
-        "input",
-        filterParticipants
-    );
-
-    searchType.addEventListener(
-        "change",
-        filterParticipants
-    );
-});
-</script>
-
-<script>
-document.getElementById('participantFolders').addEventListener("click", async event => {
-    const button = event.target.closest('.archive-btn');
-    if (!button) return;
-        const waiverId = button.dataset.waiverId;
-        const waiverReference = button.dataset.waiverReference;
-
-        const confirmed = confirm(
-            `Archive waiver ${waiverReference}?\n\n` +
-            "This will remove the waiver and its participants from the active Participants list. " +
-            "The record will remain available in Archived Waivers."
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
-        try {
-            const response = await fetch(`/admin/waivers/${waiverId}/archive`, {
-                method: "POST"
-            });
-
-            const result = await response.json();
-
-            if (!response.ok || !result.success) {
-                throw new Error(result.error || "Unable to archive waiver.");
-            }
-
-            window.location.reload();
-        } catch (error) {
-            alert(error.message);
-        }
-});
-
-document.getElementById('participantFolders').addEventListener("click", async event => {
-    const button = event.target.closest('.delete-waiver-btn');
-    if (!button) return;
-        const waiverId = button.dataset.waiverId;
-        const waiverReference = button.dataset.waiverReference;
-
-        const confirmation = prompt(
-            `PERMANENTLY DELETE waiver ${waiverReference}?\n\n` +
-            "This will permanently delete the waiver and all participants attached to it.\n\n" +
-            "This cannot be undone.\n\n" +
-            "Type DELETE to continue."
-        );
-
-        if (confirmation !== "DELETE") {
-            return;
-        }
-
-        try {
-            const response = await fetch(`/admin/waivers/${waiverId}/delete`, {
-                method: "POST"
-            });
-
-            const result = await response.json();
-
-            if (!response.ok || !result.success) {
-                throw new Error(result.error || "Unable to delete waiver.");
-            }
-
-            window.location.reload();
-        } catch (error) {
-            alert(error.message);
-        }
-});
-</script>
+<script src="{{ url_for('static', filename='waiver-admin-actions.js') }}" defer></script>
 
 {% endblock %}

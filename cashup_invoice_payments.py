@@ -8,16 +8,41 @@ from zoneinfo import ZoneInfo
 from flask import abort, flash, redirect, request, session, url_for
 from sqlalchemy.exc import IntegrityError
 from booking_cashup import OPEN_FIELDS, CLOSE_FIELDS, money
+from payment_workflow import BOOKING_RECEIPT_METHODS, BOOKING_RECEIPT_REFERENCE_LIMIT, booking_receipt_reference
+
+CASHUP_AMOUNT_FIELDS = {'Cash': 'invoice_new_cash', 'SumUp': 'invoice_new_card', 'Bank transfer': 'invoice_new_bank'}
+
+def define_allocation_model(db):
+    class CashReceiptAllocation(db.Model):
+        payment_entry_id = db.Column(db.Integer, db.ForeignKey('payment_entry.id', ondelete='CASCADE'), primary_key=True)
+        cashup_id = db.Column(db.Integer, db.ForeignKey('booking_cashup.id', ondelete='CASCADE'), nullable=False, index=True)
+
+    return CashReceiptAllocation
 
 
-def register(app, db, Cashup, Booking, Entry, schedule, admin_required):
+def backfill_allocations(db, Cashup, Entry, Allocation):
+    """Keep archived cash sheet revisions and index each historical allocation once."""
+    known = set(db.session.scalars(db.select(Allocation.payment_entry_id)))
+    first_sheet = {}
+    for row in Cashup.query.order_by(Cashup.id).yield_per(200):
+        for identity in row.values.get('invoice_cash_entry_ids', []):
+            if type(identity) is int and identity not in known:
+                first_sheet.setdefault(identity, row.id)
+    identities = list(first_sheet)
+    for offset in range(0, len(identities), 500):
+        existing = db.session.scalars(db.select(Entry.id).where(Entry.id.in_(identities[offset:offset + 500])))
+        db.session.add_all(Allocation(payment_entry_id=identity, cashup_id=first_sheet[identity]) for identity in existing)
+
+
+def register(app, db, Cashup, Booking, Entry, schedule, admin_required, Allocation):
     @app.context_processor
     def invoice_context():
         from staff_permissions import admin_session
         if request.endpoint != 'admin_booking_cashup' or not admin_session():
             return {}
         booking = db.session.get(Booking, request.view_args['booking_id'])
-        return dict(invoice_payment=app.extensions['payment_summary'](booking)) if booking else {}
+        return dict(invoice_payment=app.extensions['payment_summary'](booking),
+            receipt_reference_limit=BOOKING_RECEIPT_REFERENCE_LIMIT) if booking else {}
 
     @app.post('/admin/bookings/<int:booking_id>/cash-up/invoice-payment')
     @admin_required
@@ -44,9 +69,9 @@ def register(app, db, Cashup, Booking, Entry, schedule, admin_required):
             if latest and (latest.phase == 'Closed' or latest.values.get('invoice_reconciled')):
                 raise ValueError('This event payment reconciliation is already saved. Use Payments for later ledger corrections; do not record the same receipt again.')
             checker = request.form.get('invoice_checked_by', '').strip()
-            reference = request.form.get('invoice_reference', '').strip()
-            if not checker or len(checker) > 255 or len(reference) > 255:
-                raise ValueError('Enter the checker name and keep the invoice/reference within 255 characters.')
+            reference = booking_receipt_reference(request.form.get('invoice_reference', ''))
+            if not checker or len(checker) > 255:
+                raise ValueError('Enter the checker name within 255 characters.')
             physical = request.form.get('cash_handled')
             if physical not in ('yes', 'no'):
                 raise ValueError('Choose whether physical cash was handled for this event.')
@@ -55,8 +80,8 @@ def register(app, db, Cashup, Booking, Entry, schedule, admin_required):
             payment_state = request.form.get('invoice_payment_state')
             if payment_state not in ('full', 'partial', 'unpaid', 'not_applicable'):
                 raise ValueError('Choose full payment, partial payment, unpaid or no client invoice expected.')
-            new_amounts = {method: money(request.form.get(field, '0')) for method, field in
-                [('Cash', 'invoice_new_cash'), ('SumUp', 'invoice_new_card'), ('Bank transfer', 'invoice_new_bank')]}
+            new_amounts = {method: money(request.form.get(CASHUP_AMOUNT_FIELDS[method], '0'))
+                           for method in BOOKING_RECEIPT_METHODS}
             added = sum(new_amounts.values(), Decimal(0))
             summary = app.extensions['payment_summary'](booking)
             if added > summary['outstanding']:
@@ -87,14 +112,15 @@ def register(app, db, Cashup, Booking, Entry, schedule, admin_required):
             safe = Decimal(0)
             movement_ids = []
             snapshots = []
+            allocated = set(db.session.scalars(db.select(Allocation.payment_entry_id).where(
+                Allocation.payment_entry_id.in_(ids)))) if ids else set()
             for entry in selected:
                 destination = request.form.get(f'invoice_destination_{entry.id}', 'already_accounted')
                 if destination not in ('already_accounted', 'safe', 'till') or (destination != 'already_accounted' and entry.method != 'Cash'):
                     raise ValueError('Only cash payments can be allocated to the till or safe.')
                 if destination != 'already_accounted':
-                    for previous in Cashup.query.all():
-                        if entry.id in previous.values.get('invoice_cash_entry_ids', []):
-                            raise ValueError('This cash receipt is already allocated on a cash sheet. Do not add it to the safe or till again.')
+                    if entry.id in allocated:
+                        raise ValueError('This cash receipt is already allocated on a cash sheet. Do not add it to the safe or till again.')
                     movement_ids.append(entry.id)
                     if destination == 'safe': safe += entry.amount
                     else: till += entry.amount
@@ -141,6 +167,8 @@ def register(app, db, Cashup, Booking, Entry, schedule, admin_required):
             row = Cashup(booking_id=booking.id, event_index=index, event_date=date, revision=latest.revision+1 if latest else 1,
                 phase='Draft' if latest else 'Closed', data_json=json.dumps(values), recorded_by=checker)
             db.session.add(row)
+            db.session.flush()
+            db.session.add_all(Allocation(payment_entry_id=identity, cashup_id=row.id) for identity in movement_ids)
             db.session.commit()
             flash('Invoice reconciliation saved. Existing payments were not duplicated. New receipts were recorded once.', 'success')
         except (ValueError, KeyError, IntegrityError) as exc:

@@ -407,10 +407,10 @@ class EventMoodboardTest(unittest.TestCase):
         gallery = self.client.get(f'/moodboard/event/{self.event.id}')
         self.assertIn(b'&pound;6.50', gallery.data)
         waiver = self.client.get(f'/waiver/event/{self.event.id}')
-        self.assertIn(b'Large Designs', waiver.data)
+        self.assertIn(f'/moodboard/event/{self.event.id}'.encode(), waiver.data)
         self.assertNotIn(b'Full Face', waiver.data)
         self.assertNotIn(b'Half Face', waiver.data)
-        self.assertIn(b'&pound;6.50', waiver.data)
+        self.assertNotIn(b'&pound;6.50', waiver.data)
 
 
 if __name__ == '__main__':

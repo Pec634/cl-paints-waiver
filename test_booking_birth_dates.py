@@ -8,8 +8,7 @@ from booking_birth_dates import birth_date, ensure_nullable_dob
 class BirthDatesTest(unittest.TestCase):
     def test_business_profile_can_omit_birth_date(self):
         from client_addresses import profile_details
-        values = profile_details(dict(client_type='business', title='Ms', job_title='Manager',
-            date_of_birth='', ethnicity='Prefer not to say', religion='Prefer not to say'), {})
+        values = profile_details(dict(client_type='business', title='Ms', job_title='Manager', date_of_birth=''))
         self.assertEqual(values['date_of_birth'], '')
 
     def test_business_optional_individual_required_and_excel_timestamp(self):

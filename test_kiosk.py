@@ -192,6 +192,14 @@ class KioskTest(unittest.TestCase):
         with self.admin.session_transaction() as state:
             form_csrf = state['client_csrf']
             submission_token = state['native_form_'+str(selected.id)]
+        invalid = self.admin.post(f'/forms/{selected.id}', data=dict(csrf_token=form_csrf,
+            submission_token=submission_token, guest_first_name='Guest', guest_last_name='Customer',
+            guest_email=self.fixture.account.email))
+        self.assertEqual(invalid.status_code, 200)
+        self.assertIn(b'value="Guest"', invalid.data)
+        self.assertIn(b'value="Customer"', invalid.data)
+        self.assertIn(self.fixture.account.email.encode(), invalid.data)
+        self.assertEqual(main.native_form_models[1].query.filter_by(form_id=selected.id).count(), 0)
         with patch.object(main, 'send_client_email', return_value=True):
             response = self.admin.post(f'/forms/{selected.id}', data=dict(csrf_token=form_csrf,
                 submission_token=submission_token, agree='yes', guest_first_name='Guest',
@@ -213,6 +221,7 @@ class KioskTest(unittest.TestCase):
     def test_legacy_event_requirement_is_removed_without_losing_sessions(self):
         from kiosk import ensure_schema
         from sqlalchemy import text, inspect
+        event_id = self.event.id
         main.db.session.remove()
         with main.db.engine.begin() as connection:
             connection.execute(text('''CREATE TABLE kiosk_session_legacy (
@@ -229,7 +238,7 @@ class KioskTest(unittest.TestCase):
         column = next(c for c in inspect(main.db.engine).get_columns('kiosk_session') if c['name'] == 'event_id')
         self.assertTrue(column['nullable'])
         item = main.db.session.get(main.KioskSession, self.kiosk_id)
-        self.assertEqual(item.event_id, self.event.id)
+        self.assertEqual(item.event_id, event_id)
         self.assertEqual(item.phase, 'signup')
         self.assertEqual(self.admin.get('/kiosk/customer').status_code, 200)
         item.event_id = None; item.choices_json = '{"events": [], "forms": []}'
@@ -263,7 +272,7 @@ class KioskTest(unittest.TestCase):
             signature_text='Kiosk Customer', liability_acknowledged=True, responsible_authority=True, responsible_accuracy=True,
             participants=[dict(first_name='Alex',last_name='Customer',age=8,gender='Gender Neutral')])
         self.assertEqual(self.admin.post('/kiosk/submit',json=data).status_code,400)
-        with patch.object(main.resend.Emails,'send',return_value={}) as send:
+        with patch.object(main, 'RESEND_API_KEY', 'synthetic-test-key'), patch.object(main.resend.Emails,'send',return_value={}) as send:
             response = self.admin.post('/kiosk/submit',json=data,headers={'X-CSRF-Token':item.csrf})
             self.assertEqual(send.call_args.args[0]['to'],[self.fixture.account.email])
         self.assertEqual(response.status_code,200)

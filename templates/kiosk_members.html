@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block body %}
-<main class="kiosk-customer panel">
+<main id="portal-main" tabindex="-1" class="kiosk-customer panel">
   <h1>Who is being painted?</h1><p>These members have a current waiver. Select only the people being painted, then show the next screen to staff.</p>
   {% for category, message in get_flashed_messages(with_categories=true) %}<p role="status">{{ message }}</p>{% endfor %}
   <form class="client-form" method="post" action="{{ url_for('kiosk_confirm_members') }}"><input type="hidden" name="csrf_token" value="{{ item.csrf }}">

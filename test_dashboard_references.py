@@ -59,7 +59,7 @@ class DashboardReferencesTest(unittest.TestCase):
             assert(dropdowns.length>=3,'Dashboard sections are collapsible');
             const counts=document.querySelector('.client-main > .client-summary');
             assert(counts && !counts.closest('details'),'Request and reward counts always visible');
-            assert(counts.previousElementSibling === priority,'Counts follow the priority cards');
+            assert(priority.compareDocumentPosition(counts) & Node.DOCUMENT_POSITION_FOLLOWING,'Counts follow the priority cards');
             const other=dropdowns.find(item=>item!==references);
             other.querySelector('summary').click();
             assert(other.open && !references.open,'Only one secondary section opens at a time');

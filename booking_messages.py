@@ -1,5 +1,5 @@
 """Private booking conversations and dashboard next steps."""
-from datetime import datetime, timedelta
+from datetime import date, datetime
 from io import BytesIO
 import secrets
 from zoneinfo import ZoneInfo
@@ -9,6 +9,8 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from invoice_documents import read_document_upload
+from client_booking_actions import client_booking_action
+from payment_workflow import ACTIVE_PAYMENT_STATUSES
 
 
 def define_model(db):
@@ -35,6 +37,7 @@ def define_attachment_model(db):
 
 def register(app, db, Message, Attachment, Booking, Change, current_client, admin_required):
     signer = URLSafeTimedSerializer(app.secret_key, salt='booking-message')
+    app.jinja_env.globals['client_booking_action'] = client_booking_action
 
     def unread(role, ids=None):
         query = Message.query.filter(Message.sender != role, Message.read_at.is_(None))
@@ -155,84 +158,90 @@ def register(app, db, Message, Attachment, Booking, Change, current_client, admi
     @app.context_processor
     def next_steps():
         endpoint = request.endpoint
-        if endpoint not in ('admin_dashboard', 'admin_bookings', 'client.dashboard', 'client.booking_detail', 'admin_notification_centre', 'client_notification_centre'):
+        if endpoint not in ('admin_dashboard', 'admin_booking_detail', 'client.dashboard', 'client.booking_detail', 'admin_notification_centre', 'client_notification_centre'):
             return {}
-        admin = endpoint in ('admin_dashboard', 'admin_bookings', 'admin_notification_centre')
+        admin = endpoint in ('admin_dashboard', 'admin_booking_detail', 'admin_notification_centre')
         account = None if admin else current_client()
         from staff_permissions import admin_session
         if (admin and not admin_session()) or (not admin and not account):
             return {}
         bookings = Booking.query
-        if not admin:
+        if endpoint == 'admin_booking_detail':
+            bookings = bookings.filter_by(id=request.view_args['booking_id'])
+        elif not admin:
             bookings = bookings.filter(func.lower(Booking.email) == account.email)
         bookings = bookings.order_by(Booking.submitted_at.desc()).all()
         lookup = {b.id: b for b in bookings}
-        counts = dict(unread('admin' if admin else 'client', list(lookup)).with_entities(
-            Message.booking_id, func.count(Message.id)).group_by(Message.booking_id).all())
+        unread_rows = unread('admin' if admin else 'client', list(lookup)).with_entities(
+            Message.booking_id, func.count(Message.id), func.min(Message.created_at)).group_by(Message.booking_id).all()
+        counts = {booking_id: count for booking_id, count, _ in unread_rows}
         context = dict(booking_message_counts=counts)
         if endpoint not in ('admin_dashboard', 'client.dashboard', 'admin_notification_centre', 'client_notification_centre'):
             return context
         rows = []
-        for booking_id, count in counts.items():
+        for booking_id, count, oldest in unread_rows:
             booking = lookup[booking_id]
             rows.append(dict(label=f'{count} unread booking message' + ('s' if count != 1 else ''),
                 detail=booking.public_reference, link=url_for('admin_booking_messages' if admin else
-                    'client_booking_messages', booking_id=booking_id)))
+                    'client_booking_messages', booking_id=booking_id), due=oldest.date(), priority=4))
         if admin:
             for item in Change.query.filter_by(status='Pending').order_by(Change.created_at).all():
                 rows.append(dict(label=f'Review {item.kind} request', detail=f'Booking #{item.booking_id}',
-                    link=url_for('admin_booking_request', request_id=item.id)))
+                    link=url_for('admin_booking_request', request_id=item.id), due=item.created_at.date(), priority=3))
         elif not account.phone or not account.address:
             rows.append(dict(label='Complete your contact details', detail='Add a phone number and address.',
-                             link=url_for('client.account')))
+                             link=url_for('client.account'), priority=4))
         lifecycle = app.extensions.get('booking_lifecycle')
         FollowUp = None
-        if lifecycle:
-            _, Proposal, FollowUp = lifecycle['models']
-            if not admin:
-                for proposal in Proposal.query.filter(Proposal.booking_id.in_(list(lookup)), Proposal.status == 'Pending').order_by(Proposal.created_at).all():
-                    if proposal.display_status == 'Pending':
-                        rows.append(dict(label='Review a replacement date', detail=lookup[proposal.booking_id].public_reference,
-                            link=url_for('client.booking_detail', booking_id=proposal.booking_id) + '#date-proposals'))
-                for followup in FollowUp.query.filter(FollowUp.booking_id.in_(list(lookup)), FollowUp.requested_at.isnot(None), FollowUp.responded_at.is_(None)).all():
-                    rows.append(dict(label='Share event feedback', detail=lookup[followup.booking_id].public_reference,
-                        link=url_for('client_booking_feedback', booking_id=followup.booking_id)))
+        active = [booking for booking in bookings if booking.status in ACTIVE_PAYMENT_STATUSES]
+        payments = app.extensions['booking_payment_summaries'](active)
+        if not admin:
+            proposals, followups, changed = {}, {}, set()
+            if lifecycle:
+                _, Proposal, FollowUp = lifecycle['models']
+                for proposal in Proposal.query.filter(Proposal.booking_id.in_(lookup), Proposal.status == 'Pending').order_by(Proposal.created_at.desc()):
+                    proposals.setdefault(proposal.booking_id, []).append(proposal)
+                followups = {item.booking_id: item for item in FollowUp.query.filter(FollowUp.booking_id.in_(lookup))}
                 BookingChange = app.extensions['portal_booking_change_model']
-                for change in BookingChange.query.filter(BookingChange.booking_id.in_(list(lookup)), BookingChange.acknowledged_at.is_(None)).order_by(BookingChange.created_at).all():
-                    if not any(r.get('change_booking') == change.booking_id for r in rows):
-                        rows.append(dict(label='Review updated booking details', detail=lookup[change.booking_id].public_reference,
-                            link=url_for('client.booking_detail', booking_id=change.booking_id), change_booking=change.booking_id))
-        today = datetime.now(ZoneInfo('Europe/London')).date()
-        for booking in bookings:
-            if booking.status != 'Accepted':
-                continue
-            payment = app.extensions['payment_summary'](booking)
-            balance_due = payment['balance_due']
-            if endpoint == 'admin_dashboard' and balance_due and balance_due < today:
-                # The dashboard lists these bookings under Overdue balances.
-                continue
-            deposit_remaining = min(payment['outstanding'], max(0, payment['deposit'] - payment['paid']))
-            due = None
-            if deposit_remaining and payment['deposit_due'] and payment['deposit_due'] <= today:
-                due = ('Deposit due', deposit_remaining)
-            elif payment['outstanding'] and balance_due and balance_due <= today:
-                due = ('Balance due', payment['outstanding'])
-            if due:
-                rows.append(dict(label=due[0], detail=f'{booking.public_reference} · £{due[1]:.2f}',
-                    link=url_for('admin_payments' if admin else 'client.booking_detail', booking_id=booking.id)))
-        approaching = []
-        for booking in bookings:
-            if booking.status != 'Accepted' or (FollowUp and db.session.get(FollowUp, booking.id)):
-                continue
-            for item in app.extensions['booking_schedule'](booking):
-                try:
-                    day = datetime.fromisoformat(item['date']).date()
-                except (ValueError, KeyError, TypeError):
+                changed = set(db.session.scalars(db.select(BookingChange.booking_id).where(
+                    BookingChange.booking_id.in_(lookup), BookingChange.acknowledged_at.is_(None))))
+            for booking in bookings:
+                action = client_booking_action(booking, payments.get(booking.id), proposals.get(booking.id, ()),
+                                               booking.id in changed, followups.get(booking.id))
+                if action is None:
                     continue
-                if today <= day <= today + timedelta(days=7):
-                    approaching.append((day, booking, item))
-        for day, booking, item in sorted(approaching, key=lambda row: (row[0], row[2].get('start_time', ''))):
-            rows.append(dict(label='Prepare for an approaching event', detail=f'{booking.public_reference} · {day:%d/%m/%Y} · {item.get("start_time", "")}',
-                link=url_for('admin_booking_activity' if admin else 'client.booking_detail', booking_id=booking.id)))
+                if action['kind'] == 'feedback':
+                    link = url_for('client_booking_feedback', booking_id=booking.id)
+                else:
+                    link = url_for('client.booking_detail', booking_id=booking.id, _anchor=action['anchor'])
+                detail = booking.public_reference
+                if 'amount' in action:
+                    detail += f" · £{action['amount']:.2f}"
+                rows.append(dict(label=action['label'], detail=detail, link=link, due=action.get('due'),
+                                 priority=action['priority']))
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        if admin:
+            for booking in active:
+                if booking.status == 'Under Review':
+                    continue
+                payment = payments[booking.id]
+                deposit = min(payment['outstanding'], max(0, min(payment['total'], payment['deposit']) - payment['paid']))
+                balance_due, deposit_due = payment['balance_due'], payment['deposit_due']
+                if not payment['outstanding']:
+                    continue
+                if balance_due and balance_due < today:
+                    label, amount, due = 'Balance overdue', payment['outstanding'], balance_due
+                elif deposit and deposit_due and deposit_due <= today:
+                    label, amount, due = 'Deposit due', deposit, deposit_due
+                elif balance_due == today:
+                    label, amount, due = 'Balance due', payment['outstanding'], balance_due
+                else:
+                    continue
+                rows.append(dict(label=label, detail=f'{booking.public_reference} · £{amount:.2f}',
+                                 link=url_for('admin_payments', booking_id=booking.id), due=due, priority=2))
+        rows.sort(key=lambda row: (row.get('due') or date.max, row['priority']) if admin
+                  else (row['priority'], row.get('due') or date.max))
+        if endpoint == 'admin_dashboard':
+            context['admin_next_steps'] = rows
         context.update(portal_next_steps=rows[:8], portal_next_steps_total=len(rows))
         return context

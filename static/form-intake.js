@@ -21,6 +21,7 @@
     };
     const init = () => document.querySelectorAll('[data-native-fields]').forEach(root=>{
         const form=root.closest('form');if (!form) return;
+        if (form.hasAttribute('data-native-retry')) document.getElementById('native-form-error')?.focus();
         const steps=new Set();let timer;
         const report=()=>{
             if (!root.dataset.activityUrl) return;

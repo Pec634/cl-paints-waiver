@@ -1,17 +1,40 @@
 (() => {
   const people = document.getElementById('photo-participants');
   if (!people) return;
-  document.getElementById('add-photo-person').addEventListener('click', () => {
-    if (people.children.length >= 20) return;
-    const person = people.firstElementChild.cloneNode(true);
-    person.querySelector('legend').textContent = `Person ${people.children.length + 1}`;
-    person.querySelector('input[type="text"], input:not([type])').value = '';
-    person.querySelector('textarea').value = '';
-    person.querySelector('input[type="checkbox"]').checked = false;
+  const add = document.getElementById('add-photo-person');
+  const template = document.getElementById('photo-person-template');
+  const form = people.closest('form');
+
+  function updateRows() {
+    const count = people.children.length;
+    add.disabled = count >= 20;
+    Array.from(people.children).forEach((person, index) => {
+      const number = index + 1;
+      person.querySelector('legend').textContent = 'Person ' + number;
+      person.querySelector('textarea').required = count > 1;
+      const remove = person.querySelector('[data-remove-photo-person]');
+      remove.hidden = count === 1;
+      remove.setAttribute('aria-label', 'Remove person ' + number);
+    });
+  }
+
+  add.addEventListener('click', () => {
+    if (add.disabled) return;
+    const person = template.content.firstElementChild.cloneNode(true);
     people.appendChild(person);
-    people.querySelectorAll('textarea').forEach(description => description.required = true);
+    updateRows();
+    person.querySelector('[name="participant_name"]').focus();
   });
-  people.closest('form').addEventListener('submit', () => {
+  people.addEventListener('click', (event) => {
+    const remove = event.target.closest('[data-remove-photo-person]');
+    if (!remove || people.children.length <= 1) return;
+    const row = remove.closest('fieldset');
+    const next = row.nextElementSibling || row.previousElementSibling;
+    row.remove();
+    updateRows();
+    next.querySelector('[name="participant_name"]').focus();
+  });
+  form.addEventListener('submit', () => {
     document.getElementById('photo-participant-data').value = JSON.stringify(
       Array.from(people.children, person => ({
         name: person.querySelector('[name="participant_name"]').value.trim(),
@@ -20,4 +43,5 @@
       }))
     );
   });
+  updateRows();
 })();

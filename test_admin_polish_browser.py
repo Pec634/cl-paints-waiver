@@ -37,7 +37,7 @@ class AdminPolishBrowserTest(unittest.TestCase):
         <div class="admin"><aside><div class="brand">CL Paints</div><nav><a href="/admin/dashboard">Dashboard</a><a href="/admin/bookings">Bookings</a></nav></aside><main>
         <nav class="portal-admin-toolbar"><a class="btn" href="#notifications">Notifications</a><a class="btn" href="#search">Search all records</a><a class="btn" href="#calendar">Calendar</a></nav>
         <section style="height:2500px">Records</section></main></div>
-        <script src="/static/waiver.js"></script><script src="/static/admin-workspace.js" defer></script></body></html>'''
+        <script src="/static/admin-mobile.js" defer></script><script src="/static/admin-workspace.js" defer></script></body></html>'''
         for width in (390,800,1280):
             with self.subTest(width=width):
                 BrowserChecks.browser(self,markup, '''

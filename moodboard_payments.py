@@ -2,12 +2,11 @@
 import os
 import secrets
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from flask import abort, jsonify, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
-from sumup_checkout import payment_date, provider_request
+from sumup_checkout import payment_date, provider_request, verified_checkout
 from sumup_invoices import validate_link
 
 
@@ -69,25 +68,11 @@ def register(app, db, Order, Event, Assignment, prices, settings, admin_required
     def verify(order):
         if order.paid:
             return 'PAID'
-        if not order.provider_id:
-            results = provider_request('checkouts?checkout_reference=' + quote(reference(order), safe=''))
-            if not isinstance(results, list) or len(results) != 1:
-                raise ValueError('Payment creation is still being checked. Please refresh before attempting another payment.')
-            data = results[0]
-        else:
-            data = provider_request('checkouts/' + quote(order.provider_id, safe=''))
-        try:
-            matches = (isinstance(data, dict) and data.get('checkout_reference') == reference(order)
-                       and data.get('merchant_code') == order.merchant and data.get('currency') == 'GBP'
-                       and Decimal(str(data.get('amount'))) == order.amount)
-            identity = data.get('id', '')
-            if not matches or not identity or len(identity) > 100 or any(c not in '0123456789abcdefABCDEF-' for c in identity):
-                raise ValueError('Payment details could not be verified.')
-            if order.provider_id and identity != order.provider_id:
-                raise ValueError('Payment details could not be verified.')
-        except (InvalidOperation, TypeError, AttributeError):
-            raise ValueError('Payment details could not be verified.')
-        order.provider_id = identity
+        data = verified_checkout(provider_request, provider_id=order.provider_id, reference=reference(order),
+            merchant=order.merchant, amount=order.amount,
+            unresolved='Payment creation is still being checked. Please refresh before attempting another payment.',
+            mismatch='Payment details could not be verified.')
+        order.provider_id = data['id']
         if data.get('hosted_checkout_url'):
             order.payment_url = validate_link(data['hosted_checkout_url'])
         if data.get('status') == 'PAID':
@@ -97,6 +82,16 @@ def register(app, db, Order, Event, Assignment, prices, settings, admin_required
                 order.paid_date = paid_on
         db.session.commit()
         return data.get('status', 'PENDING')
+
+    def reconcile():
+        from payment_reconciliation import reconcile_checkouts
+        if not os.getenv('SUMUP_API_KEY'):
+            return None
+        orders = Order.query.filter(Order.paid.is_(False)).order_by(Order.id)
+        return reconcile_checkouts(db, orders, lambda order: verify(order) == 'PAID',
+                                   lambda order: f'Moodboard order #{order.id}')
+
+    app.extensions['moodboard_payment_reconciliation'] = reconcile
 
     @app.post('/moodboard/event/<int:event_id>/pay')
     def moodboard_pay(event_id):

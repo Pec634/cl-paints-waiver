@@ -186,6 +186,27 @@ def shift_payload(booking, event, index):
 
 def register(app, db, Link, Setting, Booking, schedule, admin_required):
     app.extensions['connecteam_cache']=(db,Setting)
+
+    def handover_shifts(day):
+        selected = db.session.get(Setting, 'connecteam_scheduler_id')
+        if not selected or not selected.value.isdigit():
+            raise ValueError('Choose the Connecteam schedule in Staff rota first.')
+        zone = ZoneInfo('Europe/London')
+        start = datetime.combine(day, datetime.min.time(), tzinfo=zone)
+        query = urlencode(dict(startTime=int(start.timestamp()), endTime=int((start + timedelta(days=1)).timestamp()), limit=100))
+        shifts = api(f'/scheduler/v1/schedulers/{selected.value}/shifts?{query}').get('shifts', [])
+        shifts = [shift for shift in shifts if shift.get('isPublished') and shift.get('assignedUserIds')
+                  and datetime.fromtimestamp(shift['startTime'], zone).date() == day]
+        enrich_shifts(shifts)
+        return [dict(source_key=f'rota:{identity}:{person}', name=name[:200],
+                     role=(shift.get('title') or 'Connecteam shift')[:200],
+                     start=datetime.fromtimestamp(shift['startTime'], zone).strftime('%H:%M'),
+                     finish=datetime.fromtimestamp(shift['endTime'], zone).strftime('%H:%M'), attendance='Scheduled')
+                for shift in shifts if (identity := shift.get('id') or shift.get('shiftId')) is not None
+                for person, name in zip(shift['assignedUserIds'], shift['staff_names'])]
+
+    app.extensions['connecteam_handover_shifts'] = handover_shifts
+
     @app.route('/admin/connecteam', methods=['GET', 'POST'])
     @admin_required
     def connecteam_rota():

@@ -169,18 +169,17 @@ class PosLedger:
 
 def register_refunds(app, db, Sale, Refund, admin_required, reader_transaction, send_email=None):
     access=app.extensions.get('pos_access')
+    queue = app.extensions.get('email_delivery_queue')
     def manager():
         if access: access.require_manager()
 
-    def finish_refund(record,sale):
-        if record.status!='Refunded': return
-        if record.loyalty_review_status is None and any(row.get('points', 0) > 0 or row.get('redeemed') for row in sale.loyalty_results):
-            record.loyalty_review_status='Needs review'
-        db.session.commit()
-        claimed=Refund.query.filter(Refund.id==record.id,Refund.receipt_status=='Requested',Refund.status=='Refunded').update(
+    def deliver_refund_receipt(record, sale, *, queued=False):
+        states = ('Requested', 'Failed', 'Sending') if queued else ('Requested',)
+        claimed=Refund.query.filter(Refund.id==record.id, Refund.receipt_status.in_(states), Refund.status=='Refunded').update(
             {'receipt_status':'Sending'},synchronize_session=False)
         db.session.commit()
-        if not claimed:return
+        if not claimed:
+            return True if record.receipt_status == 'Sent' else None
         db.session.refresh(record)
         try:
             text='\n'.join([f'CL Paints refund receipt — REF-{record.id}',f'Original sale: {sale.reference}',
@@ -196,6 +195,34 @@ def register_refunds(app, db, Sale, Refund, admin_required, reader_transaction, 
         record.receipt_status='Sent' if accepted else 'Failed'
         record.receipt_sent_at=datetime.utcnow() if accepted else None
         db.session.commit()
+        return bool(accepted)
+
+    def finish_refund(record, sale, retry=False):
+        if record.status != 'Refunded':
+            return
+        if record.loyalty_review_status is None and any(row.get('points', 0) > 0 or row.get('redeemed') for row in sale.loyalty_results):
+            record.loyalty_review_status = 'Needs review'
+        db.session.commit()
+        if queue and record.receipt_status in ('Requested', 'Failed'):
+            queue.send('pos_refund', record.id, retry=retry)
+        elif not queue:
+            deliver_refund_receipt(record, sale)
+
+    if queue:
+        def queued_refund_receipt(refund_id):
+            record = db.session.get(Refund, refund_id)
+            sale = db.session.get(Sale, record.sale_id) if record else None
+            return deliver_refund_receipt(record, sale, queued=True) if sale else None
+
+        def recover_refund_receipts():
+            jobs = db.select(queue.Job.target_id).where(queue.Job.kind == 'pos_refund')
+            for record in Refund.query.filter(Refund.status == 'Refunded', Refund.receipt_email.isnot(None),
+                Refund.receipt_status.in_(('Requested', 'Failed', 'Sending')), Refund.id.notin_(jobs)).order_by(Refund.id).limit(100):
+                queue.stage('pos_refund', record.id, status='review' if record.receipt_status == 'Sending' else 'pending')
+
+        queue.handlers['pos_refund'] = queued_refund_receipt
+        queue.references['pos_refund'] = lambda refund_id: f'Refund #{refund_id}'
+        queue.recoveries.append(recover_refund_receipts)
     def check():
         if not session.get('client_csrf') or not secrets.compare_digest(session['client_csrf'], request.form.get('csrf_token','')):
             abort(400)
@@ -308,6 +335,9 @@ def register_refunds(app, db, Sale, Refund, admin_required, reader_transaction, 
         check();manager()
         record=db.get_or_404(Refund,refund_id)
         if record.status!='Refunded' or record.receipt_status!='Failed':abort(409)
+        if queue:
+            finish_refund(record, db.get_or_404(Sale, record.sale_id), retry=True)
+            return redirect(url_for('pos_sale', sale_id=record.sale_id))
         claimed=Refund.query.filter_by(id=record.id,receipt_status='Failed').update({'receipt_status':'Requested'},synchronize_session=False)
         db.session.commit()
         if not claimed:abort(409)

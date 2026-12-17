@@ -1,0 +1,7 @@
+{% macro waiver_actions(waiver, can_manage) %}
+<a class="btn small" href="{{ url_for('admin_waiver_detail', waiver_id=waiver.id) }}">View Waiver</a>
+{% if can_manage %}
+<button type="button" class="btn small archive-btn" data-waiver-action="archive" data-waiver-url="{{ url_for('archive_waiver', waiver_id=waiver.id) }}" data-waiver-id="{{ waiver.id }}" data-waiver-reference="{{ waiver.waiver_reference }}">Archive Waiver</button>
+<button type="button" class="btn small delete-waiver-btn" data-waiver-action="delete" data-waiver-url="{{ url_for('delete_waiver', waiver_id=waiver.id) }}" data-waiver-id="{{ waiver.id }}" data-waiver-reference="{{ waiver.waiver_reference }}">Delete Waiver</button>
+{% endif %}
+{% endmacro %}

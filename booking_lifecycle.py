@@ -408,7 +408,7 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
 
     def repeat_details(account, booking_id):
         booking = Booking.query.filter(Booking.id == booking_id, db.func.lower(Booking.email) == account.email).first_or_404()
-        fields = ('client_type', 'title', 'job_title', 'date_of_birth', 'ethnicity', 'ethnicity_detail', 'religion', 'payment_preference')
+        fields = ('client_type', 'title', 'job_title', 'date_of_birth', 'payment_preference')
         result = {key: str(getattr(booking, key) or '') for key in fields}
         events = [dict(e) for e in original_schedule(booking)]
         for item in events:

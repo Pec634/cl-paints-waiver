@@ -10,7 +10,7 @@ from urllib.parse import urlencode, quote
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from flask import abort, flash, redirect, request, session, url_for
-from outgoing_emails import category
+from outgoing_emails import SECURITY_BODY, category
 
 
 class HistoryError(Exception):
@@ -93,7 +93,7 @@ def import_page(db, Model, fetch, cursor=''):
         text = email.get('text') or ''
         markup = email.get('html') or ''
         if kind == 'security':
-            text = 'Security email content is hidden to protect verification codes and reset links.'
+            text = SECURITY_BODY
             markup = ''
         elif not text and markup:
             parser = PlainText(); parser.feed(markup)

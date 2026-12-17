@@ -17,7 +17,7 @@
             <input type="search" name="q" value="{{ query }}" maxlength="150" placeholder="Name, email, reference or event">
         </label>
         <button class="btn primary">Search</button>
-        {% if query %}<a class="btn" href="{{ url_for('admin_legacy_waivers') }}">Clear search</a>{% endif %}
+        {% if query or selected_record %}<a class="btn" href="{{ url_for('admin_legacy_waivers') }}">{{ 'All legacy waivers' if selected_record else 'Clear search' }}</a>{% endif %}
     </form>
 </section>
 <section class="panel" aria-labelledby="legacy-waiver-records">
@@ -29,7 +29,7 @@
         <strong>{{ values.get('responsible_name') or name or values.get('source_reference') or 'Name not recorded' }}</strong>
         {% if values.get('event_name') %}<span>{{ values['event_name'] }}</span>{% endif %}
         {% if values.get('signed_date') %}<span>Signed {{ values['signed_date'] }}</span>{% endif %}
-        <details>
+        <details{% if selected_record == record.id %} open{% endif %}>
             <summary>View record</summary>
             <dl class="client-detail">
                 {% for key, label, required in fields %}
@@ -48,7 +48,7 @@
             </dl>
         </details>
         {% if record.source_data %}
-        <details>
+        <details{% if selected_record == record.id %} open{% endif %}>
             <summary>View original columns</summary>
             <dl class="client-detail">
                 {% for label, value in record.source_data.items() %}

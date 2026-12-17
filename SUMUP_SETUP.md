@@ -123,3 +123,19 @@ review. These conservative checks protect payments you previously entered by
 hand. A missing invoice reference cannot be matched by amount alone. Sync does
 not change SumUp invoices or booking status, or send emails. Refunds and
 saved-card charges are not automatically recorded.
+
+## Scheduled checkout recovery
+
+Run `flask --app app reconcile-payments` from the hosting scheduler with the
+same database and SumUp configuration as the web app. It checks bookings,
+CL Creates orders, historical Moodboard orders and pending till card sales.
+Open **Payments → Finance checks** for the last run and unresolved booking
+checkouts. A missing provider ID can mean the creation response was lost.
+The check searches for the original reference before another payment is offered.
+
+The web app keeps the existing till verification worker active by default.
+Keep it enabled for quick till feedback unless the host runs an equivalent
+frequent worker. To use a scheduler without the web worker, set
+`POS_BACKGROUND_VERIFICATION=false` after confirming the replacement is running.
+The existing invoice-history command remains available for the longer invoice
+reconciliation window.

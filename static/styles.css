@@ -358,7 +358,7 @@
     background: #fff;
 }
 
-.participant-folder summary {
+a.participant-folder {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -366,10 +366,8 @@
     padding: 16px;
     cursor: pointer;
     background: #fafbfe;
-}
-
-.participant-folder[open] summary {
-    border-bottom: 1px solid #e8eaf0;
+    text-decoration: none;
+    color: inherit;
 }
 
 .participant-folder-title {
@@ -383,10 +381,6 @@
 .participant-folder-count {
     color: #6f788b;
     font-size: 13px;
-}
-
-.participant-folder .table-wrap {
-    padding: 0 12px;
 }
 
 .participant-empty {
@@ -1660,22 +1654,6 @@ label.moodboard-admin-card > div {
     gap: 8px;
 }
 
-/* These selectors also cover the modal styles injected by waiver.js. */
-.participant-modal-overlay .participant-modal {
-    max-height: calc(100dvh - 40px);
-    overflow-wrap: anywhere;
-}
-
-.participant-modal-actions .button {
-    min-height: 44px;
-    padding: 12px 16px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-}
-
 @media (max-width: 800px) {
     .admin {
         grid-template-columns: minmax(0, 1fr);
@@ -1831,7 +1809,7 @@ label.moodboard-admin-card > div {
         width: 100%;
     }
 
-    .participant-folder summary {
+    a.participant-folder {
         flex-wrap: wrap;
         gap: 8px;
         padding: 12px;

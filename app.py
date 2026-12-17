@@ -1,7 +1,6 @@
 from flask import Flask, render_template, request, jsonify, render_template_string, session, redirect, url_for, abort, flash, send_file, g
 from functools import wraps
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError, IntegrityError
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -11,6 +10,7 @@ from dateutil.relativedelta import relativedelta
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.exceptions import BadRequest
 import hashlib
+import hmac
 import json
 import csv
 import phonenumbers
@@ -23,6 +23,8 @@ from cloudinary.exceptions import Error as CloudinaryError
 from dotenv import load_dotenv
 from email_validator import EmailNotValidError, validate_email
 from business_settings import DEFAULTS as DEFAULT_BUSINESS_SETTINGS
+from waiver_eligibility import UK_ZONE, expiry_window, signed_waiver_status, uk_today
+from waiver_search import find_waivers, search_query
 
 load_dotenv()
 
@@ -37,24 +39,6 @@ GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")
 TERMS_VERSION = "2026-09-10"
 TERMS_TEMPLATE_PATH = Path(__file__).parent / "templates" / "terms_and_liability.html"
 resend.api_key = RESEND_API_KEY
-
-ETHNICITY_BREAKDOWNS = {
-    "Asian or Asian British": [
-        "Bangladeshi", "Chinese", "Indian", "Pakistani", "Other Asian background",
-    ],
-    "Black, Black British, Caribbean or African": [
-        "African", "Caribbean", "Other Black background",
-    ],
-    "Mixed or multiple ethnic groups": [
-        "White and Asian", "White and Black African", "White and Black Caribbean",
-        "Other mixed or multiple ethnic background",
-    ],
-    "White": [
-        "English, Welsh, Scottish, Northern Irish or British", "Irish",
-        "Gypsy or Irish Traveller", "Roma", "Other White background",
-    ],
-    "Other ethnic group": ["Arab", "Any other ethnic group"],
-}
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
 
@@ -161,6 +145,11 @@ class Waiver(db.Model):
 
     event_name = db.Column(db.String(200), nullable=False)
     event_date = db.Column(db.Date, nullable=True)
+    event_id = db.Column(db.Integer, db.ForeignKey('event.id', ondelete='SET NULL'), index=True)
+
+    @property
+    def current_status(self):
+        return signed_waiver_status(self)
 
     marketing_consent = db.Column(
         db.Boolean,
@@ -534,10 +523,12 @@ class EventMoodboardImage(db.Model):
 
 from loyalty import define_models
 loyalty_models = define_models(db)
-from client_notifications import define_notification_models, ensure_notification_schema
+from client_notifications import define_notification_models
 notification_models = define_notification_models(db)
 from booking_email_delivery import define_model as define_booking_email_delivery
 BookingEmailDelivery = define_booking_email_delivery(db)
+from email_delivery_queue import define_model as define_email_delivery_job, provider_token
+EmailDeliveryJob = define_email_delivery_job(db)
 from booking_drafts import define_model as define_booking_draft
 BookingDraft = define_booking_draft(db)
 from client_notifications import define_read_model
@@ -554,6 +545,10 @@ BookingPreparationPack = define_booking_pack_model(db)
 BookingPackLibrary = define_booking_pack_library_model(db)
 from booking_cashup import define_model as define_cashup_model
 BookingCashup = define_cashup_model(db)
+from cashup_invoice_payments import define_allocation_model
+CashReceiptAllocation = define_allocation_model(db)
+from payment_reconciliation import define_model as define_payment_reconciliation
+PaymentReconciliation = define_payment_reconciliation(db)
 from cash_journal import define_model as define_cash_movement_model
 CashMovement = define_cash_movement_model(db)
 from cash_journal import define_till_count_model
@@ -589,7 +584,7 @@ EmailMedia = define_email_media(db)
 from client_features import define_model as define_client_preference_model
 ClientEmailPreference = define_client_preference_model(db)
 app.extensions['client_email_preference_model'] = ClientEmailPreference
-from kiosk import define_model as define_kiosk_model, ensure_schema as ensure_kiosk_schema
+from kiosk import define_model as define_kiosk_model
 from marketing import define_models as define_marketing_models, define_design_models
 marketing_models = define_marketing_models(db)
 from business_promotions import define_models as define_promotion_models
@@ -600,7 +595,7 @@ from native_forms import define_models as define_native_form_models
 native_form_models = define_native_form_models(db)
 from wedding_followups import define_model as define_wedding_followup_model
 WeddingFollowup = define_wedding_followup_model(db)
-from photo_library import define_models as define_photo_library_models, ensure_schema as ensure_photo_library_schema
+from photo_library import define_models as define_photo_library_models
 from equipment_checklist import define_models as define_equipment_models
 equipment_models = define_equipment_models(db)
 photo_library_models = define_photo_library_models(db)
@@ -611,7 +606,7 @@ qr_models = define_qr_models(db)
 app.extensions['qr_models'] = qr_models
 from qr_analytics import define_metadata as define_qr_metadata
 app.extensions['qr_metadata_model'] = define_qr_metadata(db)
-from website_enquiries import define_models as define_website_enquiry_models, ensure_schema as ensure_website_enquiry_schema
+from website_enquiries import define_models as define_website_enquiry_models
 website_enquiry_models = define_website_enquiry_models(db)
 from sumup_checkout import define_model as define_sumup_checkout
 SumupCheckout = define_sumup_checkout(db)
@@ -640,11 +635,10 @@ BookingAccess = define_booking_access(db)
 from outgoing_emails import define_model as define_outgoing_email
 OutgoingEmail = define_outgoing_email(db)
 app.extensions['client_billing_address_model'] = ClientBillingAddress
-app.extensions['profile_ethnicities'] = ETHNICITY_BREAKDOWNS
 
 @app.context_processor
 def billing_address_context():
-    return dict(billing_address_fields=BILLING_ADDRESS_FIELDS, profile_ethnicities=ETHNICITY_BREAKDOWNS,
+    return dict(billing_address_fields=BILLING_ADDRESS_FIELDS,
                 moodboard_prices=get_moodboard_prices)
 
 
@@ -656,7 +650,7 @@ def get_moodboard_prices():
             prices[size] = setting.value
     return prices
 
-from cl_creates import define_models as define_creates_models, ensure_schema as ensure_creates_schema
+from cl_creates import define_models as define_creates_models
 from creates_collection import define_model as define_creates_collection_model
 CreatesCollectionSlot = define_creates_collection_model(db)
 creates_models = define_creates_models(db)
@@ -667,115 +661,6 @@ IncomeReceipt = define_income_receipt(db)
 
 from client_email_change import define_model as define_email_change, register as register_email_change
 ClientEmailChange = define_email_change(db)
-
-with app.app_context():
-    db.create_all()
-    ensure_website_enquiry_schema(db)
-    from booking_preparation_pack import ensure_schema as ensure_booking_pack_schema
-    ensure_booking_pack_schema(db, BookingPreparationPack, BookingPackLibrary)
-    from portal_passkeys import ensure_schema as ensure_passkey_schema
-    ensure_passkey_schema(db)
-    with db.engine.begin() as connection:
-        schema = inspect(connection)
-        if 'content_digest' not in {column['name'] for column in schema.get_columns('moodboard_image')}:
-            connection.exec_driver_sql('ALTER TABLE moodboard_image ADD COLUMN content_digest VARCHAR(64)')
-            connection.exec_driver_sql('CREATE UNIQUE INDEX IF NOT EXISTS ix_moodboard_digest ON moodboard_image (content_digest)')
-        if 'responsible_account_id' not in {column['name'] for column in schema.get_columns('waiver')}:
-            connection.exec_driver_sql('ALTER TABLE waiver ADD COLUMN responsible_account_id INTEGER REFERENCES client_account(id)')
-            connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_waiver_responsible_account_id ON waiver (responsible_account_id)')
-        if 'email_changed_at' not in {column['name'] for column in schema.get_columns('client_account')}:
-            connection.exec_driver_sql('ALTER TABLE client_account ADD COLUMN email_changed_at TIMESTAMP')
-        block_columns = {column['name'] for column in schema.get_columns('availability_block')}
-        if 'kind' not in block_columns:
-            connection.exec_driver_sql("ALTER TABLE availability_block ADD COLUMN kind VARCHAR(24) NOT NULL DEFAULT 'unavailable'")
-        if 'client_id' not in block_columns:
-            connection.exec_driver_sql('ALTER TABLE availability_block ADD COLUMN client_id INTEGER REFERENCES client_account(id)')
-    ensure_notification_schema(db)
-    from pos import ensure_schema as ensure_pos_schema
-    ensure_pos_schema(db)
-    from staff_timesheets import ensure_schema as ensure_staff_time_schema
-    ensure_staff_time_schema(db)
-    from moodboard_payments import ensure_schema as ensure_moodboard_payment_schema
-    ensure_moodboard_payment_schema(db)
-    from booking_birth_dates import ensure_nullable_dob
-    ensure_nullable_dob(db)
-    ensure_creates_schema(db)
-    ensure_photo_library_schema(db)
-    ensure_kiosk_schema(db)
-    if 'event_id' not in {column['name'] for column in inspect(db.engine).get_columns('cash_movement')}:
-        with db.engine.begin() as connection:
-            connection.exec_driver_sql('ALTER TABLE cash_movement ADD COLUMN event_id INTEGER REFERENCES event(id)')
-    event_columns = {
-        column["name"]
-        for column in inspect(db.engine).get_columns("event")
-    }
-    event_column_migrations = {
-        "booking_id": "INTEGER REFERENCES booking(id)",
-        "booking_day_number": "INTEGER",
-        "event_address": "TEXT",
-    }
-    with db.engine.begin() as connection:
-        for column_name, column_definition in event_column_migrations.items():
-            if column_name not in event_columns:
-                connection.exec_driver_sql(
-                    f"ALTER TABLE event ADD COLUMN {column_name} {column_definition}"
-                )
-        connection.exec_driver_sql(
-            "CREATE UNIQUE INDEX IF NOT EXISTS uq_event_booking_day "
-            "ON event (booking_id, booking_day_number)"
-        )
-
-    waiver_columns = {
-        column["name"]
-        for column in inspect(db.engine).get_columns("waiver")
-    }
-
-    if "event_date" not in waiver_columns:
-        with db.engine.begin() as connection:
-            connection.exec_driver_sql(
-                "ALTER TABLE waiver ADD COLUMN event_date DATE"
-            )
-            connection.exec_driver_sql(
-                """
-                UPDATE waiver
-                SET event_date = (
-                    SELECT event_record.event_date
-                    FROM event AS event_record
-                    WHERE event_record.name = waiver.event_name
-                    ORDER BY event_record.id
-                    LIMIT 1
-                )
-                WHERE event_date IS NULL
-                """
-            )
-
-    booking_columns = {
-        column["name"]
-        for column in inspect(db.engine).get_columns("booking")
-    }
-
-    booking_column_migrations = {
-        "business_name": "VARCHAR(200)",
-        "single_date": "BOOLEAN NOT NULL DEFAULT 1",
-        "job_title": "VARCHAR(120)",
-        "ethnicity_detail": "VARCHAR(150)",
-        "event_schedule": "TEXT",
-        "company_signature": "VARCHAR(200)",
-        "travel_charge": "NUMERIC(10, 2) NOT NULL DEFAULT 0",
-        "total_event_cost": "NUMERIC(10, 2) NOT NULL DEFAULT 0",
-        "internal_notes": "TEXT",
-        "referral_verified": "BOOLEAN",
-    }
-
-    with db.engine.begin() as connection:
-        for column_name, column_definition in booking_column_migrations.items():
-            if column_name not in booking_columns:
-                connection.exec_driver_sql(
-                    f"ALTER TABLE booking ADD COLUMN {column_name} {column_definition}"
-                )
-        connection.exec_driver_sql(
-            "UPDATE booking SET status = 'Under Review' WHERE status = 'New'"
-        )
 
 def generate_customer_number():
     while True:
@@ -792,24 +677,25 @@ def generate_customer_number():
 @app.get("/admin/dashboard")
 @admin_required
 def admin_dashboard():
+    from cl_creates import next_order_action
     from payment_workflow import ACTIVE_PAYMENT_STATUSES
     from rewards import fetch_one
-    from zoneinfo import ZoneInfo
-    today = datetime.now(ZoneInfo('Europe/London')).date()
-    tomorrow = datetime.combine(today + timedelta(days=1), datetime.min.time())
-    expiry_limit = tomorrow + timedelta(days=30)
-    # Include waivers valid through today, matching booking code date semantics.
+
+    today = uk_today()
+    expiry_start, expiry_limit = expiry_window(today)
     valid_waivers = Waiver.query.filter(
         Waiver.is_archived.is_(False), Waiver.status != "Superseded",
-        Waiver.expiry_date >= datetime.combine(today, datetime.min.time()))
+        Waiver.expiry_date >= expiry_start)
     expiring_query = valid_waivers.filter(Waiver.expiry_date < expiry_limit)
     pending_query = Booking.query.filter_by(status="Under Review")
     upcoming = []
     confirmed_booking_count = 0
     overdue_bookings = []
     outstanding_balance = overdue_balance = Decimal(0)
-    for booking in Booking.query.filter(Booking.status.in_(ACTIVE_PAYMENT_STATUSES)).all():
-        payment = app.extensions['payment_summary'](booking)
+    active = Booking.query.filter(Booking.status.in_(ACTIVE_PAYMENT_STATUSES)).all()
+    payments = app.extensions['booking_payment_summaries'](active)
+    for booking in active:
+        payment = payments[booking.id]
         outstanding_balance += payment['outstanding']
         if payment['outstanding'] > 0 and payment['balance_due'] and payment['balance_due'] < today:
             overdue_balance += payment['outstanding']
@@ -828,38 +714,64 @@ def admin_dashboard():
                                  "days_until": (event_date - today).days,
                                  "outstanding": payment["outstanding"]})
     upcoming.sort(key=lambda item: (item["date"], item["event"].get("start_time", "")))
-    preparation_week = [item for item in upcoming if item["days_until"] < 7]
+    upcoming_visible = upcoming[:12]
     overdue_bookings.sort(key=lambda item: (item["due_date"], item["booking"].id))
-    failed_booking_email_count = len(app.extensions['failed_booking_emails']())
+    from email_delivery_queue import CLAIM_TIMEOUT, now as email_now
+
+    delivery_queue = app.extensions['email_delivery_queue']
+    job = delivery_queue.Job
+    email_actions = job.query.filter(db.or_(job.status.in_(('failed', 'review')),
+        db.and_(job.status == 'sending', job.attempted_at < email_now() - CLAIM_TIMEOUT)))
+    booking_email_actions = email_actions.filter(job.kind == 'booking').count()
+    email_action_count = email_actions.count()
+    actions = []
+    for booking in pending_query.order_by(Booking.submitted_at, Booking.id).limit(15):
+        actions.append(dict(label='Booking to review', detail=f'{booking.first_name} {booking.last_name} · {booking.public_reference}',
+                            due=booking.submitted_at.date(), link=url_for('admin_booking_detail', booking_id=booking.id), priority=2))
+    for waiver in expiring_query.order_by(Waiver.expiry_date, Waiver.id).limit(15):
+        actions.append(dict(label='Waiver expiring', detail=f'{waiver.responsible_first_name} {waiver.responsible_last_name} · {waiver.public_reference}',
+                            due=waiver.expiry_date.date(), link=url_for('admin_waiver_detail', waiver_id=waiver.id), priority=4))
+    web_enquiries = website_enquiry_models[0].query.filter_by(status='new')
+    for enquiry in web_enquiries.order_by(website_enquiry_models[0].created_at, website_enquiry_models[0].id).limit(15):
+        actions.append(dict(label='New website enquiry', detail=f'{enquiry.name} · {enquiry.subject}',
+                            due=enquiry.created_at.date(), link=url_for('communications_public_enquiry', enquiry_id=enquiry.id), priority=1))
+    EnquiryWorkflow = tool_models[3]
+    portal_enquiries = ClientEnquiry.query.outerjoin(EnquiryWorkflow, EnquiryWorkflow.enquiry_id == ClientEnquiry.id).filter(
+        db.or_(EnquiryWorkflow.status.is_(None), EnquiryWorkflow.status == 'new'),
+        ClientEnquiry.id.notin_(db.select(BookingRequest.enquiry_id)))
+    for enquiry in portal_enquiries.order_by(ClientEnquiry.created_at, ClientEnquiry.id).limit(15):
+        actions.append(dict(label='New client enquiry', detail=enquiry.subject, due=enquiry.created_at.date(),
+                            link=url_for('communications_messages', view='enquiries', q=enquiry.subject[:100],
+                                         _anchor=f'enquiry-{enquiry.id}'), priority=1))
+    orders = creates_models[0].query.filter(creates_models[0].status.notin_(['Shipped', 'Ready for collection']))
+    for order in orders.order_by(creates_models[0].created_at, creates_models[0].id).limit(15):
+        actions.append(dict(label=next_order_action(order), detail=f'CL Creates · {order.number} · {order.first_name} {order.last_name}',
+                            due=order.created_at.date(), link=url_for('creates_order', order_id=order.id), priority=3))
+    if email_action_count:
+        label = 'Booking email failures' if booking_email_actions == email_action_count else 'Email delivery needs attention'
+        actions.append(dict(label=label, detail=f'{email_action_count} delivery records to review',
+                            due=today, link=url_for('communications_outgoing', _anchor='delivery-queue'), priority=0))
+    unresolved = SumupCheckout.query.filter_by(recorded=False, provider_id=None).count()
+    if unresolved:
+        actions.append(dict(label='Unresolved checkout attempts', detail=f'{unresolved} attempts to check in Finance Checks',
+                            due=today, link=url_for('payments_overview', filter='finance_review'), priority=0))
     reward_count = fetch_one("SELECT COUNT(*) AS total FROM referrals WHERE status = 'earned'")["total"]
-    correspondence = db.session.query(ClientEnquiry, ClientAccount).join(
-        ClientAccount, ClientAccount.id == ClientEnquiry.client_id).order_by(
-        ClientEnquiry.created_at.desc(), ClientEnquiry.id.desc()).limit(5).all()
     return render_template(
         "admin_dashboard.html", today=today, outstanding_balance=outstanding_balance,
-        failed_booking_email_count=failed_booking_email_count,
+        dashboard_actions=actions,
         saved_booking_draft_count=app.extensions['booking_drafts'].active().count(),
         overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
-        overdue_bookings=overdue_bookings[:5],
-        website_enquiry_new_count=website_enquiry_models[0].query.filter_by(status='new').count(),
-        creates_attention_count=creates_models[0].query.filter(creates_models[0].status.notin_(['Shipped', 'Ready for collection'])).count(),
-        creates_attention=creates_models[0].query.filter(creates_models[0].status.notin_(['Shipped', 'Ready for collection'])).order_by(creates_models[0].created_at.asc()).limit(5).all(),
-        recent_correspondence=correspondence,
-        correspondence_week_count=ClientEnquiry.query.filter(
-            ClientEnquiry.created_at >= datetime.now() - timedelta(days=7)).count(),
+        dashboard_action_total=(pending_query.count() + expiring_query.count() + web_enquiries.count()
+                                + portal_enquiries.count() + orders.count() + bool(email_action_count) + bool(unresolved)),
         pending_count=pending_query.count(),
         awaiting_payment_count=Booking.query.filter_by(status="Awaiting Payment").count(),
         client_signup_count=ClientAccount.query.count(),
         client_signup_month_count=ClientAccount.query.filter(
             ClientAccount.created_at >= datetime.combine(today.replace(day=1), datetime.min.time())).count(),
         valid_waiver_count=valid_waivers.count(), reward_count=reward_count,
-        pending_bookings=pending_query.order_by(Booking.submitted_at.asc()).limit(5).all(),
-        expiring_count=expiring_query.count(),
-        expiring_waivers=expiring_query.order_by(Waiver.expiry_date.asc()).limit(5).all(),
-        upcoming_bookings=upcoming[:5], upcoming_booking_count=len({item["booking"].id for item in upcoming}),
-        preparation_week=preparation_week,
+        upcoming_bookings=upcoming_visible, upcoming_booking_count=len({item["booking"].id for item in upcoming}),
         preparation_checklists=app.extensions['booking_checklists'](
-            list({item['booking'].id for item in preparation_week})),
+            list({item['booking'].id for item in upcoming_visible})),
         confirmed_booking_count=confirmed_booking_count)
 
 
@@ -890,41 +802,7 @@ def waiver_event(event_id):
     if event.status == 'Archived':
         return 'This event has finished. Its waiver link is closed.', 410
 
-    moodboard_rows = EventMoodboardImage.query.filter_by(
-        event_id=event.id
-    ).order_by(
-        EventMoodboardImage.sort_order.asc(), EventMoodboardImage.id.asc()
-    ).all()
-
-    moodboard_images = [
-        row.image
-        for row in moodboard_rows
-        if row.image is not None and row.image.active
-    ]
-
-    large_moodboard_images = [
-    image
-    for image in moodboard_images
-    if image.design_type == "large"
-    ]
-
-    small_moodboard_images = [
-    image
-    for image in moodboard_images
-    if image.design_type == "small"
-    ]
-
-    for image in moodboard_images:
-        print("IMAGE:", image.id, image.title, image.image_url)
-
-    return render_template(
-    "waiver.html",
-    current_event=event,
-    moodboard_images=moodboard_images,
-    large_moodboard_images=large_moodboard_images,
-    small_moodboard_images=small_moodboard_images,
-    responsible_account=get_current_client()
-    )
+    return render_template('waiver.html', current_event=event, responsible_account=get_current_client())
 
 def saved_event_moodboard_images(event_id):
     return MoodboardImage.query.join(EventMoodboardImage).filter(
@@ -1457,7 +1335,7 @@ def save_waiver(data, current_event, *, account=None, till_reference=None):
     except OSError:
         return jsonify(success=False, error='The waiver terms could not be loaded. Please try again.'), 500
 
-    now = datetime.now()
+    now = datetime.now(UK_ZONE).replace(tzinfo=None)
     reference = till_reference
     while not reference:
         candidate = f'CLP-W-{now:%Y%m%d}-{secrets.token_hex(2).upper()}'
@@ -1480,6 +1358,7 @@ def save_waiver(data, current_event, *, account=None, till_reference=None):
             status='Valid',
             event_name=event_name,
             event_date=current_event.event_date if current_event else None,
+            event_id=current_event.id if current_event else None,
             marketing_consent=marketing_consent,
             terms_version=TERMS_VERSION,
             terms_snapshot=terms_snapshot,
@@ -1545,6 +1424,8 @@ info@clpaints.com
         "success": True,
         "waiver_reference": waiver.public_reference,
         "legacy_waiver_reference": waiver.waiver_reference,
+        "signed_date": waiver.signed_date.strftime('%d/%m/%Y'),
+        "expiry_date": waiver.expiry_date.strftime('%d/%m/%Y'),
         "confirmation_subject": confirmation_subject,
         "confirmation_body": confirmation_body
     }
@@ -1664,7 +1545,7 @@ def admin_password_reset_request():
                             f"Use this one-time link within 30 minutes:\n{reset_url}\n\n"
                             "If you did not request this, ignore this email."
                         ),
-                    })
+                    }, security=True)
                 except Exception as email_error:
                     reset.used_at = datetime.now()
                     db.session.commit()
@@ -1837,11 +1718,7 @@ def admin_rewards():
 def send_booking_request_confirmation(booking):
     from booking_rewards import reward_discount
 
-    try:
-        schedule_data = json.loads(booking.event_schedule or "{}")
-        events = schedule_data.get("events", [])
-    except (TypeError, ValueError):
-        events = []
+    events = booking_original_schedule(booking)
 
     lines = [
         f"Booking request {booking.public_reference}",
@@ -1856,9 +1733,6 @@ def send_booking_request_confirmation(booking):
         f"Job title: {booking.job_title or 'Not provided'}",
         f"Date of birth: {booking.date_of_birth.strftime('%d/%m/%Y') if booking.date_of_birth else 'Not provided'}",
         f"18 or over confirmed: {'Yes' if booking.is_over_18 else 'No'}",
-        *([f"Ethnicity: {booking.ethnicity}{' / ' + booking.ethnicity_detail if booking.ethnicity_detail else ''}"]
-          if booking.client_type != 'business' else []),
-        *([f"Religion: {booking.religion}"] if booking.client_type != 'business' else []),
         f"Address: {booking.client_address}",
         f"Phone: {booking.phone}",
         f"Email: {booking.email}",
@@ -1882,7 +1756,7 @@ def send_booking_request_confirmation(booking):
             f"Proposed revenue share to organiser: {str(event['revenue_share_percent']) + '%' if event.get('revenue_share_percent') else 'Not applicable'}",
             f"CL Paints pitch fee: {'Yes' if event.get('pitch_fee_required') else 'No'}",
             f"Pitch fee payable by CL Paints (excluded from client cost): {'£' + str(event['pitch_fee_amount']) if event.get('pitch_fee_amount') is not None else 'Not applicable or not recorded'}",
-            f"Estimated event cost: £{Decimal(event.get('estimated_cost', '0')):.2f}",
+            f"Estimated event cost: £{Decimal(event.get('estimated_cost') or 0):.2f}",
             f"Christmas and Easter celebrated: {event.get('celebrates_christmas_easter') or 'Not provided'}",
             f"Additional information: {event.get('additional_info') or 'None'}",
             "",
@@ -1938,7 +1812,7 @@ def booking_request():
         enquiry = website_enquiry_models[0].query.filter_by(id=enquiry_id).with_for_update().first_or_404()
         if enquiry.booking_id:
             flash('A booking is already linked to this enquiry.', 'success')
-            return redirect(url_for('admin_bookings', _anchor=f'booking-{enquiry.booking_id}'))
+            return redirect(url_for('admin_booking_detail', booking_id=enquiry.booking_id))
     editing_booking = None
     if request.endpoint == 'client_edit_booking':
         account = get_current_client()
@@ -2133,26 +2007,6 @@ def booking_request():
             if age is not None and age < 18:
                 raise ValueError("The person making the booking must be aged 18 or over.")
 
-            ethnicity = request.form.get("ethnicity", "")
-            ethnicity_detail = request.form.get("ethnicity_detail", "")
-            religion = request.form.get("religion", "")
-            if client_type == "business":
-                ethnicity, ethnicity_detail = "Not provided", ""
-            elif ethnicity not in {*ETHNICITY_BREAKDOWNS, "Prefer not to say"}:
-                raise ValueError("Choose an ethnicity response.")
-            if ethnicity in ETHNICITY_BREAKDOWNS and ethnicity_detail not in ETHNICITY_BREAKDOWNS[ethnicity]:
-                raise ValueError("Choose a more specific ethnicity response.")
-            if ethnicity == "Prefer not to say":
-                ethnicity_detail = "Prefer not to say"
-            allowed_religions = {
-                "Christian", "Muslim", "Hindu", "Sikh", "Buddhist",
-                "Jewish", "Other", "No Religion", "Prefer not to say",
-            }
-            if client_type == "business":
-                religion = "Not provided"
-            elif religion not in allowed_religions:
-                raise ValueError("Choose a religion response.")
-
             try:
                 submitted_schedule = json.loads(request.form.get("event_schedule", ""))
             except ValueError:
@@ -2337,9 +2191,8 @@ def booking_request():
                 last_name=last_name,
                 date_of_birth=date_of_birth,
                 is_over_18=not on_behalf,
-                ethnicity=ethnicity,
-                ethnicity_detail=ethnicity_detail or None,
-                religion=religion,
+                ethnicity='Not provided',
+                religion='Not provided',
                 client_address=client_address,
                 phone=phone,
                 email=email,
@@ -2491,14 +2344,20 @@ def client_edit_booking(booking_id):
     return booking_request()
 
 
-def booking_original_schedule(booking):
+def booking_schedule_data(booking):
     try:
-        schedule_data = json.loads(booking.event_schedule or "{}")
-        schedule_events = schedule_data.get("events", []) if isinstance(schedule_data, dict) else schedule_data
+        saved = json.loads(booking.event_schedule or "{}")
     except (TypeError, ValueError):
-        schedule_events = []
+        return {}
+    if isinstance(saved, dict):
+        return saved
+    return {'events': saved} if isinstance(saved, list) else {}
 
-    if not schedule_events:
+
+def booking_original_schedule(booking, saved=None):
+    saved = booking_schedule_data(booking) if saved is None else saved
+    schedule_events = saved.get('events')
+    if not isinstance(schedule_events, list) or not schedule_events or not all(isinstance(event, dict) for event in schedule_events):
         schedule_events = [{
             "date": booking.event_date.isoformat(),
             "start_time": booking.start_time,
@@ -2586,8 +2445,9 @@ def admin_waivers():
 @app.get("/admin/bookings")
 @admin_required
 def admin_bookings():
-    bookings = Booking.query.order_by(Booking.submitted_at.desc()).all()
+    from business_tools import booking_search_filter
     from zoneinfo import ZoneInfo
+
     today = datetime.now(ZoneInfo('Europe/London')).date()
     filters = [('all','All bookings'),('review','Awaiting review'),('payment','Reviewed — awaiting payment'),('confirmed','All time bookings confirmed'),
                ('declined','Declined'),('cancelled','Cancelled'),
@@ -2595,90 +2455,105 @@ def admin_bookings():
                ('acknowledgement','Awaiting client acknowledgement'),
                ('deposit','Deposits due'),('balance','Balances outstanding')]
     active_filter = request.args.get('filter', 'all')
-    if active_filter not in dict(filters): abort(400)
-    pending_ids = {item.booking_id for item in BookingRequest.query.filter_by(status='Pending').all()}
+    if active_filter not in dict(filters):
+        abort(400)
+    query = search_query(request.args.get('q', ''))
+    candidates = Booking.query
+    if query:
+        candidates = candidates.filter(booking_search_filter(db, Booking, query))
+    bookings = candidates.order_by(Booking.submitted_at.desc(), Booking.id.desc()).all()
+    pending_ids = set(db.session.scalars(db.select(BookingRequest.booking_id).where(
+        BookingRequest.status == 'Pending').distinct()))
     Change = notification_models[0]
     pending_acknowledgements = set(db.session.scalars(db.select(Change.booking_id).where(
         Change.acknowledged_at.is_(None)).distinct()))
-    invoices_by_booking = app.extensions['booking_invoices_by_id'](
-        [booking.id for booking in bookings if booking.status == 'Under Review'])
+    active_statuses = ('Accepted', 'Under Review', 'Awaiting Payment')
+    active = [booking for booking in bookings if booking.status in active_statuses]
+    payment_summaries = app.extensions.get('booking_payment_summaries')
+    payments = payment_summaries(active) if payment_summaries else {
+        booking.id: app.extensions['payment_summary'](booking) for booking in active
+    }
     filter_counts = dict.fromkeys(dict(filters), 0)
-    booking_rows = []
-    Staff, Assignment, _, _ = staff_time_models
-    assigned_days = set(db.session.scalars(db.select(Assignment.event_key).join(
-        Staff, Assignment.staff_id == Staff.id).where(Assignment.enabled.is_(True),
-        Staff.active.is_(True), Assignment.event_key.like('b:%'))))
+    matching = []
     for booking in bookings:
-        try:
-            saved_schedule = json.loads(booking.event_schedule or "{}")
-            events = saved_schedule.get("events", []) if isinstance(saved_schedule, dict) else saved_schedule
-            same_details = bool(saved_schedule.get("same_details")) if isinstance(saved_schedule, dict) else False
-        except (TypeError, ValueError):
-            events = []
-            same_details = False
-        if not events:
-            events = [{
-                "date": booking.event_date.isoformat(),
-                "start_time": booking.start_time,
-                "finish_time": booking.finish_time,
-                "event_address": booking.event_address,
-                "event_type": booking.event_type,
-                "theme": booking.theme,
-                "pitch_fee_required": booking.pitch_fee_required,
-                "estimated_cost": str(booking.total_event_cost or 0),
-            }]
-        events = app.extensions['booking_extensions'].apply_schedule(booking, events)
-        hours = sum(float(event.get("duration_hours", 0)) for event in events)
-        payment = app.extensions['payment_summary'](booking)
-        upcoming_days = []
-        for index, event in enumerate(events):
-            try:
-                if datetime.strptime(event.get('date',''), '%Y-%m-%d').date() >= today:
-                    upcoming_days.append((index, event))
-            except (ValueError,TypeError): pass
-        active = booking.status in ('Accepted','Under Review','Awaiting Payment')
+        payment = payments.get(booking.id)
         flags = dict(all=True, review=booking.status == 'Under Review', payment=booking.status == 'Awaiting Payment', confirmed=booking.status == 'Accepted',
-            upcoming=booking.status == 'Accepted' and bool(upcoming_days),
-            deposit=active and payment['deposit'] > payment['paid'] and bool(payment['deposit_due']) and payment['deposit_due'] <= today,
-            balance=active and payment['outstanding'] > 0,
+            upcoming=booking.status == 'Accepted' and bool(admin_upcoming_booking_days(booking_original_schedule(booking), today)),
+            deposit=bool(payment and payment['deposit'] > payment['paid'] and payment['deposit_due'] and payment['deposit_due'] <= today),
+            balance=bool(payment and payment['outstanding'] > 0),
             acknowledgement=booking.id in pending_acknowledgements,
             requests=booking.id in pending_ids, cancelled=booking.status == 'Cancelled', declined=booking.status == 'Declined')
-        for key, matches in flags.items(): filter_counts[key] += int(matches)
-        if not flags[active_filter]: continue
-        booking_rows.append({
-            "booking": booking,
-            "events": events,
-            "same_details": same_details,
-            "total_hours": hours,
-            "final_total": Decimal(booking.total_event_cost or 0) + Decimal(booking.travel_charge or 0),
-            "pricing_rules": saved_schedule.get("pricing_rules", DEFAULT_BUSINESS_SETTINGS) if isinstance(saved_schedule, dict) else DEFAULT_BUSINESS_SETTINGS,
-            "public_event_count": sum(event.get("publicity_type") == "Public" for event in events),
-            "payment_outstanding": payment['outstanding'],
-            "payment": payment,
-            "readiness": dict(
-                venue=all((event.get('event_address') or '').strip() for _, event in upcoming_days),
-                staff=all(f'b:{booking.id}:{index}' in assigned_days for index, _ in upcoming_days),
-            ) if flags['upcoming'] else None,
-            "invoice_amount_warnings": app.extensions['invoice_amount_warnings'](
-                invoices_by_booking.get(booking.id, ()), payment),
-            "created_events": Event.query.filter_by(booking_id=booking.id).order_by(Event.booking_day_number.asc()).all(),
-        })
-
-    referral_codes = ReferralCode.query.order_by(ReferralCode.code.asc()).all()
+        for key, matches in flags.items():
+            filter_counts[key] += int(matches)
+        if flags[active_filter]:
+            matching.append(booking)
+    page_size = 25
+    pages = max(1, (len(matching) + page_size - 1) // page_size)
+    page = min(max(request.args.get('page', 1, type=int), 1), pages)
+    visible = matching[(page - 1) * page_size:page * page_size]
     return render_template(
-        "admin_bookings.html",
-        bookings=bookings,
-        booking_rows=booking_rows,
-        booking_checklists=app.extensions['booking_checklists']([row['booking'].id for row in booking_rows]),
-        booking_payment_proofs=app.extensions['payment_proof_ids'],
+        'admin_bookings.html',
+        visible_bookings=visible,
+        booking_checklists=app.extensions['booking_checklists']([booking.id for booking in visible]),
         pending_acknowledgements=pending_acknowledgements,
-        referral_codes=referral_codes,
         booking_filters=filters, active_booking_filter=active_filter, booking_filter_counts=filter_counts,
-        booking_count=len(bookings),
-        new_booking_count=sum(booking.status == "Under Review" for booking in bookings),
-        accepted_booking_count=sum(booking.status == "Accepted" for booking in bookings),
-        declined_booking_count=sum(booking.status == "Declined" for booking in bookings),
+        booking_query=query, booking_page=page, booking_pages=pages, booking_matches=len(matching),
     )
+
+
+def admin_upcoming_booking_days(events, today):
+    upcoming = []
+    for index, event in enumerate(events):
+        try:
+            if datetime.strptime(event.get('date', ''), '%Y-%m-%d').date() >= today:
+                upcoming.append((index, event))
+        except (ValueError, TypeError):
+            continue
+    return upcoming
+
+
+@app.get('/admin/bookings/<int:booking_id>')
+@admin_required
+def admin_booking_detail(booking_id):
+    from zoneinfo import ZoneInfo
+
+    booking = db.get_or_404(Booking, booking_id)
+    saved = booking_schedule_data(booking)
+    events = app.extensions['booking_extensions'].apply_schedule(booking, booking_original_schedule(booking, saved))
+    payment = app.extensions['payment_summary'](booking)
+    upcoming = admin_upcoming_booking_days(events, datetime.now(ZoneInfo('Europe/London')).date())
+    Staff, Assignment, _, _ = staff_time_models
+    keys = {f'b:{booking.id}:{index}' for index, _ in upcoming}
+    assigned = set(db.session.scalars(db.select(Assignment.event_key).join(
+        Staff, Assignment.staff_id == Staff.id).where(Assignment.enabled.is_(True), Staff.active.is_(True),
+        Assignment.event_key.in_(keys)))) if keys and booking.status == 'Accepted' else set()
+    invoices = app.extensions['booking_invoices_by_id']([booking.id]) if booking.status == 'Under Review' else {}
+    pricing_rules = DEFAULT_BUSINESS_SETTINGS.copy()
+    if isinstance(saved.get('pricing_rules'), dict):
+        pricing_rules.update(saved['pricing_rules'])
+    row = {
+        'booking': booking, 'events': events, 'same_details': bool(saved.get('same_details')),
+        'total_hours': sum(float(event.get('duration_hours') or 0) for event in events),
+        'final_total': payment['total'], 'pricing_rules': pricing_rules,
+        'public_event_count': sum(event.get('publicity_type') == 'Public' for event in events),
+        'payment_outstanding': payment['outstanding'], 'payment': payment,
+        'readiness': {
+            'venue': all((event.get('event_address') or '').strip() for _, event in upcoming),
+            'staff': keys <= assigned,
+        } if booking.status == 'Accepted' and upcoming else None,
+        'invoice_amount_warnings': app.extensions['invoice_amount_warnings'](invoices.get(booking.id, ()), payment),
+        'created_events': Event.query.filter_by(booking_id=booking.id).order_by(Event.booking_day_number).all(),
+    }
+    Change = notification_models[0]
+    has_acknowledgement = Change.query.filter_by(booking_id=booking.id, acknowledged_at=None).first() is not None
+    response = app.make_response(render_template(
+        'admin_booking_detail.html', row=row, booking=booking,
+        booking_checklists=app.extensions['booking_checklists']([booking.id]),
+        booking_payment_proofs=app.extensions['payment_proof_ids'],
+        pending_acknowledgements={booking.id} if has_acknowledgement else set(),
+    ))
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @app.post("/admin/bookings/<int:booking_id>/manage")
@@ -2707,14 +2582,14 @@ def admin_manage_booking(booking_id):
             return redirect(url_for('admin_booking_request', request_id=pending_edit.id))
     from booking_on_behalf import pending_agreement
     if pending_agreement(booking) and (action in ('accept', 'request_payment') or (action == 'update' and request.form.get('status') in ('Accepted', 'Awaiting Payment'))):
-        return redirect(url_for('admin_bookings', consent_pending=booking.id))
+        return redirect(url_for('admin_booking_detail', booking_id=booking.id, consent_pending=booking.id))
     if action == "accept":
         booking.status = "Accepted"
     elif action == "decline":
         booking.status = "Declined"
     elif action == 'request_payment':
         if booking.status not in ('Under Review', 'Awaiting Payment', 'Accepted'):
-            return redirect(url_for('admin_bookings', payment_error='review'))
+            return redirect(url_for('admin_booking_detail', booking_id=booking.id, payment_error='review'))
         booking.status = 'Awaiting Payment'
     elif action == "update":
         requested_status = request.form.get("status", booking.status)
@@ -2723,33 +2598,17 @@ def admin_manage_booking(booking_id):
     else:
         return redirect(url_for("admin_bookings"))
 
-    try:
-        schedule_data = json.loads(booking.event_schedule or "{}")
-        schedule_events = schedule_data.get("events", []) if isinstance(schedule_data, dict) else schedule_data
-    except (TypeError, ValueError):
-        schedule_data = {"same_details": False, "events": []}
-        schedule_events = []
-    if isinstance(schedule_data, list):
-        schedule_data = {"same_details": False, "events": schedule_events}
-    if not schedule_events:
-        schedule_events = [{
-            "date": booking.event_date.isoformat(),
-            "start_time": booking.start_time,
-            "finish_time": booking.finish_time,
-            "event_address": booking.event_address,
-            "event_type": booking.event_type,
-            "theme": booking.theme,
-            "pitch_fee_required": booking.pitch_fee_required,
-        }]
-        schedule_data = {"same_details": False, "events": schedule_events}
+    schedule_data = booking_schedule_data(booking)
+    schedule_events = booking_original_schedule(booking, schedule_data)
 
     if booking.status in ('Awaiting Payment', 'Accepted') and booking.status != previous_status:
         if booking_confirmation_time_blocked(booking):
             db.session.rollback()
-            return redirect(url_for('admin_bookings', update_error='blocked'))
+            return redirect(url_for('admin_booking_detail', booking_id=booking.id, update_error='blocked'))
 
-    from business_settings import DEFAULTS
-    pricing_rules = dict(DEFAULTS, **schedule_data.get("pricing_rules", {}))
+    pricing_rules = DEFAULT_BUSINESS_SETTINGS.copy()
+    if isinstance(schedule_data.get('pricing_rules'), dict):
+        pricing_rules.update(schedule_data['pricing_rules'])
     remaining_travel_cap = Decimal(pricing_rules["travel_cap"])
     total_travel_charge = Decimal("0.00")
     for index, event in enumerate(schedule_events):
@@ -2758,9 +2617,9 @@ def admin_manage_booking(booking_id):
                 f"travel_miles_{index}", str(event.get("travel_miles", "0"))
             ) or "0")
         except InvalidOperation:
-            return redirect(url_for("admin_bookings", update_error="travel"))
+            return redirect(url_for('admin_booking_detail', booking_id=booking.id, update_error='travel'))
         if travel_miles < 0 or travel_miles > Decimal("10000"):
-            return redirect(url_for("admin_bookings", update_error="travel"))
+            return redirect(url_for('admin_booking_detail', booking_id=booking.id, update_error='travel'))
         charge_before_cap = max(Decimal("0.00"), travel_miles - Decimal(pricing_rules["free_miles"])) * Decimal(pricing_rules["mile_rate"])
         day_travel_charge = min(charge_before_cap, remaining_travel_cap)
         event["travel_miles"] = str(travel_miles.normalize())
@@ -2777,7 +2636,7 @@ def admin_manage_booking(booking_id):
     if request.form.get("sign_on_behalf") == "yes":
         company_signature = request.form.get("company_signature", "").strip()
         if not company_signature:
-            return redirect(url_for("admin_bookings", update_error="signature"))
+            return redirect(url_for('admin_booking_detail', booking_id=booking.id, update_error='signature'))
         booking.company_signature = company_signature
 
     from payment_workflow import confirmation_ready
@@ -2789,7 +2648,7 @@ def admin_manage_booking(booking_id):
             can_confirm = previous_status == 'Awaiting Payment' and confirmation_ready(booking)
         if not can_confirm:
             db.session.rollback()
-            return redirect(url_for('admin_bookings', payment_error='confirmation', payment_booking=booking.id))
+            return redirect(url_for('admin_booking_detail', booking_id=booking.id, payment_error='confirmation', payment_booking=booking.id))
         if with_event_pack:
             try:
                 app.extensions['publish_confirmation_pack'](booking.id, set(request.form.getlist('event_pack_item')))
@@ -2803,10 +2662,12 @@ def admin_manage_booking(booking_id):
     status_email_sent = app.extensions['client_booking_updated'](
         booking, previous_snapshot, booking_schedule_events, request_acknowledgement=action == 'update')
     db.session.commit()
-    if (action == 'accept' or (action == 'update' and status_email_sent is None)) and booking.status in ('Under Review', 'Accepted'):
+    staff_can_assign = not session.get('pos_staff_id') or app.extensions['pos_access'].allowed('admin_staff_timesheets')
+    if staff_can_assign and (action == 'accept' or (action == 'update' and status_email_sent is None)) and booking.status in ('Under Review', 'Accepted'):
         return redirect(url_for('admin_staff_timesheets', assign_booking=booking.id))
     return redirect(url_for(
-        "admin_bookings",
+        'admin_booking_detail',
+        booking_id=booking.id,
         updated=booking.id,
         status_email="sent" if status_email_sent else ("failed" if status_email_sent is False else None),
     ))
@@ -3015,91 +2876,98 @@ def admin_deactivate_referral_code(code_id):
 @app.get("/admin/participants")
 @admin_required
 def admin_participants():
-    now = datetime.now()
-    expiring_soon_date = now + relativedelta(days=30)
+    from sqlalchemy.orm import joinedload
+    from waiver_search import search_date
 
-    waivers = Waiver.query.filter(
-        Waiver.status != "Superseded",
-        Waiver.is_archived.is_(False)
-    ).order_by(
-        Waiver.signed_date.desc()
-    ).all()
+    query = search_query(request.args.get('q', ''))
+    today = uk_today()
+    expiry_start, expiry_end = expiry_window(today)
+    active = (Waiver.is_archived.is_(False), Waiver.status != 'Superseded')
+    pagination = None
+    waiver_matches = []
+    event_groups = []
+    selected_folder = None
+    folder_participants = []
 
-    for waiver in waivers:
-        if waiver.status == "Superseded":
-            continue
-
-        if waiver.expiry_date < now:
-            waiver.status = "Expired"
-
-        elif waiver.expiry_date <= expiring_soon_date:
-            waiver.status = "Expiring Soon"
-
+    if query:
+        pagination, waiver_matches = find_waivers(
+            db, Waiver, Participant, ClientAccount, loyalty_models[3], LegacyWaiver,
+            query, today,
+        )
+    elif 'folder' in request.args:
+        folder = request.args.get('folder', '')
+        if folder == 'event':
+            event_id = request.args.get('event_id', type=int)
+            event = db.get_or_404(Event, event_id) if event_id and 0 < event_id <= 2_147_483_647 else None
+            if event is None:
+                abort(404)
+            selected_folder = dict(label=event.name, occurs=event.event_date, args=dict(folder=folder, event_id=event.id))
+            scope = (Waiver.event_id == event.id,)
+        elif folder == 'history':
+            name = request.args.get('event_name', '')[:200]
+            date_text = request.args.get('event_date', '')
+            event_date = search_date(date_text) if date_text else None
+            if date_text and not event_date:
+                abort(400)
+            selected_folder = dict(label=name or 'Unknown Event', occurs=event_date,
+                                   args=dict(folder=folder, event_name=name, event_date=date_text))
+            scope = (Waiver.event_id.is_(None), Waiver.event_date == event_date,
+                     db.func.coalesce(Waiver.event_name, '') == name)
         else:
-            waiver.status = "Valid"
+            abort(404)
+        pagination = Participant.query.join(Waiver).options(joinedload(Participant.waiver)).filter(
+            *active, *scope).order_by(Waiver.signed_date.desc(), Participant.last_name, Participant.id
+                                     ).paginate(per_page=25, error_out=False)
+        folder_participants = pagination.items
+    else:
+        history_name = db.case((Waiver.event_id.is_(None), db.func.coalesce(Waiver.event_name, '')))
+        history_date = db.case((Waiver.event_id.is_(None), Waiver.event_date))
+        latest = db.func.max(Waiver.signed_date)
+        pagination = db.session.query(Waiver.event_id, history_name, history_date, db.func.count(Participant.id)).join(
+            Waiver, Waiver.id == Participant.waiver_id).filter(*active).group_by(
+            Waiver.event_id, history_name, history_date).order_by(
+            latest.desc(), Waiver.event_id, history_name, history_date).paginate(per_page=20, error_out=False)
+        entries = {event.id: event for event in Event.query.filter(
+            Event.id.in_([entry.event_id for entry in pagination.items if entry.event_id is not None]))}
+        for event_id, name, event_date, people in pagination.items:
+            if event := entries.get(event_id):
+                event_groups.append(dict(label=event.name, occurs=event.event_date, people=people,
+                                         args=dict(folder='event', event_id=event.id)))
+            else:
+                event_groups.append(dict(label=name or 'Unknown Event', occurs=event_date, people=people,
+                                         args=dict(folder='history', event_name=name or '',
+                                                   event_date=event_date.isoformat() if event_date else '')))
 
-    db.session.commit()
+    if request.args.get('fragment') == 'records':
+        response = app.make_response(render_template('_participant_waiver_browser.html', event_groups=event_groups,
+            selected_folder=selected_folder, folder_participants=folder_participants, q=query,
+            pagination=pagination, waiver_matches=waiver_matches))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
 
-    valid_count = Waiver.query.filter(
-        Waiver.status == "Valid",
-        Waiver.is_archived.is_(False)
-    ).count()
-
-    participant_count = Participant.query.join(Waiver).filter(
-    Waiver.is_archived.is_(False),
-    Waiver.status != "Superseded"
-    ).count()
-
-    expiring_soon_count = Waiver.query.filter(
-        Waiver.status == "Expiring Soon",
-        Waiver.is_archived.is_(False)
-    ).count()
-
-    expired_count = Waiver.query.filter(
-        Waiver.status == "Expired",
-        Waiver.is_archived.is_(False)
-    ).count()
-
-    participants = (
-        Participant.query
-        .join(Waiver)
-        .filter(
-            Waiver.is_archived.is_(False),
-            Waiver.status != "Superseded"
-        )
-        .order_by(
-            Waiver.signed_date.desc(),
-            Participant.last_name.asc()
-        )
-        .all()
-    )
-
-    event_groups = {}
-
-    for participant in participants:
-        event_name = participant.waiver.event_name or "Unknown Event"
-        event_date = participant.waiver.event_date
-        event_date = event_date.strftime("%d/%m/%Y") if event_date else None
-        event_key = (event_name, event_date)
-
-        if event_key not in event_groups:
-            event_groups[event_key] = {
-            "event": event_name,
-           "event_date": event_date,
-            "participants": []
-        }
-
-        event_groups[event_key]["participants"].append(participant)
-
-    return render_template(
-        "admin_participants.html",
-        participants=participants,
+    count = db.func.count(Waiver.id)
+    valid_count, expiring_soon_count, expired_count = db.session.query(
+        count.filter(Waiver.expiry_date >= expiry_end),
+        count.filter(Waiver.expiry_date >= expiry_start, Waiver.expiry_date < expiry_end),
+        count.filter(Waiver.expiry_date < expiry_start),
+    ).filter(*active).one()
+    participant_count = Participant.query.join(Waiver).filter(*active).count()
+    response = app.make_response(render_template(
+        'admin_participants.html',
         event_groups=event_groups,
+        selected_folder=selected_folder,
+        folder_participants=folder_participants,
         participant_count=participant_count,
         valid_count=valid_count,
         expiring_soon_count=expiring_soon_count,
         expired_count=expired_count,
-    )
+        q=query,
+        pagination=pagination,
+        waiver_matches=waiver_matches,
+        waiver_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
+    ))
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 @app.get("/admin/waivers/archived")
 @admin_required
@@ -3116,9 +2984,18 @@ def admin_archived_waivers():
         waivers=archived_waivers
     )
 
+def waiver_action_authorized():
+    token = session.get('client_csrf', '')
+    return bool(token and hmac.compare_digest(token.encode(), request.headers.get('X-CSRF-Token', '').encode()))
+
+
 @app.post("/admin/waivers/<int:waiver_id>/archive")
 @admin_required
 def archive_waiver(waiver_id):
+    from staff_permissions import recorded_actor
+
+    if not waiver_action_authorized():
+        return jsonify(error='Refresh the page before changing this waiver.'), 400
     waiver = db.session.get(Waiver, waiver_id)
 
     if waiver is None:
@@ -3128,8 +3005,8 @@ def archive_waiver(waiver_id):
         return jsonify({"error": "Waiver is already archived."}), 400
 
     waiver.is_archived = True
-    waiver.archived_at = datetime.now()
-    waiver.archived_by = "Admin"
+    waiver.archived_at = datetime.now(UK_ZONE).replace(tzinfo=None)
+    waiver.archived_by = recorded_actor('Portal administrator')[:100]
 
     try:
         db.session.commit()
@@ -3145,6 +3022,8 @@ def archive_waiver(waiver_id):
 @app.post("/admin/waivers/<int:waiver_id>/delete")
 @admin_required
 def delete_waiver(waiver_id):
+    if not waiver_action_authorized():
+        return jsonify(error='Refresh the page before changing this waiver.'), 400
     waiver = db.session.get(Waiver, waiver_id)
 
     if waiver is None:
@@ -3361,8 +3240,7 @@ def admin_archive_event(event_id):
     if not session.get('client_csrf') or not secrets.compare_digest(session['client_csrf'], request.form.get('csrf_token', '')):
         abort(400)
     event = db.get_or_404(Event, event_id)
-    if (not app.extensions['kiosk_public_event'](event)
-            and KioskSession.query.filter(KioskSession.event_id == event.id, KioskSession.phase != 'closed').first()):
+    if KioskSession.query.filter(KioskSession.event_id == event.id, KioskSession.phase != 'closed').first():
         return redirect(url_for('admin_events', deletion_error='kiosk'))
     event.status = 'Archived'; event.is_current = False
     db.session.commit()
@@ -3399,6 +3277,7 @@ def admin_delete_event(event_id):
         EventMoodboardImage.query.filter_by(event_id=event.id).delete(synchronize_session=False)
         EventCode.query.filter_by(event_id=event.id).delete(synchronize_session=False)
         KioskSession.query.filter_by(event_id=event.id, phase='closed').delete(synchronize_session=False)
+        Waiver.query.filter_by(event_id=event.id).update({'event_id': None}, synchronize_session=False)
         db.session.delete(event)
         db.session.commit()
     except SQLAlchemyError:
@@ -3410,17 +3289,17 @@ def admin_delete_event(event_id):
 @app.get("/admin/waivers/<int:waiver_id>")
 @admin_required
 def admin_waiver_detail(waiver_id):
-    waiver = Waiver.query.get_or_404(waiver_id)
-
+    waiver = db.get_or_404(Waiver, waiver_id)
     return render_template(
         "admin_waiver_detail.html",
-        waiver=waiver
-)
+        waiver=waiver,
+        waiver_status=waiver.current_status,
+        waiver_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
+    )
 
 import rewards as rewards_module
 with app.app_context():
     rewards_module.engine = db.engine
-    rewards_module.init_db()
 app.register_blueprint(rewards_module.app)
 from rewards_transfer import register_transfer
 register_transfer(app, rewards_module.engine, admin_required)
@@ -3431,6 +3310,8 @@ register_reports(app, db, Booking, Waiver, Participant, ReportLocation, booking_
 
 from business_settings import register_settings
 get_business_settings = register_settings(app, db, BusinessSetting, AdminCredential, AdminPasswordReset, admin_required, ADMIN_PASSWORD, ADMIN_EMAIL)
+from email_delivery_queue import register as register_email_delivery_queue
+register_email_delivery_queue(app, db, EmailDeliveryJob, BusinessSetting, get_business_settings, admin_required)
 from moodboard_payments import register as register_moodboard_payments
 from moodboard_export import event_design_groups, register as register_moodboard_export
 register_moodboard_export(app, db, Event, EventMoodboardImage, get_moodboard_prices, admin_required)
@@ -3438,13 +3319,17 @@ register_moodboard_payments(app, db, MoodboardOrder, Event, EventMoodboardImage,
                            get_moodboard_prices, get_business_settings, admin_required, BusinessSetting)
 
 
-def send_portal_email(payload):
+def send_portal_email(payload, *, security=False):
     from outgoing_emails import deliver
+    delivery_key = provider_token.get()
+
     def provider_send(message):
         if not RESEND_API_KEY:
             raise RuntimeError('Email service is not configured.')
+        if delivery_key:
+            return resend.Emails.send(message, {'idempotency_key': f'cl-paints/{delivery_key}'})
         return resend.Emails.send(message)
-    return deliver(app, db, OutgoingEmail, payload, provider_send)
+    return deliver(app, db, OutgoingEmail, payload, provider_send, security=security, delivery_key=delivery_key)
 
 
 def send_admin_booking_email(booking, update, endpoint='admin_bookings', **params):
@@ -3459,18 +3344,22 @@ def send_admin_booking_email(booking, update, endpoint='admin_bookings', **param
 app.extensions['admin_booking_email'] = send_admin_booking_email
 
 
-def send_client_email(to, subject, body, html_body=None, attachments=None):
+def send_client_email(to, subject, body, html_body=None, attachments=None, *, security=False):
     try:
         payload = {'from': 'CL Paints <info@clpaints.com>', 'to': [to], 'subject': subject, 'text': body}
         if html_body:
             payload['html'] = html_body
         if attachments:
             payload['attachments'] = attachments
-        send_portal_email(payload)
+        send_portal_email(payload, security=security)
         return True
     except Exception:
         app.logger.warning('Client email delivery failed.')
         return False
+
+
+def send_security_email(*args):
+    return send_client_email(*args, security=True)
 
 
 from marketing import register as register_marketing
@@ -3482,24 +3371,25 @@ register_promotions(app, db, promotion_models, admin_required, get_business_sett
 from native_forms import register as register_native_forms
 
 from admin_security import register as register_admin_security
-register_admin_security(app, db, admin_security_models, lambda *args: send_client_email(*args),
+register_admin_security(app, db, admin_security_models, send_security_email,
     lambda: get_business_settings()['recovery_email'] or ADMIN_EMAIL)
 from event_day import register as register_event_day
 register_event_day(app, db, Event, Booking, Waiver, BusinessSetting, loyalty_models, booking_schedule_events, admin_required)
 
 from client_portal import register_client_portal
 get_current_client = register_client_portal(app, db, ClientAccount, ClientLoginCode, ClientRewardOwner, ClientEnquiry,
-    Booking, get_business_settings, lambda *args: send_client_email(*args), booking_schedule_events, admin_required)
+    Booking, get_business_settings, lambda *args: send_client_email(*args), booking_schedule_events, admin_required,
+    send_security_email=send_security_email)
 from booking_drafts import BookingDrafts
 app.extensions['booking_drafts'] = BookingDrafts(app, db, BookingDraft, ClientAccount, get_current_client, admin_required)
 register_email_change(app, db, ClientEmailChange, ClientAccount, ClientLoginCode, Waiver,
     [(Booking, Booking.email), (notification_models[1], notification_models[1].email),
-     (creates_models[0], creates_models[0].email)], get_current_client, lambda *args: send_client_email(*args))
+     (creates_models[0], creates_models[0].email)], get_current_client, send_security_email)
 
 from loyalty import register_loyalty
 register_loyalty(app, db, loyalty_models, ClientAccount, Waiver, Participant, Event, Booking,
     EventMoodboardImage, MoodboardImage, get_current_client, admin_required,
-    lambda *args: send_client_email(*args), booking_schedule_events)
+    send_security_email, booking_schedule_events)
 
 from client_notifications import register_notifications
 register_notifications(app, db, notification_models, Booking, ClientAccount, ClientRewardOwner,
@@ -3553,9 +3443,9 @@ from staff_timesheets import register as register_staff_timesheets
 register_staff_timesheets(app, db, staff_time_models, Event, Booking, booking_schedule_events, admin_required)
 register_booking_cashup(app, db, BookingCashup, Booking, booking_schedule_events, admin_required)
 from cashup_invoice_payments import register as register_cashup_invoice_payments
-register_cashup_invoice_payments(app, db, BookingCashup, Booking, tool_models[1], booking_schedule_events, admin_required)
+register_cashup_invoice_payments(app, db, BookingCashup, Booking, tool_models[1], booking_schedule_events, admin_required, CashReceiptAllocation)
 from daily_handovers import register as register_daily_handovers
-register_daily_handovers(app, db, DailyHandover, Booking, booking_schedule_events, admin_required, BookingCashup)
+register_daily_handovers(app, db, DailyHandover, Booking, booking_schedule_events, admin_required, BookingCashup, staff_time_models)
 from daily_operations import register as register_daily_operations
 register_daily_operations(app, db, Booking, DailyHandover, BookingCashup, booking_schedule_events)
 from booking_deletion import register as register_booking_deletion
@@ -3582,14 +3472,14 @@ from portal_experience import register as register_portal_experience
 register_portal_experience(app, db, PortalRead, Booking, ClientAccount, Waiver, BookingMessage, BookingRequest,
     notification_models[0], notification_models[1], tool_models[1], native_form_models[0], native_form_models[1],
     booking_lifecycle_models, get_current_client, admin_required, ClientEnquiry, tool_models[3], BookingInvoice,
-    InvoiceDocument, tool_models[6])
+    InvoiceDocument, tool_models[6], (Participant, loyalty_models[3], LegacyWaiver))
 from record_imports import register as register_record_imports
 register_record_imports(app, db, record_import_models, ClientAccount, Booking, LegacyWaiver, admin_required)
 
 from kiosk import register as register_kiosk
 register_kiosk(app, db, KioskSession, BusinessSetting, Event, Waiver, get_current_client,
     admin_required, waiver_event, create_waiver, Participant, ClientAccount, ClientLoginCode, loyalty_models[3],
-    lambda *args: send_client_email(*args))
+    send_security_email)
 
 app.extensions['booking_schedule'] = booking_schedule_events
 register_native_forms(app, db, native_form_models, ClientAccount, Booking, get_current_client, admin_required,
@@ -3673,6 +3563,41 @@ from booking_access import register as register_booking_access
 register_booking_access(app, db, BookingAccess, Booking, ClientAccount, admin_required, get_business_settings)
 from outgoing_emails import register as register_outgoing_emails
 register_outgoing_emails(app, db, OutgoingEmail, admin_required)
+from payment_reconciliation import register as register_payment_reconciliation
+register_payment_reconciliation(app, db, PaymentReconciliation)
+
+
+from database_migrations import link_waiver_events, register as register_migrations, upgrade_email_history, upgrade_legacy_schema
+
+
+def migrate_legacy_database():
+    db.create_all()
+    upgrade_legacy_schema(db, BookingPreparationPack, BookingPackLibrary, rewards_module.init_db)
+
+
+def migrate_operational_records():
+    from cashup_invoice_payments import backfill_allocations
+    from sumup_checkout import ensure_schema as ensure_booking_checkout_schema
+
+    db.create_all()
+    with db.engine.begin() as connection:
+        link_waiver_events(connection)
+        upgrade_email_history(connection, OutgoingEmail.__table__)
+    ensure_booking_checkout_schema(db)
+    backfill_allocations(db, BookingCashup, tool_models[1], CashReceiptAllocation)
+
+
+def initialize_creates_library():
+    app.extensions['initialize_collection_slots']()
+    app.extensions['initialize_creates_examples']()
+
+
+register_migrations(app, db, (
+    ('0001_legacy_schema', migrate_legacy_database),
+    ('0002_operational_records', migrate_operational_records),
+    ('0003_creates_library', initialize_creates_library),
+))
+
 
 if __name__ == '__main__':
     app.run(debug=os.getenv('FLASK_DEBUG', '').lower() in ('1', 'true'))

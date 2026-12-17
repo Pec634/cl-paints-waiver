@@ -5,6 +5,7 @@ __pycache__/
 instance/
 .vscode/
 *.db
+*.migration-lock
 portal-server.*.log
 debug.log
 android-client/.gradle/

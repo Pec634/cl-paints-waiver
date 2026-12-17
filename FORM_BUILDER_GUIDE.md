@@ -58,4 +58,4 @@ No live payment or email is sent by the automated tests. Live payment processing
 
 Signed-in customers can recover their drafts across devices; guest seasonal drafts belong to the browser session. Packages, extras and caption notes are saved with seasonal drafts. File uploads, signatures and consent must be completed again. Draft recovery stops when the form changes so answers cannot silently be applied to a different version.
 
-New supporting database tables are created by the existing startup setup. Existing booking and submission records are preserved.
+Run `python -m flask --app app db-upgrade` before deploying to add supporting tables. Existing booking and submission records are preserved.

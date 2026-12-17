@@ -11,6 +11,9 @@ from sqlalchemy.exc import IntegrityError
 from booking_cashup import money
 from booking_edit import version
 from client_notifications import booking_snapshot
+from payment_workflow import BOOKING_RECEIPT_METHODS, booking_receipt_reference
+from staff_permissions import recorded_actor
+from sumup_checkout import unresolved_booking_checkouts
 
 
 def define_model(db):
@@ -57,6 +60,8 @@ def register(app,db,Correction,Booking,Entry,Change,Checkout,schedule,admin_requ
     @app.context_processor
     def context():
         if request.endpoint!='admin_payments': return {}
+        if session.get('pos_staff_id') and not app.extensions['pos_access'].allowed('admin_historical_finances'):
+            return {}
         booking=db.session.get(Booking,request.view_args['booking_id'])
         if not booking or not correction_allowed(booking): return dict(historical_finances_available=False)
         return dict(historical_finances_available=True,historical_finances_version=revision(booking),
@@ -92,18 +97,17 @@ def register(app,db,Correction,Booking,Entry,Change,Checkout,schedule,admin_requ
             received=money(request.form.get('received_amount','0'))
             summary=app.extensions['payment_summary'](booking)
             if summary['deposit']>event_cost+travel: raise ValueError('The corrected price is below the requested deposit. Correct the payment schedule first.')
-            if Checkout.query.filter_by(booking_id=booking.id,recorded=False).first():
+            if unresolved_booking_checkouts(db, Checkout, booking.id).first():
                 raise ValueError('An unresolved online checkout exists. Reconcile its payment status before changing historical figures.')
             if event_cost==booking.total_event_cost and travel==booking.travel_charge and received==0:
                 raise ValueError('Enter a corrected price or an additional missing payment.')
-            paid_date=None; method=''; reference=request.form.get('receipt_reference','').strip()
-            if len(reference)>200: raise ValueError('Keep the receipt reference under 200 characters.')
+            paid_date=None; method=''; reference=booking_receipt_reference(request.form.get('receipt_reference',''))
             if received:
                 try: paid_date=datetime.strptime(request.form.get('paid_date',''),'%Y-%m-%d').date()
                 except ValueError: raise ValueError('Enter the original payment date.')
                 if paid_date>datetime.now(ZoneInfo('Europe/London')).date(): raise ValueError('An already-received payment cannot have a future payment date.')
                 method=request.form.get('method','')
-                if method not in ('SumUp','Cash','Bank transfer'): raise ValueError('Choose the original payment method.')
+                if method not in BOOKING_RECEIPT_METHODS: raise ValueError('Choose the original payment method.')
             before=booking_snapshot(booking,schedule)
             before_money=dict(event_cost=str(booking.total_event_cost),travel=str(booking.travel_charge),paid=str(summary['paid']))
             booking.total_event_cost=event_cost
@@ -117,7 +121,7 @@ def register(app,db,Correction,Booking,Entry,Change,Checkout,schedule,admin_requ
             db.session.add(Correction(booking_id=booking.id,token=token,reason=reason,
                 before_json=json.dumps(before_money),after_json=json.dumps(dict(event_cost=str(event_cost),travel=str(travel),
                     added_payment=str(received),paid_date=str(paid_date or ''),method=method,reference=reference)),
-                recorded_by=os.getenv('ADMIN_EMAIL') or 'CL Paints admin'))
+                recorded_by=recorded_actor(os.getenv('ADMIN_EMAIL') or 'CL Paints admin')))
             if changes: db.session.add(Change(booking_id=booking.id,changes_json=json.dumps(changes)))
             db.session.commit()
             session.pop(f'historical_finances_{booking.id}',None)

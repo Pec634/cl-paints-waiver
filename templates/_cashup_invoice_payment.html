@@ -64,7 +64,7 @@
         <label>Card / SumUp received (&pound;)<input type="number" name="invoice_new_card" min="0" max="999999.99" step="0.01" value="0.00"></label>
         <label>Bank transfer received (&pound;)<input type="number" name="invoice_new_bank" min="0" max="999999.99" step="0.01" value="0.00"></label>
         <label>Payment date<input type="date" name="invoice_paid_date"></label>
-        <label>Invoice number / receipt reference<input name="invoice_reference" maxlength="255"></label>
+        <label>Receipt or transfer reference<input name="invoice_reference" maxlength="{{ receipt_reference_limit }}"></label>
       </div>
     </details>
     {% if latest %}<p>Cash allocated here is included in the expected closing balance for the till or safe. Enter each receipt once.</p>{% endif %}

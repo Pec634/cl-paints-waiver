@@ -29,6 +29,25 @@ class EventDayTest(unittest.TestCase):
         page = self.admin.get('/admin/event-day?date=2000-01-01')
         self.assertIn(b'No events for this date', page.data)
 
+    def test_same_name_events_count_only_the_waivers_linked_to_their_occurrence(self):
+        duplicate, _ = self.fixture.fixture.event()
+        historical = self.fixture.fixture.make_waiver('old@example.com', 'OLD-SAME-NAME')
+        first = self.fixture.fixture.waiver
+        first.event_id = self.event.id
+        extra = self.fixture.fixture.make_waiver('new@example.com', 'NEW-SAME-NAME')
+        extra.event_id = self.event.id
+        submitted = self.fixture.fixture.make_waiver('duplicate@example.com', 'NEW-OTHER-OCCURRENCE')
+        submitted.event_id = duplicate.id
+        self.assertIsNone(historical.event_id)
+        main.db.session.commit()
+
+        page = self.admin.get('/admin/event-day').data
+        self.assertEqual(page.count(b'2 waivers signed for this event'), 1)
+        self.assertEqual(page.count(b'1 waiver signed for this event'), 1)
+        first_folder = self.admin.get('/admin/participants', query_string={'folder': 'event', 'event_id': self.event.id})
+        self.assertIn(first.waiver_reference.encode(), first_folder.data)
+        self.assertNotIn(submitted.waiver_reference.encode(), first_folder.data)
+
     def test_private_event_excludes_waiver_tools_and_cancelled_bookings(self):
         booking = self.fixture.booking
         booking.status = 'Accepted'; booking.event_date = self.today; booking.publicity_type = 'private'

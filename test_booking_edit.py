@@ -228,14 +228,15 @@ class BookingEditTest(unittest.TestCase):
         self.assertEqual(self.booking.status, 'Accepted')
         self.assertEqual(main.tool_models[1].query.filter_by(booking_id=self.booking.id).count(), 0)
         change = main.notification_models[0].query.filter_by(booking_id=self.booking.id).one()
-        self.assertIn(b'Awaiting client acknowledgement', self.admin.get('/admin/bookings?filter=all').data)
+        admin_detail = f'/admin/bookings/{self.booking.id}'
+        self.assertIn(b'Awaiting client acknowledgement', self.admin.get(admin_detail).data)
         client = self.fixture.client
         detail = client.get(f'/client/bookings/{self.booking.id}')
         self.assertIn(b'Updated theme', detail.data)
         self.assertEqual(client.post(f'/client/bookings/{self.booking.id}/acknowledge-updates',
             data={'csrf_token': self.fixture.fixture.fixture.csrf(), 'change_id': change.id}).status_code, 302)
         self.assertIsNotNone(change.acknowledged_at)
-        self.assertNotIn(b'Awaiting client acknowledgement', self.admin.get('/admin/bookings?filter=all').data)
+        self.assertNotIn(b'Awaiting client acknowledgement', self.admin.get(admin_detail).data)
 
         data, headers = self.payload()
         data['rows'][0]['events'][0]['event_date'] = '2099-02-01'

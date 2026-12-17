@@ -1,9 +1,11 @@
-"""Event-day shortcuts and operational counts, without awarding attendance."""
+"""Event-day workspace with one card per scheduled occurrence."""
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 from flask import abort, render_template, request, session
 from connecteam_rota import api
+from business_tools import booking_dates_filter
 
 
 def register(app, db, Event, Booking, Waiver, Setting, loyalty_models, schedule, admin_required):
@@ -17,32 +19,52 @@ def register(app, db, Event, Booking, Waiver, Setting, loyalty_models, schedule,
             selected = date.fromisoformat(request.args.get('date', today.isoformat()))
         except ValueError:
             abort(400)
+        access = app.extensions.get('pos_access')
+
+        def allowed(endpoint):
+            return not session.get('pos_staff_id') or bool(access and access.allowed(endpoint))
+
         rows = []
-        booking_rows = []
         day_bookings = {}
-        for booking in Booking.query.filter_by(status='Accepted').all():
+        for booking in Booking.query.filter_by(status='Accepted').filter(booking_dates_filter(db, Booking, selected, selected)):
             for index, event in enumerate(schedule(booking)):
                 if event.get('date') == selected.isoformat():
-                    day_bookings[(booking.id, index + 1)] = (booking, event)
-                    booking_rows.append(dict(booking=booking, event=event, event_index=index))
-        can_view_equipment = (not session.get('pos_staff_id')
-                              or app.extensions['pos_access'].allowed('admin_equipment'))
+                    day_bookings[(booking.id, index + 1)] = dict(booking=booking, details=event, event_index=index,
+                                                                 event_key=f'b:{booking.id}:{index}')
+        can_view_equipment = allowed('admin_equipment')
         equipment_checks = app.extensions['latest_booking_equipment_checks'](
-            {row['booking'].id for row in booking_rows}) if can_view_equipment else {}
-        corrections = app.extensions['loyalty_correction_model']
-        for event in Event.query.filter_by(event_date=selected).order_by(Event.name).all():
+            {row['booking'].id for row in day_bookings.values()}) if can_view_equipment else {}
+        events = Event.query.filter_by(event_date=selected).order_by(Event.name, Event.id).all()
+        event_name_counts = Counter(event.name for event in events)
+        for event in events:
             if event.booking_id and (event.booking_id, event.booking_day_number) not in day_bookings:
                 continue
             public = app.extensions['kiosk_public_event'](event)
-            visits = Visit.query.filter_by(event_id=event.id).outerjoin(corrections, corrections.visit_id == Visit.id).filter(corrections.visit_id.is_(None)).all() if public else []
-            linked = day_bookings.get((event.booking_id, event.booking_day_number))
-            rows.append(dict(event=event, public=public, open=public and event.status in ('Open', 'Closing Soon'),
-                             code=db.session.get(Code, event.id) if public else None,
-                             points=sum(v.status == 'point' for v in visits), free=sum(v.status == 'free' for v in visits),
-                             waivers=Waiver.query.filter_by(event_name=event.name, event_date=selected).count() if public else 0,
-                             booking=linked[0] if linked else None, details=linked[1] if linked else {}))
+            row = day_bookings.pop((event.booking_id, event.booking_day_number),
+                                   dict(booking=None, details={}, event_key=f'e:{event.id}'))
+            row.update(event=event, public=public, open=public and event.status in ('Open', 'Closing Soon'),
+                       code=None, points=0, free=0, waivers=None)
+            if public and allowed('loyalty.event_admin'):
+                corrections = app.extensions['loyalty_correction_model']
+                totals = dict(db.session.query(Visit.status, db.func.count(Visit.id)).outerjoin(
+                    corrections, corrections.visit_id == Visit.id).filter(
+                    Visit.event_id == event.id, corrections.visit_id.is_(None)).group_by(Visit.status).all())
+                row.update(code=db.session.get(Code, event.id), points=totals.get('point', 0), free=totals.get('free', 0))
+            if public and allowed('admin_participants'):
+                match = Waiver.event_id == event.id
+                if event_name_counts[event.name] == 1:
+                    match = db.or_(match, db.and_(Waiver.event_id.is_(None), Waiver.event_name == event.name,
+                                                 Waiver.event_date == selected))
+                row['waivers'] = Waiver.query.filter(match).count()
+            rows.append(row)
+        for row in day_bookings.values():
+            row.update(event=None, public=row['details'].get('publicity_type') == 'Public',
+                       open=False, code=None, points=0, free=0, waivers=None)
+            rows.append(row)
+        rows.sort(key=lambda row: (row['details'].get('start_time', '99:99'),
+                                  row['event'].name if row['event'] else row['booking'].first_name))
         shifts = []; rota_error = None
-        rota_loaded = request.args.get('rota') == '1'
+        rota_loaded = allowed('connecteam_rota') and request.args.get('rota') == '1'
         if rota_loaded:
             setting = db.session.get(Setting, 'connecteam_scheduler_id')
             if not setting or not setting.value.isdigit():
@@ -57,6 +79,6 @@ def register(app, db, Event, Booking, Waiver, Setting, loyalty_models, schedule,
                         shift['finish'] = datetime.fromtimestamp(shift['endTime'], ZoneInfo('Europe/London')).strftime('%H:%M')
                 except (ValueError, TypeError, KeyError, OverflowError):
                     rota_error = 'Staff rota could not be loaded. Open Staff rota to check the connection.'
-        return render_template('admin_event_day.html', selected=selected, today=today, rows=rows, bookings=booking_rows,
+        return render_template('admin_event_day.html', selected=selected, today=today, rows=rows,
                                shifts=shifts, rota_error=rota_error, rota_loaded=rota_loaded,
-                               can_view_equipment=can_view_equipment, equipment_checks=equipment_checks)
+                               allowed=allowed, equipment_checks=equipment_checks)

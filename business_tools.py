@@ -1,11 +1,13 @@
 """Operational tools: payment ledger, availability, reminders and enquiry workflow."""
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from collections import defaultdict
 from functools import wraps
 from contextlib import closing
 from io import BytesIO
 import json
 import os
+import re
 import secrets
 import sqlite3
 import tempfile
@@ -14,6 +16,108 @@ from zoneinfo import ZoneInfo
 from flask import abort, flash, redirect, render_template, request, session, url_for, send_file
 from sqlalchemy.exc import IntegrityError
 import click
+from payment_workflow import BOOKING_RECEIPT_METHODS, BOOKING_RECEIPT_REFERENCE_LIMIT, booking_receipt_reference, standard_deposit
+from record_ids import reference_record_id
+
+
+def calendar_phone_digits(value):
+    digits = re.sub(r'\D', '', value or '')
+    for prefix in ('0044', '44'):
+        if digits.startswith(prefix) and len(digits) >= len(prefix) + 10:
+            return '0' + digits[len(prefix):].removeprefix('0')
+    return digits
+
+
+def booking_search_date(text):
+    for date_format in ('%d/%m/%Y', '%Y-%m-%d', '%d %b %Y', '%d %B %Y'):
+        try:
+            return datetime.strptime(text, date_format).date()
+        except ValueError:
+            continue
+    return None
+
+
+def booking_search_filter(db, Booking, query, *, include_notes=True):
+    day = booking_search_date(query)
+    if day:
+        return db.or_(Booking.event_date == day, Booking.event_schedule.contains(day.isoformat(), autoescape=True))
+    reference = re.sub(r'\s*-\s*', ' - ', query).upper()
+    identity = reference_record_id(reference, 'B')
+    if identity is not None and identity <= 2_147_483_647:
+        after = datetime.strptime(reference.split(' - ', 1)[0], '%d/%m/%Y')
+        return db.and_(Booking.id == identity, Booking.submitted_at >= after,
+                       Booking.submitted_at < after + timedelta(days=1))
+    fields = (Booking.first_name, Booking.last_name, Booking.business_name, Booking.email,
+              Booking.phone, Booking.event_type, Booking.theme, Booking.event_address,
+              Booking.status, Booking.event_schedule)
+    if include_notes:
+        fields += (Booking.internal_notes,)
+    matches = db.and_(*(db.or_(*(field.icontains(term, autoescape=True) for field in fields))
+                        for term in query.split()))
+    number = re.fullmatch(r'(?:booking\s*#?\s*|#)?(\d+)', query, re.IGNORECASE)
+    if number and int(number[1]) <= 2_147_483_647:
+        matches = db.or_(matches, Booking.id == int(number[1]))
+    phone = calendar_phone_digits(query) if re.fullmatch(r'[+\d() -]+', query) else ''
+    if len(phone) >= 4:
+        digits = Booking.phone
+        for punctuation in ' +()-':
+            digits = db.func.replace(digits, punctuation, '')
+        alternatives = (phone, '44' + phone[1:]) if phone.startswith('0') else (phone,)
+        matches = db.or_(matches, *(digits.contains(value, autoescape=True) for value in alternatives))
+    return matches
+
+
+def booking_dates_filter(db, Booking, first, last):
+    """Select records that could have an occurrence in the inclusive UK dates."""
+    month = first.replace(day=1)
+    months = []
+    while month <= last:
+        months.append(month.strftime('%Y-%m-'))
+        month = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return db.or_(Booking.event_date.between(first, last),
+                  *(Booking.event_schedule.contains(prefix, autoescape=True) for prefix in months))
+
+
+def calendar_booking_entries(rows, month, query, today):
+    entries = (dict(row=row) for row in rows if row['booking'] is not None)
+    if not query:
+        return [entry for entry in entries
+                if (entry['row']['start'].year, entry['row']['start'].month) == (month.year, month.month)]
+
+    text = query.casefold()
+    terms = text.split()
+    day = booking_search_date(text)
+    reference = re.sub(r'\s*-\s*', '-', text)
+    full_reference = re.fullmatch(r'\d{2}/\d{2}/\d{4}-b-[0-9a-z]{4,}', reference)
+    phone = calendar_phone_digits(text) if re.fullmatch(r'[+\d() -]+', text) else ''
+
+    def matches(row, booking):
+        if day is not None:
+            return row['start'].date() == day
+        if full_reference:
+            return reference == re.sub(r'\s*-\s*', '-', row['label'].casefold())
+        if len(phone) >= 4 and phone in calendar_phone_digits(booking.phone):
+            return True
+        event = row['event']
+        start = row['start']
+        fields = (
+            booking.first_name, booking.last_name, booking.business_name,
+            booking.email, booking.phone, row['label'], f'Booking #{booking.id}', booking.status,
+            event.get('event_type') or booking.event_type, event.get('theme') or booking.theme,
+            event.get('event_address', booking.event_address),
+            start.strftime('%d/%m/%Y'), start.strftime('%d %B %Y'), start.date().isoformat(),
+        )
+        searchable = ' '.join(' '.join(str(value).split()) for value in fields if value).casefold()
+        return all(term in searchable for term in terms)
+
+    upcoming, past = [], []
+    for entry in entries:
+        row = entry['row']
+        if matches(row, row['booking']):
+            section = upcoming if row['start'].date() >= today else past
+            section.append(entry)
+    return upcoming + past[::-1]
+
 
 def define_models(db):
     class PaymentPlan(db.Model):
@@ -84,24 +188,45 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         return amount
     def parse_date(value):
         return datetime.strptime(value, '%Y-%m-%d').date() if value else None
-    def summary(booking):
-        plan = db.session.get(Plan, booking.id)
-        entries = Entry.query.filter_by(booking_id=booking.id).order_by(Entry.recorded_at.desc()).all()
-        total = booking.total_event_cost + booking.travel_charge
-        paid = sum((e.amount if e.kind == 'payment' else -e.amount for e in entries), Decimal(0))
-        from payment_workflow import standard_deposit
+    def payment_totals(booking, plan, paid, entries):
+        total = (booking.total_event_cost or Decimal(0)) + (booking.travel_charge or Decimal(0))
         deposit = plan.deposit if plan else standard_deposit(total) if booking.payment_preference == '50% deposit' else Decimal(0)
         balance_due_override = plan.balance_due if plan else None
         return dict(total=total, paid=paid, outstanding=max(Decimal(0), total-paid), credit=max(Decimal(0), paid-total),
             has_plan=plan is not None,
             deposit=deposit, deposit_due=plan.deposit_due if plan else None,
             balance_due=balance_due_override or booking.event_date, balance_due_override=balance_due_override, entries=entries)
+
+    def summaries(bookings, *, include_entries=False):
+        by_id = {booking.id: booking for booking in bookings}
+        result = {}
+        identities = list(by_id)
+        for offset in range(0, len(identities), 500):
+            batch = identities[offset:offset + 500]
+            plans = {plan.booking_id: plan for plan in Plan.query.filter(Plan.booking_id.in_(batch))}
+            entries = defaultdict(list)
+            amounts = defaultdict(Decimal)
+            if include_entries:
+                for entry in Entry.query.filter(Entry.booking_id.in_(batch)).order_by(Entry.recorded_at.desc(), Entry.id.desc()):
+                    entries[entry.booking_id].append(entry)
+                    amounts[entry.booking_id] += entry.amount if entry.kind == 'payment' else -entry.amount
+            else:
+                signed_amount = db.case((Entry.kind == 'payment', Entry.amount), else_=-Entry.amount)
+                amounts.update(db.session.execute(db.select(Entry.booking_id, db.func.sum(signed_amount))
+                    .where(Entry.booking_id.in_(batch)).group_by(Entry.booking_id)).all())
+            for identity in batch:
+                result[identity] = payment_totals(by_id[identity], plans.get(identity), amounts[identity], entries[identity])
+        return result
+
+    def summary(booking):
+        return summaries([booking], include_entries=True)[booking.id]
     def payment_fields(booking):
         data = summary(booking)
         return {'Payments received': f'£{data["paid"]:.2f}', 'Balance outstanding': f'£{data["outstanding"]:.2f}',
                 'Deposit requested': f'£{data["deposit"]:.2f}', 'Deposit due': str(data['deposit_due'] or 'Not set'),
                 'Balance due': str(data['balance_due'] or 'Not set')}
     app.extensions['payment_summary'] = summary
+    app.extensions['booking_payment_summaries'] = summaries
     app.extensions['payment_fields'] = payment_fields
 
     def payment_proof_ids(booking_id):
@@ -191,17 +316,15 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                     if kind == 'refund' and amount > summary(booking)['paid']:
                         raise ValueError('A refund cannot exceed payments received.')
                     method = request.form.get('method','').strip()
-                    if method not in ('SumUp', 'Cash'):
-                        raise ValueError('Choose SumUp or Cash as the payment method.')
+                    if method not in BOOKING_RECEIPT_METHODS:
+                        raise ValueError('Choose SumUp, Cash or Bank transfer as the payment method.')
                     note = request.form.get('note','').strip()
-                    reference = request.form.get('receipt_reference', '').strip()
+                    reference = booking_receipt_reference(request.form.get('receipt_reference', ''))
                     if reference:
-                        if len(reference) > 200 or len(reference.splitlines()) != 1:
-                            raise ValueError('Enter the receipt or transfer reference on one line using up to 200 characters.')
                         note = f'Receipt or transfer reference: {reference}' + (f'\n{note}' if note else '')
                     paid_date = parse_date(request.form.get('paid_date',''))
-                    if not method or len(method)>100 or len(note)>500 or not paid_date or paid_date>datetime.now(ZoneInfo('Europe/London')).date():
-                        raise ValueError('Enter a payment method and valid past or current payment date; keep notes under 501 characters.')
+                    if len(note) > 500 or not paid_date or paid_date > datetime.now(ZoneInfo('Europe/London')).date():
+                        raise ValueError('Enter a valid payment date. Keep the reference and notes within 500 characters combined.')
                     db.session.add(Entry(booking_id=booking.id,token=token,amount=amount,kind=kind,method=method,note=note,paid_date=paid_date))
                 else:
                     abort(400)
@@ -222,7 +345,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         blocker = app.extensions['booking_confirmation_blocker'](booking, payment) if show_confirmation else None
         return render_template('admin_payments.html', booking=booking, payment=payment, client_csrf=csrf(),
             entry_token=token, today=datetime.now(ZoneInfo('Europe/London')).date(), invoice_amount_warnings=warnings,
-            proof_ids=payment_proof_ids(booking.id), show_confirmation=show_confirmation, confirmation_blocker=blocker)
+            proof_ids=payment_proof_ids(booking.id), show_confirmation=show_confirmation, confirmation_blocker=blocker,
+            payment_methods=BOOKING_RECEIPT_METHODS, receipt_reference_limit=BOOKING_RECEIPT_REFERENCE_LIMIT)
 
     @app.get('/admin/bookings/<int:booking_id>/payments/<int:entry_id>/proof')
     @admin_required
@@ -243,16 +367,17 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
     @admin_required
     def payments_overview():
         from payment_workflow import ACTIVE_PAYMENT_STATUSES
+        from sumup_checkout import unresolved_booking_checkouts
 
         today = datetime.now(ZoneInfo('Europe/London')).date()
         selected = request.args.get('filter', 'outstanding')
         if selected not in ('all','outstanding','deposit','overdue','follow_up','invoice_mismatch','finance_review'): abort(400)
-        pending_checkouts = set()
+        pending_checkouts = defaultdict(list)
         invoice_sync_issues = {}
         extension_issues = {}
         if selected == 'finance_review':
-            pending_checkouts = set(db.session.scalars(db.select(Checkout.booking_id).where(
-                Checkout.recorded.is_(False), Checkout.provider_id.is_not(None)).distinct()))
+            for checkout in unresolved_booking_checkouts(db, Checkout):
+                pending_checkouts[checkout.booking_id].append(checkout)
             invoice_sync_issues = app.extensions['invoice_reconciliation_issues']()
             extension_issues = app.extensions['booking_extensions'].finance_issues()
         due_soon = today + timedelta(days=7)
@@ -264,10 +389,11 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                 reminders.setdefault(booking_id, date.fromisoformat(reminder_date))
         rows = []
         totals = dict(received=Decimal(0), outstanding=Decimal(0), deposits=Decimal(0), overdue=Decimal(0))
-        bookings = Booking.query.order_by(Booking.submitted_at.desc()).all()
+        bookings = Booking.query.order_by(Booking.submitted_at.desc(), Booking.id.desc()).all()
+        payments = summaries(bookings)
         invoices = app.extensions['booking_invoices_by_id']([booking.id for booking in bookings])
         for booking in bookings:
-            payment = summary(booking)
+            payment = payments[booking.id]
             active = booking.status in ACTIVE_PAYMENT_STATUSES
             remaining = min(payment['outstanding'], max(Decimal(0), payment['deposit']-payment['paid'])) if active else Decimal(0)
             deposit_due = bool(remaining and payment['deposit_due'] and payment['deposit_due'] <= today)
@@ -284,37 +410,56 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             if selected == 'finance_review':
                 if payment['total'] == 0 and payment['paid'] > 0:
                     finance_issues.append('Money received on a booking with a £0.00 total.')
-                if booking.id in pending_checkouts:
-                    finance_issues.append('An online checkout needs a payment status check.')
             totals['received'] += payment['paid']
             if active: totals['outstanding'] += payment['outstanding']
             if deposit_due: totals['deposits'] += remaining
             if overdue: totals['overdue'] += payment['outstanding']
             match = selected == 'all' or (selected == 'outstanding' and active and payment['outstanding'] > 0) or (selected == 'deposit' and deposit_due) or (selected == 'overdue' and overdue) or (selected == 'invoice_mismatch' and warnings)
-            if match or (selected == 'follow_up' and follow_up) or (selected == 'finance_review' and (warnings or finance_issues)):
+            checkouts = pending_checkouts.get(booking.id, ())
+            if match or (selected == 'follow_up' and follow_up) or (selected == 'finance_review' and (warnings or finance_issues or checkouts)):
                 rows.append(dict(booking=booking, payment=payment, deposit_remaining=remaining, overdue=overdue,
                                  deposit_due=deposit_due, invoice_amount_warnings=warnings,
                                  follow_up=sorted(follow_up, key=lambda item: item['date']),
-                                 finance_issues=finance_issues,
+                                 finance_issues=finance_issues, pending_checkouts=checkouts,
                                  last_reminder=reminders.get(str(booking.id))))
         if selected == 'follow_up':
             rows.sort(key=lambda row: row['follow_up'][0]['date'])
-        return render_template('admin_payments_overview.html', rows=rows, totals=totals, selected=selected,
-                               today=today, client_csrf=csrf())
+        page_size = 30
+        pages = max(1, (len(rows) + page_size - 1) // page_size)
+        page = min(pages, max(1, request.args.get('page', 1, type=int)))
+        status = app.extensions.get('payment_reconciliation_status')
+        return render_template('admin_payments_overview.html', rows=rows[(page-1)*page_size:page*page_size],
+            totals=totals, selected=selected, today=today, client_csrf=csrf(), page=page, pages=pages,
+            provider_ready=bool(os.getenv('SUMUP_API_KEY')),
+            reconciliation=status() if selected == 'finance_review' and status else None)
 
-    def calendar_rows():
-        buffer = int(settings().get('calendar_buffer_minutes','60'))
-        rows=[]
-        for booking in Booking.query.filter(Booking.status.in_(['Accepted','Under Review','Awaiting Payment'])).all():
-            for index, event in enumerate(schedule(booking),1):
+    def calendar_rows(window_start=None, window_end=None, *, conflicts=True, query=''):
+        from sqlalchemy.orm import joinedload
+
+        buffer = timedelta(minutes=int(settings().get('calendar_buffer_minutes', '60')))
+        bookings = Booking.query.filter(Booking.status.in_(('Accepted', 'Under Review', 'Awaiting Payment')))
+        blocks = Block.query.options(joinedload(Block.client))
+        if window_start is not None and window_end is not None:
+            lower, upper = window_start - 2 * buffer, window_end + 2 * buffer
+            bookings = bookings.filter(booking_dates_filter(db, Booking, lower.date(), upper.date()))
+            blocks = blocks.filter(Block.starts_at < upper, Block.ends_at > lower)
+        else:
+            lower = upper = None
+        if query:
+            bookings = bookings.filter(booking_search_filter(db, Booking, query, include_notes=False))
+        rows = []
+        for booking in bookings:
+            for index, event in enumerate(schedule(booking), 1):
                 try:
                     start=datetime.fromisoformat(event['date']+'T'+event['start_time'])
                     end=datetime.fromisoformat(event['date']+'T'+event['finish_time'])
                 except (KeyError,ValueError,TypeError):
                     continue
+                if lower is not None and (start >= upper or end <= lower):
+                    continue
                 rows.append(dict(booking=booking,event=event,label=booking.public_reference,start=start,end=end,
-                    occupied_start=start-timedelta(minutes=buffer),occupied_end=end+timedelta(minutes=buffer),day=index,conflicts=[]))
-        for block in Block.query.all():
+                    occupied_start=start-buffer,occupied_end=end+buffer,day=index,conflicts=[]))
+        for block in blocks if conflicts else ():
             label = block.calendar_label if not block.reason else f'{block.calendar_label}: {block.reason}'
             rows.append(dict(booking=None,label=label,block_status=block.calendar_label.split(' · ', 1)[0],
                 start=block.starts_at,end=block.ends_at,
@@ -322,8 +467,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                 occupied_start=block.starts_at,occupied_end=block.ends_at,day=None,conflicts=[]))
         # Collection games are calendar information, not full-team availability blocks.
         collection_rows=[]
-        if 'creates_collection_slots' in app.extensions:
-            for slot in app.extensions['creates_collection_slots']():
+        if conflicts and 'creates_collection_slots' in app.extensions:
+            for slot in app.extensions['creates_collection_slots'](window_start, window_end):
                 start=slot.starts_at.replace(tzinfo=ZoneInfo('UTC')).astimezone(ZoneInfo('Europe/London')).replace(tzinfo=None)
                 end=slot.ends_at.replace(tzinfo=ZoneInfo('UTC')).astimezone(ZoneInfo('Europe/London')).replace(tzinfo=None)
                 collection_rows.append(dict(booking=None,label='CL Creates collection · '+slot.title,start=start,end=end,
@@ -332,16 +477,24 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             return (block_row.get('hold_email') and booking_row['booking']
                     and block_row['hold_email'] == (booking_row['booking'].email or '').strip().lower())
 
-        for row in rows:
-            if row['booking'] and row['booking'].status in ('Under Review', 'Awaiting Payment'):
-                others=[other for other in rows if not other['booking'] or other['booking'].status=='Accepted']
-            else:
-                others=rows
-            row['conflicts']=[other['label'] for other in others if other is not row
-                and not own_hold(row, other) and not own_hold(other, row)
-                and not (row['booking'] and other['booking'] and row['booking'].id==other['booking'].id and row['day']==other['day'])
-                and row['occupied_start']<other['occupied_end'] and other['occupied_start']<row['occupied_end']]
-        return sorted(rows+collection_rows,key=lambda row:row['start'])
+        if conflicts:
+            overlapping = []
+            tentative = ('Under Review', 'Awaiting Payment')
+            for row in sorted(rows, key=lambda row: row['occupied_start']):
+                overlapping = [other for other in overlapping if other['occupied_end'] > row['occupied_start']]
+                for other in overlapping:
+                    if row['occupied_end'] <= other['occupied_start'] or own_hold(row, other) or own_hold(other, row):
+                        continue
+                    if (row['booking'] and row['booking'].status in tentative
+                            and other['booking'] and other['booking'].status in tentative):
+                        continue
+                    row['conflicts'].append(other['label'])
+                    other['conflicts'].append(row['label'])
+                overlapping.append(row)
+        combined = rows + collection_rows
+        if window_start is not None:
+            combined = [row for row in combined if row['start'] < window_end and row['end'] > window_start]
+        return sorted(combined, key=lambda row: row['start'])
     app.extensions['calendar_rows']=calendar_rows
 
     def blocked_time(start, end, client_id=None):
@@ -365,6 +518,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
     @app.route('/admin/calendar',methods=['GET','POST'])
     @admin_required
     def admin_calendar():
+        may_view_clients = not session.get('pos_staff_id') or app.extensions['pos_access'].allowed('admin_clients')
         if request.method=='POST':
             check()
             try:
@@ -377,6 +531,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                     raise ValueError('Choose an end time after the start time and keep notes to 200 characters.')
                 if kind not in ('unavailable', 'annual_leave', 'client_hold'):
                     raise ValueError('Choose a valid block reason.')
+                if kind == 'client_hold' and not may_view_clients:
+                    abort(403)
                 if kind == 'client_hold' and (client_id is None or db.session.get(Account, client_id) is None):
                     raise ValueError('Choose the client account this date is held for.')
                 db.session.add(Block(starts_at=start,ends_at=end,reason=reason,kind=kind,client_id=client_id))
@@ -391,9 +547,13 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             month=datetime.strptime(request.args.get('month',today.strftime('%Y-%m')),'%Y-%m')
             if not 1900 <= month.year <= 2100: raise ValueError()
         except ValueError: abort(400)
-        rows = sorted(calendar_rows() + app.extensions['booking_drafts'].calendar_rows(today), key=lambda row: row['start'])
+        month_weeks = calendar.Calendar().monthdatescalendar(month.year, month.month)
+        window_start = datetime.combine(month_weeks[0][0], datetime.min.time())
+        window_end = datetime.combine(month_weeks[-1][-1] + timedelta(days=1), datetime.min.time())
+        drafts = app.extensions['booking_drafts'].calendar_rows(today, window_start, window_end)
+        rows = sorted(calendar_rows(window_start, window_end) + drafts, key=lambda row: row['start'])
         weeks=[]
-        for week in calendar.Calendar().monthdatescalendar(month.year,month.month):
+        for week in month_weeks:
             cells=[]
             for date in week:
                 start=datetime.combine(date,datetime.min.time())
@@ -407,9 +567,30 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             visible = {id(row) for week in weeks for cell in week if cell['in_month'] for row in cell['items']}
             context['rows'] = [row for row in rows if id(row) in visible]
             return render_template('_admin_calendar_month.html', fragment=True, **context)
-        clients = Account.query.order_by(Account.first_name, Account.last_name, Account.id).all()
-        return render_template('admin_calendar.html',client_csrf=csrf(),blocks=Block.query.order_by(Block.starts_at).all(),
-                               block_clients=clients,**context)
+        query = ' '.join(request.args.get('q', '').replace('\x00', '').split())[:150]
+        search_day = booking_search_date(query) if query else None
+        if search_day is not None and 1900 <= search_day.year <= 2100:
+            after = datetime.combine(search_day, datetime.min.time())
+            search_rows = calendar_rows(after, after + timedelta(days=1), conflicts=False)
+        elif search_day is not None:
+            search_rows = []
+        else:
+            search_rows = calendar_rows(conflicts=False, query=query) if query else rows
+        matches = calendar_booking_entries(search_rows, month, query, today)
+        page_size = 25
+        search_pages = (len(matches) + page_size - 1) // page_size
+        search_page = min(max(request.args.get('search_page', 1, type=int), 1), max(search_pages, 1))
+        offset = (search_page - 1) * page_size
+        clients = Account.query.order_by(Account.first_name, Account.last_name, Account.id).all() if may_view_clients else []
+        response = app.make_response(render_template(
+            'admin_calendar.html', client_csrf=csrf(), blocks=Block.query.filter(
+                Block.starts_at < window_end, Block.ends_at > window_start).order_by(Block.starts_at).all(),
+            block_clients=clients, may_view_clients=may_view_clients, calendar_query=query, calendar_matches=matches[offset:offset + page_size],
+            calendar_search_total=len(matches), calendar_search_page=search_page, calendar_search_pages=search_pages,
+            **context,
+        ))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
     @app.post('/admin/calendar/blocks/<int:block_id>/delete')
     @admin_required
     def delete_availability_block(block_id):

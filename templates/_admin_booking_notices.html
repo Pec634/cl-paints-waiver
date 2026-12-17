@@ -1,0 +1,21 @@
+        {% if request.args.get('consent_pending') %}<p class="booking-admin-error" role="alert">The client must review and sign their portal agreement before this booking can be accepted.</p>{% elif request.args.get('created_on_behalf') %}<p class="booking-admin-notice" role="status">Booking created on behalf of the client. Their portal agreement and signature are pending.</p>{% elif request.args.get('imported') %}
+        <p class="booking-admin-notice" role="status">Imported {{ request.args.get('imported') }} bookings.</p>
+        {% elif request.args.get('updated') %}
+        <p class="booking-admin-notice" role="status">Booking updated.</p>
+        {% elif request.args.get('referral_added') %}
+        <p class="booking-admin-notice" role="status">Referral code {{ request.args.get('referral_added') }} is active.</p>
+        {% elif request.args.get('referral_imported') %}
+        <p class="booking-admin-notice" role="status">Imported {{ request.args.get('referral_imported') }} codes; skipped {{ request.args.get('referral_skipped', '0') }} rows.</p>
+        {% elif request.args.get('referral_error') %}
+        <p class="booking-admin-error" role="alert">The referral CSV could not be imported. Check that it is a UTF-8 CSV under 2 MB with a <code>code</code> or <code>referral_code</code> column.</p>
+        {% elif request.args.get('update_error') == 'blocked' %}
+        <p class="booking-admin-error" role="alert">This booking overlaps unavailable time or a hold for another client.</p>
+        {% elif request.args.get('update_error') %}
+        <p class="booking-admin-error" role="alert">Check the mileage values or authorized CL Paints signature and try again.</p>
+        {% endif %}
+
+        {% if request.args.get('status_email') == 'sent' %}<p class="booking-admin-notice">The client has been emailed about the booking update.</p>{% elif request.args.get('status_email') == 'failed' %}<p class="booking-admin-error">The booking is saved, but its update email could not be sent. Contact the client to let them know.</p>{% endif %}
+
+        {% if request.args.get('payment_error') %}<p class="booking-admin-error" role="alert">Confirmation requires the agreed deposit or the full total when no deposit is set. {% if request.args.get('payment_booking', type=int) %}<a href="{{ url_for('admin_payments', booking_id=request.args.get('payment_booking', type=int)) }}">Check the booking's payment schedule and recorded payments</a>.{% endif %}</p>{% endif %}
+        {% if request.args.get('deleted') %}<p class="booking-admin-notice" role="status">Booking request {{ request.args.get('deleted') }} deleted.</p>{% endif %}
+        {% if request.args.get('deletion_error') %}<p class="booking-admin-error" role="alert">{{ request.args.get('deletion_error') }}</p>{% endif %}

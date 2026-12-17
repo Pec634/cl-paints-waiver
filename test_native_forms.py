@@ -27,6 +27,24 @@ class NativeFormsTest(unittest.TestCase):
         with self.client.session_transaction() as session:
             return dict(csrf_token=session['client_csrf'],submission_token=session['native_form_'+str(form.id)],agree='yes')
 
+    def test_rejected_photo_upload_restores_every_participant_and_consent(self):
+        form = self.create('photo')
+        participants = [
+            {'name': 'Robin Example', 'description': 'Blue face paint', 'consent': True},
+            {'name': 'Finch Example', 'description': 'Pink face paint', 'consent': True},
+        ]
+        payload = dict(self.data(form), people='Parent of both participants', authority='yes',
+                       participants=json.dumps(participants))
+        response = self.client.post(f'/forms/{form.id}', data=payload)
+        self.assertEqual(response.status_code, 200)
+        for participant in participants:
+            self.assertIn(participant['name'].encode(), response.data)
+            self.assertIn(participant['description'].encode(), response.data)
+        self.assertIn(b'Parent of both participants', response.data)
+        self.assertIn(b'Choose your files again', response.data)
+        self.assertEqual(response.data.count(b'name="participant_consent" type="checkbox" checked'), 2)
+        self.assertEqual(Submission.query.count(), 0)
+
     def test_giveaway_duplicate_terms_and_access(self):
         form=self.create('giveaway',[dict(label='Favourite design',type='text',required=True)])
         payload=self.data(form)
@@ -222,7 +240,7 @@ class NativeFormsTest(unittest.TestCase):
         self.assertNotEqual(draw.client_id, winner_id)
         self.assertIsNone(history.claimed_at)
 
-    def test_winner_dashboard_shows_claim_countdown_at_top(self):
+    def test_winner_dashboard_shows_claim_countdown_before_reference_sections(self):
         with patch('giveaway_draw.secrets.choice', side_effect=lambda accounts: accounts[0]):
             self.test_automatic_draw_publishes_once_and_notifies_all_entrants()
         draw = main.db._giveaway_draw.query.one()
@@ -232,7 +250,7 @@ class NativeFormsTest(unittest.TestCase):
             page = self.client.get('/client/dashboard').data
         self.assertIn(b'giveaway-countdown-banner', page)
         self.assertIn(b'Claim my prize', page)
-        self.assertLess(page.index(b'giveaway-countdown-banner'), page.index(b'client-welcome'))
+        self.assertLess(page.index(b'giveaway-countdown-banner'), page.index(b'References and codes'))
         draw.drawn_at = datetime.utcnow() - timedelta(days=13, hours=12)
         main.db.session.commit()
         self.assertEqual(draw.days_remaining, 1)

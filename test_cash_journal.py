@@ -3,6 +3,8 @@ from decimal import Decimal
 import json
 import re
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 import test_business_tools as fixtures
 import test_native_form_browser as browsers
@@ -248,6 +250,22 @@ class CashJournalTest(unittest.TestCase):
         self.denominations('target', denom_till_100='5')
         self.denominations('count', denom_till_2000='1')
         self.assertIn(b'Safe quantity unknown', self.admin.get(self.path).data)
+
+    def test_event_denomination_count_is_stale_after_pos_cash_even_when_net_is_zero(self):
+        values = {field: '0' for field, _ in OPEN_FIELDS + CLOSE_FIELDS}
+        values.update(closing_till='20', closing_safe='10',
+                      denominations={'closing_till': {'2000': 1}, 'closing_safe': {'1000': 1}})
+        main.db.session.add(main.BookingCashup(booking_id=self.booking.id, event_index=0, event_date=self.date,
+            revision=1, phase='Closed', data_json=json.dumps(values), recorded_by='Manager'))
+        main.db.session.commit()
+        get_view = main.app.extensions['till_float_view']
+        self.assertTrue(get_view()['fresh'])
+        for amount in (Decimal('5'), Decimal('0')):
+            ledger = SimpleNamespace(cash_since=lambda _at: dict(amount=amount, count=2, version='test-sale-and-refund'))
+            with patch.dict(main.app.extensions, {'pos_ledger': ledger}):
+                view = get_view()
+                self.assertFalse(view['fresh'])
+                self.assertTrue(view['safe_fresh'])
 
     def test_admin_csrf_validation_and_duplicate_protection(self):
         self.assertEqual(self.fixture.client.get(self.path).status_code, 302)

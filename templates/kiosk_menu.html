@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block body %}
-<main class="kiosk-customer panel"><h1>Welcome to CL Paints</h1>
+<main id="portal-main" tabindex="-1" class="kiosk-customer panel"><h1>Welcome to CL Paints</h1>
 {% if events or forms %}<p>Choose a form to get started.</p>{% else %}<p>No events or forms are available on this kiosk.</p>{% endif %}
 {% for category, message in get_flashed_messages(with_categories=true) %}<p role="status">{{ message }}</p>{% endfor %}
 <div class="kiosk-choice-grid">

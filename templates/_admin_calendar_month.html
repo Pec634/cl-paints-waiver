@@ -8,7 +8,7 @@
       <div class="availability-day{{ ' outside' if not cell.in_month else '' }}{{ ' past' if cell.date < today else ' today' if cell.date == today else '' }}"{% if cell.in_month and cell.date == today %} id="calendar-today" tabindex="-1"{% endif %}>
         <time class="calendar-day-number" datetime="{{ cell.date.isoformat() }}"{% if cell.date == today %} aria-current="date"{% endif %}>{{ cell.date.day }}</time>
         {% for item in (cell["items"] if cell.in_month else []) %}
-        <a class="calendar-event calendar-event--{{ status_class(item) }}" href="#calendar-detail-{{ detail_prefix }}{{ rows.index(item) }}" data-calendar-detail="calendar-detail-{{ detail_prefix }}{{ rows.index(item) }}" aria-haspopup="dialog">
+        <a class="calendar-event calendar-event--{{ status_class(item) }}"{% if item.booking and cell.date == item.start.date() %} id="calendar-booking-{{ item.booking.id }}-{{ item.day }}"{% endif %} href="#calendar-detail-{{ detail_prefix }}{{ rows.index(item) }}" data-calendar-detail="calendar-detail-{{ detail_prefix }}{{ rows.index(item) }}" aria-haspopup="dialog">
           <span class="calendar-event-time">{{ item.start.strftime('%H:%M') }}–{{ item.end.strftime('%H:%M') }}</span>
           <span>{{ event_title(item) if item.booking else item.label }}</span>
           <span class="calendar-event-status">{{ 'Collection game' if item.get('collection') else item.booking.status if item.booking else item.block_status }}{% if item.conflicts %} · Possible overlap{% endif %}</span>

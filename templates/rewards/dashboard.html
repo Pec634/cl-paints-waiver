@@ -43,7 +43,7 @@
                 <td data-label="Booking usage">{% if record.booking_usage %}
                     <strong>Used in {{ record.booking_usage|length }} booking request{{ 's' if record.booking_usage|length != 1 }}</strong>
                     {% for booking in record.booking_usage %}
-                    <p><a href="{{ url_for('admin_bookings') }}#booking-{{ booking.id }}">Booking #{{ booking.id }}</a><br>{{ booking.first_name }} {{ booking.last_name }}<br><small>{{ booking.display_submitted_at }} · {{ booking.status }}</small></p>
+                    <p><a href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">Booking #{{ booking.id }}</a><br>{{ booking.first_name }} {{ booking.last_name }}<br><small>{{ booking.display_submitted_at }} · {{ booking.status }}</small></p>
                     {% endfor %}
                 {% else %}Not used in a booking{% endif %}</td>
                 <td data-label="Event &amp; reward dates"><dl class="rewards-dates">

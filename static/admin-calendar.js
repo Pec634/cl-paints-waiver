@@ -10,28 +10,13 @@
     reason.addEventListener('change', updateClient);
     updateClient();
   }
-  const actions = document.querySelector('.booking-actions-menu');
-  if (actions) {
-    document.addEventListener('click', event => {
-      if (!actions.contains(event.target)) actions.open = false;
-    });
-    actions.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && actions.open) {
-        actions.open = false;
-        actions.querySelector('summary').focus();
-        event.stopPropagation();
-      }
-    });
-    actions.querySelector('nav').addEventListener('click', event => {
-      if (event.target.closest('a')) actions.open = false;
-    });
-  }
   const dialog = document.getElementById('calendar-event-dialog');
   const content = document.getElementById('calendar-dialog-content');
   let opener;
   const stream = document.querySelector('[data-calendar-stream]');
   if (stream) {
     const months = stream.querySelector('[data-calendar-months]');
+    const selectedMonth = months.firstElementChild.dataset.calendarMonth;
     const jumpToToday = () => {
       const today = stream.querySelector('#calendar-today');
       if (!today) return false;
@@ -46,6 +31,8 @@
     };
     document.querySelector('[data-calendar-today]').addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const destination = new URL(event.currentTarget.href);
+      if (!destination.searchParams.has('q') && destination.searchParams.get('month') !== selectedMonth) return;
       if (jumpToToday()) event.preventDefault();
     });
     if (location.hash === '#calendar-today') jumpToToday();
@@ -142,6 +129,14 @@
   });
   dialog.addEventListener('close', () => { content.replaceChildren(); opener?.focus(); });
   const revealHash = () => {
+    if (/^#calendar-booking-\d+-\d+$/.test(location.hash)) {
+      const booking = document.getElementById(location.hash.slice(1));
+      if (booking) {
+        booking.scrollIntoView({block: 'center', inline: 'nearest'});
+        booking.focus({preventScroll: true});
+      }
+      return;
+    }
     if (!/^#calendar-detail-(?:\d{4}-\d{2}-)?\d+$/.test(location.hash)) return;
     const details = document.getElementById(location.hash.slice(1));
     if (!details) return;

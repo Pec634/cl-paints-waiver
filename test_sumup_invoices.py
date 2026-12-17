@@ -110,11 +110,11 @@ class SumUpInvoicesTest(unittest.TestCase):
         self.assertIn('Current total less net payments recorded before attachment £65.00, £5.00 lower'.encode(), page)
         self.assertIn(self.booking.public_reference.encode(), admin.get('/admin/payments?filter=invoice_mismatch').data)
 
-    def test_saved_links_appear_in_booking_calendar_and_activity_details(self):
+    def test_saved_links_appear_in_full_booking_and_activity_details(self):
         self.fixture.admin.post(self.path, data=self.data)
         self.booking.status = 'Accepted'
         main.db.session.commit()
-        for path in ('/admin/bookings?filter=all', '/admin/calendar?month='+self.booking.event_date.strftime('%Y-%m'),
+        for path in (f'/admin/bookings/{self.booking.id}',
                      f'/admin/bookings/{self.booking.id}/activity'):
             page = self.fixture.admin.get(path)
             self.assertEqual(page.status_code, 200)
@@ -132,7 +132,7 @@ class SumUpInvoicesTest(unittest.TestCase):
             csrf = state['client_csrf']
         self.fixture.admin.post(path, data=dict(csrf_token=csrf, booking_id=str(self.booking.id),
             invoice_document=(BytesIO(b'%PDF-1.4\ninvoice'), 'Invoice_2026-016.pdf')))
-        for path in ('/admin/bookings?filter=all', f'/admin/bookings/{self.booking.id}/payments',
+        for path in (f'/admin/bookings/{self.booking.id}', f'/admin/bookings/{self.booking.id}/payments',
                      f'/admin/bookings/{self.booking.id}/activity'):
             page = self.fixture.admin.get(path)
             self.assertIn(b'Invoice document attached', page.data)
@@ -140,7 +140,7 @@ class SumUpInvoicesTest(unittest.TestCase):
             self.assertIn(b'Link SumUp invoice for payment checks', page.data)
             self.assertNotIn(b'No SumUp invoice', page.data)
         page = self.fixture.client.get(f'/client/bookings/{self.booking.id}')
-        self.assertIn(b'Invoice document attached', page.data)
+        self.assertIn(b'Invoice_2026-016.pdf', page.data)
         self.assertNotIn(b'Link SumUp invoice for payment checks', page.data)
         self.assertEqual(main.BookingInvoice.query.count(), 0)
 

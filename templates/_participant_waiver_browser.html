@@ -1,0 +1,46 @@
+{% from '_participant_photo_button.html' import photo_button with context %}
+{% from '_participant_waiver_actions.html' import waiver_actions %}
+{% if q %}
+    {% include '_participant_waiver_results.html' %}
+{% else %}
+    {% if selected_folder %}
+    <div class="client-action-row">
+        <h3>{{ selected_folder.label }}{% if selected_folder.occurs %} &middot; {{ selected_folder.occurs.strftime('%d/%m/%Y') }}{% endif %}</h3>
+        <a class="btn small" href="{{ url_for('admin_participants') }}">All event folders</a>
+    </div>
+    {% if folder_participants %}
+    <div class="table-wrap">
+        <table class="waiver-table">
+            <thead><tr><th>Participant</th><th>Age</th><th>Waiver reference</th><th>Signed</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>{% for participant in folder_participants %}
+                {% set waiver = participant.waiver %}
+                <tr class="participant-row">
+                    <td data-label="Participant"><strong>{{ participant.first_name }} {{ participant.last_name }}</strong></td>
+                    <td data-label="Age">{{ participant.age }}</td>
+                    <td data-label="Waiver reference">{{ waiver.waiver_reference }}</td>
+                    <td data-label="Signed">{{ waiver.signed_date.strftime('%d/%m/%Y') }}</td>
+                    <td data-label="Status">{{ waiver.current_status }}</td>
+                    <td data-label="Actions"><div class="participant-actions">{{ photo_button(participant, true) }} {{ waiver_actions(waiver, true) }}</div></td>
+                </tr>
+            {% endfor %}</tbody>
+        </table>
+    </div>
+    {% else %}<p>No participants on this page.</p>{% endif %}
+    {% else %}
+    <h3>Recent event folders</h3>
+    {% for group in event_groups %}
+    <a class="participant-folder client-record" href="{{ url_for('admin_participants', **group.args) }}">
+        <span class="participant-folder-title"><strong>{{ group.label }}</strong><span>{{ group.occurs.strftime('%d/%m/%Y') if group.occurs else 'Date not set' }}</span></span>
+        <span class="participant-folder-count">{{ group.people }} {{ 'participant' if group.people == 1 else 'participants' }}</span>
+    </a>
+    {% else %}<p class="participant-empty">No event folders on this page.</p>{% endfor %}
+    {% endif %}
+    {% if pagination.pages > 1 %}
+    {% set folder_args = selected_folder.args if selected_folder else {} %}
+    <nav class="client-action-row" aria-label="Participant pages">
+        {% if pagination.has_prev %}<a class="btn small" href="{{ url_for('admin_participants', page=pagination.prev_num, **folder_args) }}">Previous</a>{% endif %}
+        <span>Page {{ pagination.page }} of {{ pagination.pages }}</span>
+        {% if pagination.has_next %}<a class="btn small" href="{{ url_for('admin_participants', page=pagination.next_num, **folder_args) }}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+{% endif %}

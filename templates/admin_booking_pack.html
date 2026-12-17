@@ -19,7 +19,7 @@
 <h1>Event pack · {{ booking.public_reference }}</h1>
 <p>{{ booking.first_name }} {{ booking.last_name }}</p>
 <div class="nav">
-    <a class="btn" href="{{ url_for('admin_bookings') }}#booking-{{ booking.id }}">Back to booking</a>
+    <a class="btn" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">Back to booking</a>
     <a class="btn" href="{{ url_for('admin_booking_pack_library', booking_id=booking.id) }}">Use event pack library</a>
 </div>
 <section class="panel">

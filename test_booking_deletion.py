@@ -107,16 +107,17 @@ class BookingDeletionTest(unittest.TestCase):
             booking=self.fixture.fixture.fixture.booking(self.booking.email,status=status)
             main.db.session.commit()
             path=f'/admin/bookings/{booking.id}/delete'
-            self.assertIn(path.encode(),self.fixture.admin.get('/admin/bookings').data)
+            self.assertIn(path.encode(), self.fixture.admin.get(f'/admin/bookings/{booking.id}').data)
             response=self.fixture.admin.post(path,data=self.data)
             self.assertEqual(response.status_code,302)
             self.assertIsNone(main.db.session.get(main.Booking,booking.id))
 
     @unittest.skipUnless(browser_helpers.EDGE.is_file(), 'Microsoft Edge is not installed')
     def test_browser_delete_requires_confirmation_without_opening_booking_popup(self):
-        self.browser(self.fixture.admin.get('/admin/bookings').data, '''
+        self.browser(self.fixture.admin.get(f'/admin/bookings/{self.booking.id}').data, '''
             const form=document.querySelector('form[action$="/delete"]');
             assert(form,'Eligible booking needs a delete control');
+            form.closest('.booking-more-actions').querySelector('summary').click();
             form.closest('details').querySelector('summary').click();
             let submitted=false;
             form.addEventListener('submit',event=>{event.preventDefault();submitted=true;});
@@ -126,7 +127,7 @@ class BookingDeletionTest(unittest.TestCase):
             form.querySelector('[name="confirm_delete"]').click();
             button.click();
             assert(submitted,'Confirmed deletion must submit');
-            assert(!document.querySelector('#calendar-event-dialog').open,'Delete controls must not open booking details');
+            assert(!document.getElementById('booking-confirmation-documents').open,'Delete must stay separate from booking confirmation');
         ''')
 
 

@@ -62,6 +62,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     from staff_permissions import permissions
 
     login_pages = {'client': 'client.login', 'staff': 'admin_login', 'owner': 'admin_owner_login'}
+    work_roles = ('staff', 'owner')
 
     def native_app():
         return 'CLPaintsPOSAndroid/' in request.user_agent.string
@@ -80,22 +81,30 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             authority = f'{authority}:{port}'
         return f'https://{authority}', host
 
+    def staff_for_passkey(identity):
+        staff = db.session.get(Staff, identity)
+        if staff and staff.enabled and permissions(staff) - {'pos', 'pos_manager'}:
+            return staff
+        return None
+
     def principal(role, fresh=False):
         if role == 'client':
             account = current_client()
             identity, signed = (account.id if account else None), session.get('client_signed_in', 0)
         elif role == 'staff':
-            staff = db.session.get(Staff, session.get('pos_staff_id') or 0)
-            identity = staff.id if staff and staff.enabled and (permissions(staff) - {'pos', 'pos_manager'}) else None
+            staff = staff_for_passkey(session.get('pos_staff_id') or 0)
+            identity = staff.id if staff else None
             signed = session.get('pos_signed_in_at', 0)
             now = datetime.utcnow().timestamp()
             if now - session.get('pos_last_activity', 0) > 1800 or now - signed > 28800:
                 return None
-        else:
+        elif role == 'owner':
             identity = 1 if session.get('admin_authenticated') and not session.get('pos_staff_id') else None
             signed = session.get('admin_signed_in_at', 0)
             if datetime.utcnow().timestamp() - session.get('admin_last_activity', 0) > 1800:
                 return None
+        else:
+            return None
         clock = datetime.now() if role == 'client' else datetime.utcnow()
         return identity if not fresh or 0 <= clock.timestamp() - signed < 300 else None
 
@@ -137,7 +146,8 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         body = request.get_json(silent=True)
         if not isinstance(body, dict): abort(400)
         role = body.get('role')
-        if role not in login_pages: abort(400)
+        if not isinstance(role, str) or role not in login_pages and role != 'work':
+            abort(400)
         package = body.get('package', 'com.clpaints.client.preview')
         if package not in ('com.clpaints.client','com.clpaints.client.preview'): abort(400)
         now = datetime.utcnow()
@@ -206,12 +216,12 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         if not ticket or ticket.consumed or ticket.expires <= datetime.utcnow() or not ticket.principal_id or not ticket.code_hash or not code or not secrets.compare_digest(hashlib.sha256(code.encode()).hexdigest(),ticket.code_hash) or session.get('app_auth_ticket') != identity or not verifier or not secrets.compare_digest(
                 hashlib.sha256(verifier.encode()).hexdigest(), ticket.verifier_hash):
             abort(400, 'This sign-in cannot be completed in this app session. Please try again.')
-        account = db.session.get(Account, ticket.principal_id) if ticket.role == 'client' else None
-        staff = db.session.get(Staff, ticket.principal_id) if ticket.role == 'staff' else None
-        if (ticket.role == 'client' and not account) or (ticket.role == 'staff' and not (staff and staff.enabled and (permissions(staff)-{'pos','pos_manager'}))):
-            abort(403)
         role = ticket.role
-        claimed = Key.AppLogin.query.filter_by(id=identity, consumed=False, principal_id=ticket.principal_id).filter(Key.AppLogin.expires > datetime.utcnow()).update({'consumed':True}, synchronize_session=False)
+        account = db.session.get(Account, ticket.principal_id) if role == 'client' else None
+        staff = staff_for_passkey(ticket.principal_id) if role == 'staff' else None
+        if not (account or staff or role == 'owner' and ticket.principal_id == 1):
+            abort(403)
+        claimed = Key.AppLogin.query.filter_by(id=identity, consumed=False, role=role, principal_id=ticket.principal_id).filter(Key.AppLogin.expires > datetime.utcnow()).update({'consumed':True}, synchronize_session=False)
         db.session.commit()
         if claimed != 1: abort(400)
         scan = session.get('loyalty_scan_token')
@@ -237,7 +247,8 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         @wraps(view)
         def protected(role, *args, **kwargs):
             configured = configuration()
-            if native_app() or role not in login_pages or not configured or request.host != urlsplit(configured[0]).netloc:
+            work_signin = role == 'work' and kwargs.get('operation') == 'signin'
+            if native_app() or (role not in login_pages and not work_signin) or not configured or request.host != urlsplit(configured[0]).netloc:
                 abort(404)
             if importlib.util.find_spec('webauthn') is None:
                 abort(503, 'Passkey support needs the server dependencies installed. Use your usual sign-in for now.')
@@ -318,7 +329,6 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         now = datetime.utcnow()
         verification = UserVerificationRequirement.REQUIRED
         challenge_key = f'passkey:{role}:{operation}'
-        handle = lambda identifier: f'{role}:{identifier}'.encode()
         if phase == 'start':
             source = hashlib.sha256((request.remote_addr or 'unknown').encode()).hexdigest()
             if Challenge.query.filter(Challenge.source == source, Challenge.expires > now).count() >= 30:
@@ -328,7 +338,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
                 if len(existing) >= 10:
                     return jsonify(error='Remove an old passkey before adding another.'), 409
                 options = generate_registration_options(
-                    rp_id=rp_id, rp_name='CL Paints', user_id=handle(identity),
+                    rp_id=rp_id, rp_name='CL Paints', user_id=f'{role}:{identity}'.encode(),
                     user_name=f'CL Paints {role} {identity}',
                     supported_pub_key_algs=[COSEAlgorithmIdentifier.ECDSA_SHA_256, COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256],
                     exclude_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(key.credential_id)) for key in existing],
@@ -370,15 +380,17 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
                     session['passkey_setup_complete'] = dict(role=role,package=pending['package'],expires=datetime.utcnow().timestamp()+180)
                     return jsonify(next=url_for('passkey_app_redirect',setup=role,package=pending['package']))
                 return jsonify(next=url_for({'client':'client.dashboard','staff':'staff_portal_home','owner':'admin_dashboard'}[role]))
-            key = Key.query.filter_by(role=role, credential_id=credential['id']).with_for_update().first()
-            if not key or credential['response'].get('userHandle') != bytes_to_base64url(handle(key.principal_id)):
+            eligible_roles = work_roles if role == 'work' else (role,)
+            key = Key.query.filter(Key.role.in_(eligible_roles), Key.credential_id == credential['id']).with_for_update().first()
+            if not key or credential['response'].get('userHandle') != bytes_to_base64url(f'{key.role}:{key.principal_id}'.encode()):
                 raise ValueError()
             result = verify_authentication_response(credential=credential, expected_challenge=challenge,
                 expected_origin=origin, expected_rp_id=rp_id, credential_public_key=key.public_key,
                 credential_current_sign_count=key.sign_count, require_user_verification=True)
-            account = db.session.get(Account, key.principal_id) if role == 'client' else None
-            staff = db.session.get(Staff, key.principal_id) if role == 'staff' else None
-            if (role == 'client' and not account) or (role == 'staff' and not (staff and staff.enabled and (permissions(staff) - {'pos', 'pos_manager'}))):
+            verified_role = key.role
+            account = db.session.get(Account, key.principal_id) if verified_role == 'client' else None
+            staff = staff_for_passkey(key.principal_id) if verified_role == 'staff' else None
+            if not (account or staff or verified_role == 'owner' and key.principal_id == 1):
                 raise ValueError()
             key.sign_count = result.new_sign_count
             if account:
@@ -420,15 +432,15 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             ticket = db.session.get(Key.AppLogin, app_ticket_id)
             if ticket and not ticket.consumed and ticket.role == role and ticket.expires > datetime.utcnow():
                 code = secrets.token_urlsafe(32)
-                approved = Key.AppLogin.query.filter_by(id=ticket.id,consumed=False,principal_id=None).filter(Key.AppLogin.expires > datetime.utcnow()).update(
-                    dict(principal_id=key.principal_id,code_hash=hashlib.sha256(code.encode()).hexdigest()),synchronize_session=False)
+                approved = Key.AppLogin.query.filter_by(id=ticket.id, role=role, consumed=False, principal_id=None).filter(Key.AppLogin.expires > datetime.utcnow()).update(
+                    dict(role=verified_role, principal_id=key.principal_id, code_hash=hashlib.sha256(code.encode()).hexdigest()), synchronize_session=False)
                 db.session.commit()
                 if approved:
                     session['app_auth_return_code'] = code
                     destination = url_for('passkey_app_redirect', ticket=ticket.id,code=code)
-        elif isinstance(pending_setup,dict) and pending_setup.get('role') == role and pending_setup.get('expires',0) > datetime.utcnow().timestamp():
+        elif isinstance(pending_setup,dict) and pending_setup.get('role') == verified_role and pending_setup.get('expires',0) > datetime.utcnow().timestamp():
             session['passkey_setup_request'] = pending_setup
-            destination = url_for('portal_passkeys',role=role,return_to_app='1',app_package=pending_setup['package'])
+            destination = url_for('portal_passkeys',role=verified_role,return_to_app='1',app_package=pending_setup['package'])
         return jsonify(next=destination)
 
     @app.context_processor

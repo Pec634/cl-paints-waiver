@@ -118,7 +118,7 @@ class BookingCashupTest(unittest.TestCase):
         self.assertEqual(main.tool_models[1].query.count(), 0)
         self.assertEqual(main.app.extensions['payment_summary'](self.booking)['paid'], 0)
         self.assertEqual(main.BookingCashup.query.count(), 2)
-        for path in (self.path, '/admin/bookings', f'/admin/bookings/{self.booking.id}/payments', f'/admin/bookings/{self.booking.id}/activity'):
+        for path in (self.path, f'/admin/bookings/{self.booking.id}', f'/admin/bookings/{self.booking.id}/payments', f'/admin/bookings/{self.booking.id}/activity'):
             page = self.admin.get(path)
             self.assertEqual(page.status_code, 200, path)
             self.assertIn(b'Cash-up', page.data)

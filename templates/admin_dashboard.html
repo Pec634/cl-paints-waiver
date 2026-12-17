@@ -3,7 +3,7 @@
 {% block body %}
 <div class="admin">
     {% include '_admin_sidebar.html' %}
-    <main class="dashboard-main">
+    <main id="portal-main" tabindex="-1" class="dashboard-main">
         <header class="top"><div><small>CL PAINTS MANAGEMENT SYSTEM</small><h1>Dashboard</h1><p>Your daily overview, with the next steps ready to hand.</p></div><div class="dashboard-date"><span id="dashboardDate">{{ today.strftime('%A, %d %B %Y') }}</span><time id="dashboardClock" aria-label="Current UK time"></time></div></header>
         {% if passkeys_enabled and not owner_has_passkey %}<section class="panel admin-biometric-setup" aria-label="Biometric sign-in setup"><h2>Fingerprint / Face ID sign-in</h2><p>Set up biometric sign-in for your admin account on this device.</p><a class="btn primary" href="{{ url_for('portal_passkeys', role='owner') }}">Set up biometric sign-in</a></section>{% endif %}
         <details class="dashboard-quick">
@@ -34,77 +34,36 @@
                     <strong>&pound;{{ '{:,.2f}'.format(overdue_balance) }} overdue</strong>
                     <span>{{ overdue_booking_count }} booking{{ '' if overdue_booking_count == 1 else 's' }} past the balance due date</span>
                 </a>
-                {% if overdue_bookings %}
-                <details>
-                    <summary>Overdue bookings</summary>
-                    {% for item in overdue_bookings %}
-                    <a href="{{ url_for('admin_payments', booking_id=item.booking.id) }}">
-                        <strong>{{ item.booking.first_name }} {{ item.booking.last_name }} &middot; &pound;{{ '{:,.2f}'.format(item.amount) }} overdue</strong>
-                        <span>{{ item.booking.public_reference }} &middot; Due <time datetime="{{ item.due_date.isoformat() }}">{{ item.due_date.strftime('%d/%m/%Y') }}</time></span>
-                    </a>
-                    {% endfor %}
-                </details>
-                {% endif %}
             </div>
             {% endif %}<a href="{{ url_for('event_day_dashboard') }}"><strong>Today's events</strong><span>Check-in, waiver kiosk and loyalty tools</span></a><a href="{{ url_for('admin_reports', view='targets') }}"><strong>Company targets</strong><span>Financial-year progress and comparisons</span></a></nav>
         <div class="dashboard-grid dashboard-priority dashboard-work-row">
-            {% include '_daily_operations.html' %}
+            {% set actions = (dashboard_actions + admin_next_steps|default([]))|sort(attribute='priority')|sort(attribute='due') %}
             <section class="panel dashboard-scroll-panel" tabindex="0" aria-labelledby="dashboard-attention-title">
-                <div class="panel-heading"><div><h2 id="dashboard-attention-title">Needs attention</h2><p>Booking reviews, unread messages, website enquiries, payments due and waivers expiring within 30 days.</p></div><span class="dashboard-count">{{ pending_count + expiring_count + portal_next_steps_total + website_enquiry_new_count + creates_attention_count + failed_booking_email_count }}</span></div>
-                {% if failed_booking_email_count %}<a class="dashboard-item" href="{{ url_for('admin_booking_email_retries') }}"><div><span class="dashboard-tag dashboard-tag-amber">Booking email failures</span><h3>{{ failed_booking_email_count }} email{{ '' if failed_booking_email_count == 1 else 's' }} to retry</h3></div><span aria-hidden="true">&rarr;</span></a>{% endif %}
-                {% if website_enquiry_new_count %}<a class="dashboard-item" href="{{ url_for('communications_public_enquiries',state='new') }}"><div><span class="dashboard-tag dashboard-tag-amber">Website enquiries</span><h3>{{ website_enquiry_new_count }} new public messages</h3><p>Read and reply to messages from the Contact us form.</p></div><span aria-hidden="true">&rarr;</span></a>{% endif %}
-                {% for order in creates_attention %}<a class="dashboard-item" href="{{ url_for('creates_order',order_id=order.id) }}"><div><span class="dashboard-tag">CL Creates &middot; {{ order.status }}</span><h3>{{ order.number }} &middot; {{ order.first_name }} {{ order.last_name }}</h3><p>{{ next_order_action(order) }}</p></div><span aria-hidden="true">&rarr;</span></a>{% endfor %}
-                {% if creates_attention_count > 5 %}<p><a href="{{ url_for('creates_admin') }}">View all {{ creates_attention_count }} active CL Creates orders</a></p>{% endif %}
-                {% for booking in pending_bookings %}
-                <a class="dashboard-item" href="{{ url_for('admin_bookings') }}#booking-{{ booking.id }}"><div><span class="dashboard-tag">Booking to review</span><h3>{{ booking.first_name }} {{ booking.last_name }}</h3><p>Request #{{ booking.id }} · {{ booking.event_type }} · {{ booking.event_date.strftime('%d/%m/%Y') }}</p></div><span aria-hidden="true">→</span></a>
-                {% endfor %}
-                {% for waiver in expiring_waivers %}
-                <a class="dashboard-item" href="{{ url_for('admin_waiver_detail', waiver_id=waiver.id) }}"><div><span class="dashboard-tag dashboard-tag-amber">Waiver expiring</span><h3>{{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}</h3><p>{{ waiver.waiver_reference }} · Expires {{ waiver.expiry_date.strftime('%d/%m/%Y') }}</p></div><span aria-hidden="true">→</span></a>
-                {% endfor %}
-                {% for step in portal_next_steps %}<a class="dashboard-item" href="{{ step.link }}"><div><span class="dashboard-tag">Next step</span><h3>{{ step.label }}</h3><p>{{ step.detail }}</p></div><span aria-hidden="true">&rarr;</span></a>{% endfor %}
-                {% if not pending_count and not expiring_count and not portal_next_steps_total and not website_enquiry_new_count and not creates_attention_count and not failed_booking_email_count %}<div class="dashboard-empty"><h3>You're up to date.</h3><p>No outstanding actions here.</p></div>{% endif %}
-                {% if portal_next_steps_total > 8 %}<p class="dashboard-footnote">Showing the first eight message, request and payment actions. Open Bookings to review all records.</p>{% endif %}
-                {% if pending_count > 5 or expiring_count > 5 %}<p class="dashboard-footnote">Showing the first five items in each group. Open Bookings or Participants to see all records.</p>{% endif %}
+                <div class="panel-heading"><h2 id="dashboard-attention-title">Needs attention</h2><span class="dashboard-count">{{ dashboard_action_total + admin_next_steps|default([])|length }}</span></div>
+                {% for item in actions[:15] %}
+                <a class="dashboard-item" href="{{ item.link }}"><div><h3>{{ item.label }}</h3><p>{{ item.detail }}</p></div><time datetime="{{ item.due.isoformat() }}">{{ item.due.strftime('%d %b') }}</time></a>
+                {% else %}<p>No outstanding actions today.</p>{% endfor %}
+                {% if dashboard_action_total + admin_next_steps|default([])|length > 15 %}<p>Showing the first 15 actions. <a href="{{ url_for('admin_bookings', filter='review') }}">Booking reviews</a> &middot; <a href="{{ url_for('communications_messages') }}">Communications</a> &middot; <a href="{{ url_for('payments_overview', filter='follow_up') }}">Payment follow-up</a></p>{% endif %}
             </section>
-        </div>
-        <div class="dashboard-grid dashboard-priority dashboard-work-row">
-            <section class="panel dashboard-scroll-panel" tabindex="0" aria-labelledby="preparation-heading">
-                <div class="panel-heading"><div><h2 id="preparation-heading">Next 7 days</h2><p>Preparation for confirmed events</p></div></div>
-                {% for item in preparation_week %}
-                {% set checklist = preparation_checklists.get(item.booking.id) %}
-                <a class="dashboard-item" href="{{ url_for('admin_bookings', filter='upcoming', _anchor='booking-' ~ item.booking.id) }}">
-                    <div><h3>{{ item.booking.first_name }} {{ item.booking.last_name }}</h3>
-                    <p>{{ item.date.strftime('%a %d %b') }} &middot; {{ item.event.start_time }} &middot; {{ item.booking.public_reference }}</p>
-                    {% if can_view_balances and item.outstanding > 0 %}<p>&pound;{{ '{:,.2f}'.format(item.outstanding) }} outstanding</p>{% endif %}
-                    {% if not item.event.event_address|default('', true)|trim %}<p>Venue details missing</p>{% endif %}
-                    {% if checklist and checklist.completed|length < checklist['items']|length %}<p>Checklist incomplete</p>{% elif not checklist %}<p>Checklist unpublished</p>{% endif %}</div><span aria-hidden="true">&rarr;</span>
-                </a>
-                {% else %}<p>No confirmed events in the next seven days.</p>{% endfor %}
-            </section>
-            <section class="panel dashboard-upcoming">
-                <div class="panel-heading"><div><h2>Upcoming bookings</h2><p>The next five accepted booking dates.</p></div><a class="btn" href="{{ url_for('admin_bookings') }}">View all bookings</a></div>
+            <section class="panel dashboard-upcoming dashboard-scroll-panel" tabindex="0" aria-labelledby="dashboard-events-title">
+                <div class="panel-heading"><h2 id="dashboard-events-title">Upcoming events</h2><a class="btn" href="{{ url_for('admin_calendar') }}">Open calendar</a></div>
                 {% for item in upcoming_bookings %}
-                <a class="dashboard-item dashboard-booking" href="{{ url_for('admin_bookings') }}#booking-{{ item.booking.id }}">
+                {% set checklist = preparation_checklists.get(item.booking.id) %}
+                <a class="dashboard-item dashboard-booking" href="{{ url_for('admin_booking_detail', booking_id=item.booking.id) }}">
                     <div class="dashboard-calendar"><strong>{{ item.date.strftime('%d') }}</strong><span>{{ item.date.strftime('%b %Y') }}</span></div>
                     <div class="dashboard-booking-info">
-                        <div class="dashboard-booking-heading">
-                            <h3>{{ item.booking.first_name }} {{ item.booking.last_name }}</h3>
-                            <span class="dashboard-tag dashboard-countdown">{{ 'Today' if item.days_until == 0 else 'In 1 day' if item.days_until == 1 else 'In ' ~ item.days_until ~ ' days' }}</span>
-                        </div>
-                        <p>{{ item.event.event_type }} · {{ item.event.start_time }}–{{ item.event.finish_time }}</p>
-                        <p>{{ item.event.event_address }}</p>
+                        <div class="dashboard-booking-heading"><h3>{{ item.booking.first_name }} {{ item.booking.last_name }}</h3><span class="dashboard-tag dashboard-countdown">{{ 'Today' if item.days_until == 0 else 'In 1 day' if item.days_until == 1 else 'In ' ~ item.days_until ~ ' days' }}</span></div>
+                        <p>{{ item.event.event_type }} &middot; {{ item.event.start_time }}&ndash;{{ item.event.finish_time }}</p>
+                        <p>{{ item.event.event_address or 'Venue details missing' }}</p>
+                        {% if item.days_until < 7 %}
+                        {% if not checklist %}<p>Checklist unpublished</p>{% elif checklist.completed|length < checklist['items']|length %}<p>Checklist incomplete</p>{% endif %}
+                        {% endif %}
                     </div>
-                    <span class="dashboard-tag dashboard-tag-green">Accepted</span>
                 </a>
-                {% else %}<div class="dashboard-empty"><h3>No upcoming bookings yet.</h3><p>Accepted bookings will appear here with their dates and venues.</p><a class="btn" href="{{ url_for('admin_bookings') }}">Review bookings</a></div>{% endfor %}
-            </section>
-            <section class="panel dashboard-upcoming dashboard-scroll-panel" tabindex="0" aria-label="Recent correspondence">
-                <div class="panel-heading"><div><h2>Recent correspondence</h2><p>Client portal messages · {{ correspondence_week_count }} received in the last 7 days.</p></div><a class="btn" href="{{ url_for('communications_messages', view='enquiries') }}">View messages</a></div>
-                {% for enquiry, client in recent_correspondence %}
-                <a class="dashboard-item" href="{{ url_for('communications_messages', view='enquiries', q=client.email) }}"><div><span class="dashboard-tag">Client enquiry</span><h3>{{ enquiry.subject }}</h3><p>{{ client.first_name }} {{ client.last_name }} · {{ client.email }} · {{ enquiry.created_at.strftime('%d/%m/%Y %H:%M') }}</p><p>{{ enquiry.message|truncate(160, true) }}</p></div><span aria-hidden="true">→</span></a>
-                {% else %}<div class="dashboard-empty"><p>No client correspondence yet. Messages sent through the client portal will appear here.</p></div>{% endfor %}
+                {% else %}<p>No upcoming confirmed events.</p>{% endfor %}
             </section>
         </div>
+        {% include '_daily_operations.html' %}
         <div class="dashboard-grid dashboard-tools-row">
             <section class="panel dashboard-upcoming dashboard-tools-panel"><details class="dashboard-tools-folder"><summary>Business tools</summary><div class="dashboard-tools">
                 <a class="dashboard-tool" href="{{ url_for('admin_calendar') }}"><strong>Availability calendar</strong><span>Check bookings, overlaps and unavailable time.</span></a>
@@ -123,11 +82,10 @@
             <section class="panel dashboard-upcoming dashboard-tools-panel"><details class="dashboard-tools-folder"><summary>Communications</summary><div class="dashboard-tools">
                 <a class="dashboard-tool" href="{{ url_for('admin_notification_centre') }}"><strong>Activity &amp; notifications</strong><span>Review communication updates and alerts.</span></a>
                 <a class="dashboard-tool" href="{{ url_for('communications_configuration') }}"><strong>Email configuration &amp; automatic emails</strong><span>Manage reminders, automatic replies and phone alerts.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('communications_outgoing') }}"><strong>Outgoing emails</strong><span>Search sent portal emails, automatic notifications and sending failures.</span></a><a class="dashboard-tool" href="{{ url_for('communications_templates') }}"><strong>Email templates &amp; layout</strong><span>Edit email content and preview designs.</span></a>
+                <a class="dashboard-tool" href="{{ url_for('communications_outgoing') }}"><strong>Email history &amp; delivery</strong><span>Search sent emails and review delivery failures.</span></a><a class="dashboard-tool" href="{{ url_for('communications_templates') }}"><strong>Email templates &amp; layout</strong><span>Edit email content and preview designs.</span></a>
                 <a class="dashboard-tool" href="{{ url_for('communications_messages', view='all') }}"><strong>Chat history</strong><span>Read incoming and sent client messages.</span></a>
                 <a class="dashboard-tool" href="{{ url_for('communications_messages', view='enquiries') }}"><strong>Client enquiries</strong><span>Read and reply to portal enquiries.</span></a>
                 <a class="dashboard-tool" href="{{ url_for('communications_public_enquiries') }}"><strong>Website enquiries</strong><span>Manage website conversations.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('communications_history') }}"><strong>Email history</strong><span>Check delivery attempts and failures.</span></a>
                 <a class="dashboard-tool" href="{{ url_for('marketing_dashboard') }}"><strong>Email campaigns</strong><span>Create campaigns and review delivery.</span></a>
             </div></details></section>
         </div>

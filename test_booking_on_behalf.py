@@ -84,6 +84,9 @@ class OnBehalfTest(unittest.TestCase):
         self.assertFalse(booking.liability_acknowledged)
         self.assertEqual(booking.terms_version, 'pending-client')
         self.assertEqual(booking.status, 'Under Review')
+        dashboard = self.client.get('/client/').data
+        self.assertIn(b'Review and sign your booking', dashboard)
+        self.assertIn(f'/client/bookings/{booking.id}#client-booking-agreement'.encode(), dashboard)
         self.assertEqual(main.notification_models[1].query.filter_by(kind='booking').count(), 1)
         count = main.Booking.query.count()
         public = main.app.test_client()
@@ -130,7 +133,7 @@ class OnBehalfTest(unittest.TestCase):
         booking = main.Booking.query.order_by(main.Booking.id.desc()).first()
         self.assertEqual(enquiry.booking_id, booking.id)
         self.assertNotIn(b'Private enquiry notes', self.client.get(f'/client/bookings/{booking.id}').data)
-        self.assertIn(b'conversation', self.admin.get('/admin/bookings').data)
+        self.assertIn(b'conversation', self.admin.get(f'/admin/bookings/{booking.id}').data)
         self.assertEqual(self.admin.post(path, data=self.form()).status_code, 302)
         self.assertEqual(main.Booking.query.count(), count + 1)
 

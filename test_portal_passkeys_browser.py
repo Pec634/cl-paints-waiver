@@ -118,14 +118,13 @@ class PasskeyBrowserTest(unittest.TestCase):
                         self.assertEqual(main.PortalPasskey.query.filter_by(role=role).count(),1)
                         with fixture.client.session_transaction(base_url=origin) as state:
                             state.clear();state['passkey_csrf']='browser-handoff-test'
-                        begin=fixture.client.post('/auth/app/begin',base_url=origin,json={'role':role},
+                        begin=fixture.client.post('/auth/app/begin',base_url=origin,json={'role':'client' if role=='client' else 'work'},
                             headers={'Origin':origin,'X-Passkey-CSRF':'browser-handoff-test'})
                         self.assertEqual(begin.status_code,200)
                         app_cookie=fixture.client.get_cookie(main.app.config['SESSION_COOKIE_NAME'],domain='localhost').value
                         command('Network.clearBrowserCookies')
                         command('Page.navigate',dict(url=origin+begin.get_json()['next']))
-                        wait_for("document.querySelector('[data-passkey-action][data-operation=signin]')?.hidden === false")
-                        evaluate("document.querySelector('[data-passkey-action]').click()")
+                        # The app already prompted the user to start. This secure tab must not need a second click.
                         wait_for("location.pathname === '/auth/app/redirect' && !!document.querySelector('a[href^=\"intent:\"]')")
                         callback=evaluate("document.querySelector('a[href^=\"intent:\"]').href")
                         self.assertTrue(callback.startswith('intent://passkey?'))

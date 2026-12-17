@@ -5,7 +5,7 @@ For the separate staff till and waiver search app, see [Android POS](POS.md).
 An Android app for the existing HTTPS client portal. It uses the same accounts,
 email-code verification, bookings, payments, waivers, QR codes, rewards and
 messages as the website. This first version uses Android WebView for portal
-screens, with native navigation, file picking, downloads and connection recovery.
+screens and navigation, with native file picking, downloads and connection recovery.
 It does not require a second database or changes to server authentication.
 
 ## Install a preview
@@ -24,7 +24,7 @@ portal is real production data, so use a designated test client account.
 
 ## Build locally
 
-Open this directory as an Android Studio project, using JDK 17 and Android SDK 36.
+Open this directory as an Android Studio project with JetBrains Runtime 21, Android SDK 36, and Android Build Tools 36.0.0. Use the checked-in Gradle wrapper.
 The included wrapper downloads the pinned Gradle 8.13 distribution. On Windows:
 
 ```text
@@ -66,7 +66,7 @@ In GitHub Actions, run **Android client release candidate** to produce a
 client-only test APK and an unsigned release Android App Bundle. The workflow
 runs client unit tests and release lint before publishing the build artifacts.
 
-With JDK 17 and Android SDK 36 installed, build the same artifacts locally:
+With JetBrains Runtime 21, Android SDK 36, and Android Build Tools 36.0.0 installed, build the same artifacts locally:
 
 ```text
 .\gradlew.bat --configure-on-demand :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:bundleRelease

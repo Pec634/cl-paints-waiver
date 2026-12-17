@@ -182,13 +182,6 @@ public class MainActivity extends ComponentActivity {
         });
         web.setDownloadListener((url, userAgent, disposition, mimeType, length) -> download(url, userAgent, disposition, mimeType));
 
-        LinearLayout tabs = new LinearLayout(this);
-        for (String[] tab : new String[][]{{"Home", ""}, {"Bookings", "bookings"}, {"Waivers", "waivers"}, {"Rewards", "rewards"}}) {
-            Button item = button(tab[0], v -> load(PortalPolicy.HOME + tab[1]));
-            item.setTextSize(12); item.setMinWidth(0); item.setMinimumWidth(0);
-            tabs.addView(item, new LinearLayout.LayoutParams(0, dp(56), 1));
-        }
-        root.addView(tabs);
         // Restore cookies through WebView's cookie store, not through saved credentials.
         if (state == null || web.restoreState(state) == null) load(PortalPolicy.HOME);
         handlePasskeyReturn(getIntent());
@@ -228,8 +221,6 @@ public class MainActivity extends ComponentActivity {
     private void showMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add("Admin portal").setOnMenuItemClickListener(item -> { load("https://cl-paints-waiver.onrender.com/admin/login"); return true; });
-        menu.getMenu().add("Contact / messages").setOnMenuItemClickListener(item -> { load(PortalPolicy.HOME + "contact"); return true; });
-        menu.getMenu().add("Account").setOnMenuItemClickListener(item -> { load(PortalPolicy.HOME + "account"); return true; });
         menu.getMenu().add("Open in browser").setOnMenuItemClickListener(item -> { external(currentUrl()); return true; });
         menu.getMenu().add("App information").setOnMenuItemClickListener(item -> { showAppInformation(); return true; });
         menu.show();

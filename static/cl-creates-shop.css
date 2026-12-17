@@ -62,3 +62,8 @@
 #creates-form .creates-ack-row:focus-within{outline:2px solid #b71963;outline-offset:2px}
 .creates-submit-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 0}.creates-submit-row>span{font-size:.8rem;color:#637089}.creates-submit-row .btn{width:auto}
 @media(max-width:560px){#creates-form .creates-acknowledgements{padding:14px}.creates-submit-row{flex-direction:column;align-items:stretch}.creates-submit-row .btn{justify-content:center}}
+.creates-shop {
+  max-width: 900px;
+  margin-inline: auto;
+  padding: 24px;
+}

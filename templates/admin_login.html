@@ -6,15 +6,13 @@ Admin Login | CL Paints
 
 {% block body %}
 
-<main class="login-screen login-art-screen">
+<main id="portal-main" tabindex="-1" class="login-screen login-art-screen">
     <div class="login-paint-clouds" aria-hidden="true"><i></i><i></i><i></i></div>
     <section class="login-panel">
         <div class="login-heading">
             <div class="login-logo-wrap"><img class="login-logo" src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="CL Paints — Professional Face Painting" width="156" height="156" fetchpriority="high"></div>
             <small>CL PAINTS MANAGEMENT SYSTEM</small>
             <h1>Owner sign-in</h1>
-            <p>Enter your administrator password to continue.</p>
-            <p><a href="{{ url_for('admin_login') }}">Staff PIN sign-in</a></p>
         </div>
 
         {% if error %}
@@ -29,6 +27,12 @@ Admin Login | CL Paints
         {% endif %}
 
         {% if retry_seconds %}<p class="login-notice" data-login-countdown="{{ retry_seconds }}">Try again in <span data-login-time>{{ '%02d:%02d'|format(retry_seconds // 60, retry_seconds % 60) }}</span>.</p><p data-login-ready role="status"></p><script src="{{ url_for('static', filename='admin-login-timer.js') }}" defer></script>{% endif %}
+        {% if passkeys_enabled %}
+            {% from '_passkey_button.html' import passkey_button with context %}
+            {{ passkey_button('owner') }}
+            <details data-passkey-alternative{% if error or retry_seconds or reset_success %} open{% endif %}>
+                <summary>Use administrator password</summary>
+        {% endif %}
         <form method="POST" class="login-form">
             <input type="hidden" name="csrf_token" value="{{ login_csrf }}">
             <label for="password">
@@ -41,15 +45,16 @@ Admin Login | CL Paints
                 name="password"
                 required
                 autocomplete="current-password"
-                autofocus
+                {% if not passkeys_enabled %}autofocus{% endif %}
             >
 
             <button type="submit" class="btn login-submit" {% if retry_seconds %}disabled{% endif %}>
                 Sign In
             </button>
-        </form>{% if passkeys_enabled %}{% from '_passkey_button.html' import passkey_button with context %}{{ passkey_button('owner') }}{% endif %}
-
+        </form>
         <a class="login-recovery-link" href="{{ url_for('admin_password_reset_request') }}">Forgot password?</a>
+        {% if passkeys_enabled %}</details>{% endif %}
+        <p><a href="{{ url_for('admin_login') }}">Staff sign-in</a></p>
     </section>
     <div class="login-burst" aria-hidden="true">
         <canvas id="loginPaintCanvas"></canvas>

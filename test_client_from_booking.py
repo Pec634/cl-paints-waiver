@@ -81,7 +81,7 @@ class ClientFromBookingTest(unittest.TestCase):
         self.assertIsNone(main.ClientAccount.query.filter_by(email='unrelated@example.com').first())
 
     def test_booking_pages_offer_create_then_existing_profile(self):
-        paths = ['/admin/bookings?filter=all', f'/admin/bookings/{self.booking.id}/payments',
+        paths = [f'/admin/bookings/{self.booking.id}', f'/admin/bookings/{self.booking.id}/payments',
                  f'/admin/bookings/{self.booking.id}/activity']
         for path in paths:
             self.assertIn(b'Create client from booking', self.admin.get(path).data)

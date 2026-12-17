@@ -104,7 +104,7 @@ class FormWorkflowTest(unittest.TestCase):
         with patch.object(main,'send_booking_request_confirmation',return_value=True):self.client.post('/booking',data=self.booking_data(form))
         repeat=main.Booking.query.order_by(main.Booking.id.desc()).first()
         self.assertIn(booking.public_reference,json.loads(repeat.event_schedule)['intake_options']['possible_duplicates'])
-        self.assertIn(b'Possible repeat request',self.admin.get('/admin/bookings').data)
+        self.assertIn(b'Possible repeat request', self.admin.get(f'/admin/bookings/{repeat.id}').data)
 
     def test_cutoff_response_limit_and_waiting_list(self):
         form=self.fixture.create('giveaway')

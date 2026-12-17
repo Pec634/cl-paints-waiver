@@ -3,6 +3,22 @@
 {% include '_communications_nav.html' %}
 <section class="panel"><h2>Outgoing emails</h2>
 <p>Search portal emails, including automatic notifications and emails triggered by admin actions. Times are UK local time. Accepted for sending means the email provider accepted the request; delivery to the inbox is not confirmed.</p>
+{% if delivery_last_run %}<p>Last scheduled delivery check {{ delivery_last_run.at|booking_history_time }} &middot; {{ ('Processed ' ~ delivery_last_run.count ~ ' queued emails') if delivery_last_run.ok else 'Worker error. Check the application log.' }}</p>{% else %}<p>No scheduled email checks have completed yet.</p>{% endif %}
+{% if email_jobs %}<section id="delivery-queue" aria-labelledby="delivery-queue-title">
+<h3 id="delivery-queue-title">Emails needing attention</h3>
+<ul>{% for job in email_jobs %}<li>
+<strong>{{ job_labels[job.kind] }}</strong> &middot; {{ {'pending':'Queued', 'sending':'Sending or awaiting confirmation', 'failed':'Retry available', 'review':'Check the outcome in Resend'}[job.status] }}
+{% if job_references.get(job.id) %}&middot; {{ job_references[job.id] }}{% endif %}
+{% if job.attempted_at %}&middot; {{ job.attempted_at|booking_history_time }}{% endif %}
+{% if job.kind == 'booking' %}<a href="{{ url_for('admin_booking_email_retries') }}">Booking details</a>{% endif %}
+{% if (not staff_portal or staff_can(retry_endpoints[job.kind])) and (job.status in ('pending', 'failed') or (job.status == 'sending' and job.attempted_at and job.attempted_at < retry_before)) %}
+<form method="post" action="{{ url_for('communications_email_retry', job_id=job.id) }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><button class="btn small">Retry email</button></form>
+{% endif %}</li>{% endfor %}</ul>
+{% if job_page.pages > 1 %}<nav class="client-action-row" aria-label="Email delivery pages">
+{% if job_page.has_prev %}<a href="{{ url_for('communications_outgoing',delivery_page=job_page.prev_num,_anchor='delivery-queue',**filters) }}">Previous</a>{% endif %}
+<span>Page {{ job_page.page }} of {{ job_page.pages }}</span>
+{% if job_page.has_next %}<a href="{{ url_for('communications_outgoing',delivery_page=job_page.next_num,_anchor='delivery-queue',**filters) }}">Next</a>{% endif %}
+</nav>{% endif %}</section>{% endif %}
 <details class="panel"><summary>Import past emails from Resend</summary><p>Copy the history still retained by Resend for info@clpaints.com into this searchable list. Original send dates are preserved. Previously recorded emails are skipped; no emails are resent.</p><p>Resend normally retains 30 days on standard plans. Older summaries are still available in Email history. The live server needs a Resend key with permission to read email history.</p><form method="post" action="{{ url_for('outgoing_emails_import') }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><button class="btn" name="action" value="start">Import past emails</button>{% if import_progress.get('more') %}<button class="btn primary" name="action" value="continue">Continue import</button>{% endif %}</form>{% if import_progress %}<p>{{ import_progress.get('imported',0) }} email(s) imported in this run.</p>{% endif %}</details>
 <form method="get" class="portal-filter">
 <label>Search emails<input type="search" name="q" value="{{ filters.q }}" maxlength="200" placeholder="Recipient, subject, message or provider reference"></label>

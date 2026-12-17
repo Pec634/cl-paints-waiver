@@ -2,16 +2,35 @@
 import os
 import secrets
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
 from urllib.parse import quote, urlsplit
 from flask import abort, jsonify, redirect, render_template, request, session, url_for, make_response
-from sumup_checkout import payment_date, provider_request
+from sumup_checkout import payment_date, provider_request, validate_checkout_response, verified_checkout
 from sumup_invoices import validate_link
 from creates_automation import unpaid_deadline
 
 
 def register(app, db, Order, notify, business_settings, admin_required):
     app.jinja_env.filters['creates_iso_datetime'] = datetime.fromisoformat
+    queue = app.extensions['email_delivery_queue']
+
+    def send_confirmation(order_id):
+        order = db.session.get(Order, order_id)
+        if not order or order.paid < order.total:
+            return None
+        if order.confirmation_dispatched:
+            return True
+        delivered = notify(order, payment_confirmation=True)
+        if delivered:
+            order.confirmation_dispatched = True
+            db.session.commit()
+        return delivered
+
+    queue.handlers['creates_paid'] = send_confirmation
+    def order_reference(order_id):
+        order = db.session.get(Order, order_id)
+        return order.number if order else ''
+
+    queue.references['creates_paid'] = order_reference
     def base_url():
         base = business_settings().get('public_app_url', '').rstrip('/')
         parsed = urlsplit(base)
@@ -23,21 +42,10 @@ def register(app, db, Order, notify, business_settings, admin_required):
         return 'CC-' + order.checkout_token
 
     def checkout_data(order):
-        path = 'checkouts/' + quote(order.provider_id, safe='') if order.provider_id else 'checkouts?checkout_reference=' + quote(reference(order), safe='')
-        data = provider_request(path)
-        if not order.provider_id:
-            if not isinstance(data, list) or len(data) != 1:
-                raise ValueError('Your payment is still being checked. Please refresh before making another payment.')
-            data = data[0]
-        try:
-            valid = (isinstance(data, dict) and bool(data.get('id')) and len(str(data['id'])) <= 100 and
-                (not order.provider_id or data['id'] == order.provider_id) and data.get('checkout_reference') == reference(order) and
-                data.get('merchant_code') == order.merchant and data.get('currency') == 'GBP' and
-                Decimal(str(data.get('amount'))) == order.total)
-        except (InvalidOperation, TypeError, KeyError): valid = False
-        if not valid:
-            raise ValueError('Payment details did not match your order. Please contact CL Creates.')
-        return data
+        return verified_checkout(provider_request, provider_id=order.provider_id, reference=reference(order),
+            merchant=order.merchant, amount=order.total, hex_only=False,
+            unresolved='Your payment is still being checked. Please refresh before making another payment.',
+            mismatch='Payment details did not match your order. Please contact CL Creates.')
 
     def verify(order):
         if order.paid >= order.total and order.total > 0:
@@ -50,13 +58,15 @@ def register(app, db, Order, notify, business_settings, admin_required):
             order.payment_url = validate_link(data['hosted_checkout_url'])
         if data.get('status') != 'PAID':
             db.session.commit(); return False
-        # Claim the receipt once, including simultaneous callback and customer refresh.
-        changed = Order.query.filter_by(id=order.id, confirmation_dispatched=False).update(
-            dict(paid=order.total, paid_date=payment_date(data, fallback=False), status='Paid',
-                 confirmation_dispatched=True), synchronize_session=False)
+        # The payment and its queued confirmation become durable in the same commit.
+        changed = Order.query.filter(Order.id == order.id, Order.paid < Order.total).update(
+            dict(paid=order.total, paid_date=payment_date(data, fallback=False), status='Paid'),
+            synchronize_session=False)
+        if changed:
+            queue.stage('creates_paid', order.id)
         db.session.commit(); db.session.refresh(order)
         if changed:
-            notify(order)
+            queue.send('creates_paid', order.id)
         return True
 
     app.extensions['creates_verify_payment'] = verify
@@ -102,14 +112,21 @@ def register(app, db, Order, notify, business_settings, admin_required):
 
     app.extensions['creates_sync_payments'] = sync
 
+    def reconcile():
+        if not os.getenv('SUMUP_API_KEY'):
+            return None
+        orders = Order.query.filter(Order.checkout_started.is_(True), Order.paid < Order.total).order_by(Order.id).all()
+        return sync(orders)
+
+    app.extensions['creates_payment_reconciliation'] = reconcile
+
     @app.cli.command('sync-creates-payments')
     def sync_payments_command():
         """Reconcile outstanding order checkouts; suitable for a scheduled job."""
         import click
-        if not os.getenv('SUMUP_API_KEY'):
+        report = reconcile()
+        if report is None:
             raise click.ClickException('SUMUP_API_KEY is not configured.')
-        orders = Order.query.filter(Order.checkout_started.is_(True), Order.paid < Order.total).order_by(Order.id).all()
-        report = sync(orders)
         click.echo(f"Checked {report['checked']} checkout(s); recorded {report['recorded']} payment(s).")
         if report['errors']:
             raise click.ClickException('Could not verify orders: ' + ', '.join(report['errors']))
@@ -158,14 +175,9 @@ def register(app, db, Order, notify, business_settings, admin_required):
                         data = provider_request('checkouts', dict(checkout_reference=reference(order), amount=float(order.total), currency='GBP',
                             merchant_code=order.merchant, description='CL Creates order '+order.number, hosted_checkout={'enabled':True},
                             return_url=base+url_for('creates_payment_callback',token=token), redirect_url=base+url_for('creates_payment',token=token)))
-                        if not isinstance(data,dict) or not isinstance(data.get('id'),str) or not data['id'] or len(data['id']) > 100:
-                            raise ValueError('The payment response could not be confirmed. Refresh to check before retrying.')
-                        try:
-                            matches = (data.get('checkout_reference') == reference(order) and data.get('merchant_code') == order.merchant
-                                and data.get('currency') == 'GBP' and Decimal(str(data.get('amount'))) == order.total)
-                        except InvalidOperation: matches = False
-                        if not matches:
-                            raise ValueError('The checkout details did not match this order. Please contact CL Creates.')
+                        validate_checkout_response(data, provider_id=None, reference=reference(order),
+                            merchant=order.merchant, amount=order.total, hex_only=False,
+                            mismatch='The checkout details did not match this order. Please contact CL Creates.')
                         order.provider_id=data['id']; order.payment_url=validate_link(data.get('hosted_checkout_url','')); db.session.commit()
                     else:
                         verify(order)

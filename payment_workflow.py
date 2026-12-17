@@ -6,6 +6,15 @@ AWAITING_PAYMENT = 'Awaiting Payment'
 ACTIVE_PAYMENT_STATUSES = ('Under Review', AWAITING_PAYMENT, 'Accepted')
 NO_PAYMENT_REQUIRED = 'No payment required'
 PAYMENT_PREFERENCES = ('Full payment', '50% deposit', NO_PAYMENT_REQUIRED)
+BOOKING_RECEIPT_METHODS = ('SumUp', 'Cash', 'Bank transfer')
+BOOKING_RECEIPT_REFERENCE_LIMIT = 255
+
+
+def booking_receipt_reference(value):
+    reference = value.strip()
+    if len(reference) > BOOKING_RECEIPT_REFERENCE_LIMIT or (reference and len(reference.splitlines()) != 1):
+        raise ValueError(f'Enter the receipt or transfer reference on one line using up to {BOOKING_RECEIPT_REFERENCE_LIMIT} characters.')
+    return reference
 
 def standard_deposit(total):
     return (total / 2).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)

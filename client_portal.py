@@ -16,7 +16,8 @@ from email_validator import validate_email, EmailNotValidError
 
 
 def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, settings, send_email,
-                           schedule_events, admin_required):
+                           schedule_events, admin_required, *, send_security_email=None):
+    send_security_email = send_security_email or send_email
     session_seconds = 8 * 3600
     remembered_seconds = 30 * 24 * 3600
     app.permanent_session_lifetime = timedelta(days=30)
@@ -132,7 +133,7 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
         db.session.commit()
         session['client_challenge'] = challenge_id
         if signup or account:
-            if not send_email(email, 'Your CL Paints verification code',
+            if not send_security_email(email, 'Your CL Paints verification code',
                 f'Your verification code is {raw_code}.\n\nIt expires in 10 minutes and can only be used once.\nIf you did not request this, ignore this email.'):
                 challenge.consumed = True
                 db.session.commit()
@@ -270,7 +271,8 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
     def dashboard(account):
         bookings = owned_bookings(account).all()
         upcoming = []
-        today = datetime.now().date()
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo('Europe/London')).date()
         for booking in bookings:
             if booking.status == 'Accepted':
                 for event in schedule_events(booking):
@@ -282,7 +284,8 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
                         upcoming.append(dict(booking=booking, event=event, days_until=(event_date - today).days))
         upcoming.sort(key=lambda item: (item['event']['date'], item['event'].get('start_time', '')))
         return render_template('client/dashboard.html', bookings=bookings[:3], upcoming=upcoming[:3],
-                               pending=sum(b.status in ('Under Review', 'Awaiting Payment') for b in bookings), rewards=owned_rewards(account))
+                               pending=sum(b.status == 'Under Review' for b in bookings),
+                               awaiting_payment=sum(b.status == 'Awaiting Payment' for b in bookings), rewards=owned_rewards(account))
 
     @portal.get('/face-paint-studio')
     def studio():
@@ -320,12 +323,12 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
         if request.method == 'POST':
             check_csrf()
             ClientBillingAddress = app.extensions['client_billing_address_model']
-            from client_addresses import read_address, format_address, profile_details
+            from client_addresses import LEGACY_PROFILE_FIELDS, read_address, format_address, profile_details
             values = {key: request.form.get(key, '').strip() for key in ['first_name', 'last_name', 'phone']}
             try:
                 address_details = read_address(request.form)
                 if 'client_type' in request.form:
-                    address_details.update(profile_details(request.form, app.extensions['profile_ethnicities']))
+                    address_details.update(profile_details(request.form))
             except ValueError as problem:
                 error = str(problem)
             if not all(values.values()) or any(len(values[key]) > limit for key, limit in [('first_name', 100), ('last_name', 100), ('phone', 50)]):
@@ -337,8 +340,10 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
                 if not billing:
                     billing = ClientBillingAddress(client_id=account.id)
                     db.session.add(billing)
-                elif 'business_name' not in address_details and 'business_name' in billing.details:
-                    address_details['business_name'] = billing.details['business_name']
+                else:
+                    for key in (*LEGACY_PROFILE_FIELDS, 'business_name'):
+                        if key in billing.details:
+                            address_details.setdefault(key, billing.details[key])
                 billing.details = address_details
                 account.address = format_address(address_details)
                 db.session.commit()

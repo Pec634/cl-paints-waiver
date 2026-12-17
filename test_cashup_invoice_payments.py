@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import test_business_tools as fixtures
 import test_native_form_browser as browsers
 from booking_cashup import CLOSE_FIELDS, totals
+from cashup_invoice_payments import backfill_allocations
 
 main = fixtures.main
 Entry = main.tool_models[1]
@@ -132,6 +133,14 @@ class CashupInvoicePaymentsTest(unittest.TestCase):
             invoice_existing_ids=[str(entry.id)], **{f'invoice_destination_{entry.id}':'safe'}))
         self.assertEqual(Entry.query.count(), 1)
         self.assertEqual(totals(self.latest().values)['expected_safe'], Decimal('135'))
+        allocated = main.CashReceiptAllocation.query.one()
+        self.assertEqual((allocated.payment_entry_id, allocated.cashup_id), (entry.id, self.latest().id))
+        main.db.session.delete(allocated)
+        main.db.session.commit()
+        for _ in range(2):
+            backfill_allocations(main.db, main.BookingCashup, Entry, main.CashReceiptAllocation)
+            main.db.session.commit()
+        self.assertEqual(main.CashReceiptAllocation.query.one().payment_entry_id, entry.id)
         events = json.loads(self.booking.event_schedule)['events']
         events.append(dict(events[0]))
         self.booking.event_schedule = json.dumps(dict(events=events))

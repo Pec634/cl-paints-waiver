@@ -17,6 +17,7 @@ from dateutil.relativedelta import relativedelta
 from defusedxml.common import DefusedXmlException
 
 import legacy_waivers
+from waiver_search import legacy_matches, search_query
 
 CLIENT_FIELDS = [('email', 'Email', True), ('first_name', 'First name', True),
                  ('last_name', 'Surname', True), ('phone', 'Phone', False), ('address', 'Full address / address line 1', False),
@@ -403,12 +404,20 @@ def register(app, db, models, Account, Booking, LegacyWaiver, admin_required):
     @app.get('/admin/waivers/legacy')
     @admin_required
     def admin_legacy_waivers():
-        query = request.args.get('q', '').replace('\x00', '').strip()[:150]
+        query = search_query(request.args.get('q', ''))
+        selected_record = request.args.get('record', type=int)
         records = LegacyWaiver.query
-        if query:
-            records = records.filter(LegacyWaiver.search_text.contains(query.casefold(), autoescape=True))
+        if 'record' in request.args:
+            if not selected_record or not 1 <= selected_record <= 2_147_483_647:
+                abort(404)
+            records = records.filter_by(id=selected_record)
+        elif query:
+            records = records.filter(legacy_matches(db, LegacyWaiver, query))
         pagination = records.order_by(LegacyWaiver.id.desc()).paginate(per_page=25, error_out=False)
+        if selected_record and not pagination.items:
+            abort(404)
         response = app.make_response(render_template('admin_legacy_waivers.html',
-            query=query, records=pagination.items, pagination=pagination, fields=legacy_waivers.FIELDS))
+            query=query, records=pagination.items, pagination=pagination, fields=legacy_waivers.FIELDS,
+            selected_record=selected_record))
         response.headers['Cache-Control'] = 'private, no-store'
         return response

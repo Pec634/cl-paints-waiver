@@ -171,6 +171,15 @@ def register(app, db, Job, Submission, Preference, settings, send_email, Setting
                     app.logger.exception('Wedding follow-up queue processing failed')
                 finally: db.session.remove()
 
-    # A persistent database keeps queued jobs across restarts; tests use memory.
-    if ':memory:' not in app.config['SQLALCHEMY_DATABASE_URI']:
-        threading.Thread(target=run, name='wedding-followups', daemon=True).start()
+    started = False
+    worker_lock = threading.Lock()
+
+    @app.before_request
+    def start_wedding_followup_worker():
+        nonlocal started
+        if started or ':memory:' in app.config['SQLALCHEMY_DATABASE_URI']:
+            return
+        with worker_lock:
+            if not started:
+                threading.Thread(target=run, name='wedding-followups', daemon=True).start()
+                started = True

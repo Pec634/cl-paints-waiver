@@ -265,7 +265,7 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
 
     @app.context_processor
     def confirmation_pack_options():
-        if request.endpoint not in ('admin_bookings', 'admin_payments'):
+        if request.endpoint not in ('admin_booking_detail', 'admin_payments'):
             return {}
         filenames = db.select(Pack.booking_id, Pack.insurance_filename).where(Pack.published.is_(False))
         if request.endpoint == 'admin_payments':

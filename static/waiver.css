@@ -1,0 +1,24 @@
+.waiver-field-error {
+    display: block;
+    margin-block: .25rem .75rem;
+}
+
+.waiver-remove-people {
+    width: min(30rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: 1.25rem;
+    overflow: auto;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+}
+
+.waiver-remove-people::backdrop {
+    background: #07142b99;
+}
+
+.waiver-remove-people .check {
+    align-items: center;
+    min-height: 2.75rem;
+    overflow-wrap: anywhere;
+}

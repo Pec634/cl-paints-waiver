@@ -159,7 +159,7 @@ def register(app, db, models, Setting, admin_required, send_email, get_current_c
             raise ValueError('Upload a valid JPEG, PNG or WebP image up to 20 megapixels.') from exc
 
     # Import supplied examples once. Deleting them in the library is permanent.
-    with app.app_context():
+    def initialize_examples():
         if not db.session.get(Setting, 'creates_examples_v1'):
             for filename, name in [('maid-of-honor.png', 'Maid of honor'), ('bridesmaid.png', 'Bridesmaid'), ('team-bride.png', 'Team bride')]:
                 path = Path(app.root_path) / 'assets' / 'cl-creates-examples' / filename
@@ -171,6 +171,8 @@ def register(app, db, models, Setting, admin_required, send_email, get_current_c
                 db.session.add(LibraryImage(name=product.name, data=product.image, mimetype=product.mimetype, visible=False))
             db.session.add(Setting(key='creates_examples_v1', value='imported'))
             db.session.commit()
+
+    app.extensions['initialize_creates_examples'] = initialize_examples
 
     def settings():
         row = db.session.get(Setting, 'cl_creates')
@@ -311,10 +313,10 @@ def register(app, db, models, Setting, admin_required, send_email, get_current_c
         except InvalidOperation:
             raise ValueError('Enter a valid amount.')
 
-    def communicate(order, subject, body, automated=False, automation_key=None):
+    def communicate(order, subject, body, automated=False, automation_key=None, *, resume_pending=False):
         result = 'Disabled' if automated and not settings()['emails'] else 'Pending'
         message = Message.query.filter_by(automation_key=automation_key).first() if automation_key else None
-        if message and message.result != 'Failed':
+        if message and message.result != 'Failed' and not (resume_pending and message.result == 'Pending'):
             return message
         if message is None:
             message = Message(order_id=order.id, subject=subject, body=body, result=result,
@@ -327,8 +329,8 @@ def register(app, db, models, Setting, admin_required, send_email, get_current_c
             try:
                 base = business_settings().get('public_app_url', '').rstrip('/')
                 link = base + url_for('creates_message_view', token=message.view_token) if base.startswith('https://') else ''
-                content = body + ('\n\nView message (CL Creates is notified when the message page is viewed): ' + link if link else '')
-                message.result = 'Sent' if send_email(order.email, subject, content) else 'Failed'
+                content = message.body + ('\n\nView message (CL Creates is notified when the message page is viewed): ' + link if link else '')
+                message.result = 'Sent' if send_email(order.email, message.subject, content) else 'Failed'
             except Exception:
                 message.result = 'Failed'
             db.session.commit()
@@ -337,7 +339,7 @@ def register(app, db, models, Setting, admin_required, send_email, get_current_c
     from creates_automation import register as register_automation
     register_automation(app, db, Order, Message, settings, communicate, business_settings, admin_required, csrf)
 
-    def status_email(order):
+    def status_email(order, *, payment_confirmation=False):
         if order.paid < order.total:
             return
         config = settings()
@@ -351,7 +353,10 @@ def register(app, db, models, Setting, admin_required, send_email, get_current_c
             details = json.loads(order.collection_snapshot)
             when = datetime.fromisoformat(details['starts_at']).replace(tzinfo=ZoneInfo('UTC')).astimezone(ZoneInfo('Europe/London'))
             body += '\nCollection game: ' + details['title'] + ', ' + when.strftime('%d/%m/%Y %H:%M') + ' UK time. We will confirm the meeting details.'
-        communicate(order, config['subject'].format(**values), body, True)
+        message = communicate(order, config['subject'].format(**values), body, True,
+                              f'payment-confirmation:{order.id}' if payment_confirmation else None,
+                              resume_pending=payment_confirmation)
+        return message.result in ('Sent', 'Disabled')
 
     from creates_payments import register as register_payments
     register_payments(app, db, Order, status_email, business_settings, admin_required)
@@ -380,6 +385,22 @@ def register(app, db, models, Setting, admin_required, send_email, get_current_c
                             shop_base='client/base.html' if account else 'base.html', defaults=defaults, back_url=back_url,
                             creates_maps_key=os.getenv('GOOGLE_MAPS_API_KEY',''))
         config = settings()
+        options = colour_options()
+        line_defaults = dict(
+            product='custom', wording='', quantity=1, word_shape='',
+            background_colour='Black', bold_colour='Black', colour='White',
+            letter_finish='Plain', glitter_colour='',
+        )
+        line_defaults.update({f'{kind}_colour_{index}': '' for kind, count in (('word', 3), ('shape', 2))
+                              for index in range(1, count + 1)})
+
+        line_values = {key: request.form.getlist(key)[:30] for key in line_defaults}
+        line_count = max((len(values) for values in line_values.values()), default=0)
+        order_lines = [
+            {key: values[index][:200] if index < len(values) else line_defaults[key]
+             for key, values in line_values.items()}
+            for index in range(line_count)
+        ] or [line_defaults]
         products = Product.query.filter_by(active=True).all()
         resume_order = Order.query.filter_by(checkout_token=session.get('creates_return_token', '')).first()
         if resume_order and resume_order.archived_at:
@@ -438,7 +459,6 @@ def register(app, db, models, Setting, admin_required, send_email, get_current_c
                 if not 1 <= len(ids) <= 30 or len(ids) != len(words) or len(ids) != len(quantities):
                     raise ValueError('Add between 1 and 30 headband lines.')
                 items = []
-                options = colour_options()
                 colours = request.form.getlist('colour') or [options['headband'][0]] * len(ids)
                 finishes = request.form.getlist('letter_finish') or ['Plain'] * len(ids)
                 glitter_colours = request.form.getlist('glitter_colour') or [(options['glitter'][0] if options['glitter'] else '')] * len(ids)
@@ -519,10 +539,11 @@ def register(app, db, models, Setting, admin_required, send_email, get_current_c
                 error = str(exc)
         session.setdefault('creates_submission', secrets.token_urlsafe(32))
         return render_template('creates_shop.html', products=products, config=config, csrf=token, error=error, resume_order=resume_order,
-                               headband_colours=colour_options()['headband'], glitter_colours=colour_options()['glitter'], letter_finishes=LETTER_FINISHES if colour_options()['glitter'] else ('Plain',),
+                               order_lines=order_lines, line_defaults=line_defaults,
+                               headband_colours=options['headband'], glitter_colours=options['glitter'], letter_finishes=LETTER_FINISHES if options['glitter'] else ('Plain',),
                                word_shapes=shape_options(), shape_drawings=shape_drawings(), shape_strokes=shape_strokes(), collection_slots=[slot for slot in app.extensions['creates_collection_slots']()
                                    if slot.starts_at >= datetime.utcnow()+timedelta(days=int(config['collection_lead_days']))],
-                               gallery=LibraryImage.query.filter_by(visible=True).order_by(LibraryImage.id).all(), **shop_context)
+                               gallery=LibraryImage.query.filter_by(visible=True).order_by(LibraryImage.id).all(), **shop_context), 200, {'Cache-Control': 'private, no-store'}
 
     @app.get('/cl-creates/library/<int:image_id>')
     def creates_library_image(image_id):

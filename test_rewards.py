@@ -66,7 +66,7 @@ class RewardsWorkflowTest(unittest.TestCase):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200)
             self.assertIn(b'Needs attention', response.data)
-            self.assertIn(b'No upcoming bookings yet.', response.data)
+            self.assertIn(b'No upcoming confirmed events.', response.data)
             self.assertIn(b'Quick actions', response.data)
 
     def test_booking_usage(self):
@@ -99,7 +99,7 @@ class RewardsWorkflowTest(unittest.TestCase):
         self.assertIn(b'Used in 1 booking request', response.data)
         self.assertIn(b'Friend Client', response.data)
         self.assertIn(b'04/10/2026 12:30', response.data)
-        self.assertIn(f'#booking-{booking.id}'.encode(), response.data)
+        self.assertIn(f'/admin/bookings/{booking.id}'.encode(), response.data)
         self.assertEqual(rewards.fetch_one('SELECT * FROM referrals')['status'], 'active')
         booking.status = 'Declined'
         main.db.session.commit()

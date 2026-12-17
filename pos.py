@@ -12,6 +12,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from urllib.error import URLError
 from zoneinfo import ZoneInfo
+from waiver_eligibility import signed_waiver_status as waiver_status, valid_signed_waiver
 
 from flask import abort, flash, has_request_context, redirect, render_template, request, session, url_for, jsonify, Response
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -219,17 +220,6 @@ def reader_payment_time(timestamp):
     return datetime.utcnow()
 
 
-def waiver_status(waiver):
-    today = datetime.now(ZoneInfo('Europe/London')).date()
-    if waiver.is_archived:
-        return 'Archived'
-    if waiver.expiry_date.date() < today:
-        return 'Expired'
-    if waiver.status not in ('Valid', 'Expiring Soon'):
-        return waiver.status
-    return 'Valid'
-
-
 def parse_items(raw):
     try:
         items = json.loads(raw)
@@ -270,15 +260,17 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         @app.context_processor
         def default_pos_permissions():
             return dict(pos_manager=True,pos_actor='Portal administrator')
-    def send_receipt(sale, retry=False):
+    queue = app.extensions.get('email_delivery_queue')
+
+    def deliver_receipt(sale, retry=False, *, queued=False):
         # Claim delivery before contacting the provider so concurrent requests cannot send twice.
-        states = ['Requested', 'Failed'] if retry else ['Requested']
+        states = ['Requested', 'Failed', 'Sending'] if queued else ['Requested', 'Failed'] if retry else ['Requested']
         claimed = Sale.query.filter(Sale.id == sale.id, Sale.status == 'Paid',
             Sale.receipt_email.isnot(None), Sale.receipt_status.in_(states)).update(
                 {'receipt_status':'Sending'}, synchronize_session=False)
         db.session.commit()
         if not claimed:
-            return
+            return True if sale.receipt_status == 'Sent' else None
         db.session.refresh(sale)
         try:
             items = json.loads(sale.items_json)
@@ -299,6 +291,29 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         db.session.commit()
         if not accepted and has_request_context():
             flash('Payment is recorded, but the email receipt could not be sent. Retry from the saved sale.', 'error')
+        return bool(accepted)
+
+    def send_receipt(sale, retry=False):
+        if sale.status != 'Paid' or not sale.receipt_email or sale.receipt_status not in ('Requested', 'Failed'):
+            return None
+        if queue:
+            return queue.send('pos_sale', sale.id, retry=retry)
+        return deliver_receipt(sale, retry=retry)
+
+    if queue:
+        def queued_receipt(sale_id):
+            sale = db.session.get(Sale, sale_id)
+            return deliver_receipt(sale, queued=True) if sale else None
+
+        def recover_pos_receipts():
+            jobs = db.select(queue.Job.target_id).where(queue.Job.kind == 'pos_sale')
+            for sale in Sale.query.filter(Sale.status == 'Paid', Sale.receipt_email.isnot(None),
+                Sale.receipt_status.in_(('Requested', 'Failed', 'Sending')), Sale.id.notin_(jobs)).order_by(Sale.id).limit(100):
+                queue.stage('pos_sale', sale.id, status='review' if sale.receipt_status == 'Sending' else 'pending')
+
+        queue.handlers['pos_sale'] = queued_receipt
+        queue.references['pos_sale'] = lambda sale_id: f'Sale #{sale_id}'
+        queue.recoveries.append(recover_pos_receipts)
 
     def verify_card_sale(sale, transaction_code=None):
         if not os.getenv('SUMUP_API_KEY'):
@@ -350,35 +365,24 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         db.session.commit()
         return True
 
-    def matching_waivers(pattern):
-        fields = [Waiver.waiver_reference, Waiver.responsible_email,
-                  Waiver.responsible_first_name + ' ' + Waiver.responsible_last_name]
-        person_name = Participant.first_name + ' ' + Participant.last_name
-        return or_(*(field.ilike(pattern, escape='\\') for field in fields),
-            Waiver.participants.any(person_name.ilike(pattern, escape='\\')))
-
-    def matching_waiver_names(query):
-        # Keep every token on the same person; allow repeated spaces and surname first.
-        tokens = query.split()
-        def name_matches(first, last):
-            return and_(*(or_(func.coalesce(first, '').ilike(search_pattern(token), escape='\\'),
-                             func.coalesce(last, '').ilike(search_pattern(token), escape='\\'))
-                          for token in tokens))
-        return or_(name_matches(Waiver.responsible_first_name, Waiver.responsible_last_name),
-                   Waiver.participants.any(name_matches(Participant.first_name, Participant.last_name)))
+    def matching_waivers(query):
+        from waiver_search import native_matches
+        return native_matches(db, Waiver, Participant, getattr(loyalty, 'Account', None),
+                              getattr(loyalty, 'Custodian', None), query)
 
     def search_pattern(value):
         return '%' + value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
 
     def waiver_search_context(waiver_id=None):
-        query = ' '.join(request.args.get('q', '').split())[:150]
+        from waiver_search import search_query
+        query = search_query(request.args.get('q', ''))
         recent = request.args.get('recent') == '1'
         records = Waiver.query.filter(Waiver.is_archived.is_(False), Waiver.status != 'Superseded')
         if waiver_id is not None:
             matches = records.filter_by(id=waiver_id).all()
         else:
             if query:
-                records = records.filter(or_(matching_waivers(search_pattern(query)), matching_waiver_names(query)))
+                records = records.filter(matching_waivers(query))
             if recent:
                 records = records.filter(Waiver.signed_date >= datetime.utcnow() - timedelta(hours=24))
             matches = records.order_by(Waiver.signed_date.desc(), Waiver.id.desc()).limit(30).all() if query or recent else []
@@ -562,7 +566,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             criteria = [Sale.reference.ilike(pattern, escape='\\'),
                 Sale.transaction_code.ilike(pattern, escape='\\'),
                 Sale.customer_search.ilike(pattern, escape='\\'),
-                Sale.waiver_id.in_(db.session.query(Waiver.id).filter(matching_waivers(pattern)))]
+                Sale.waiver_id.in_(db.session.query(Waiver.id).filter(matching_waivers(sale_query)))]
             if sale_query.isdecimal() and len(sale_query) <= 18:
                 criteria.append(Sale.id == int(sale_query))
             history = history.filter(or_(*criteria))
@@ -882,7 +886,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                     raise ValueError('Enter a valid customer email address for the requested receipt.')
             waiver_id = request.form.get('waiver_id', '')
             waiver = db.session.get(Waiver, int(waiver_id)) if waiver_id else None
-            if waiver_id and (not waiver or waiver_status(waiver) != 'Valid'):
+            if waiver_id and not valid_signed_waiver(waiver):
                 raise ValueError('Select a current, valid waiver or clear the selection.')
             participant_id = request.form.get('participant_id', '')
             participant = db.session.get(Participant, int(participant_id)) if participant_id else None
@@ -1024,7 +1028,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 for item in items:
                     if loyalty and item.get('reward_participant_id'):
                         waiver = db.session.get(Waiver, sale.waiver_id)
-                        if not waiver or waiver_status(waiver) != 'Valid' or item['reward_participant_id'] not in {p.id for p in loyalty.people(waiver)}:
+                        if not valid_signed_waiver(waiver) or item['reward_participant_id'] not in {p.id for p in loyalty.people(waiver)}:
                             raise ValueError('The participant needs a current linked waiver to redeem their reward.')
                         loyalty.claim_reward(sale, item['reward_participant_id'])
                 db.session.commit()
@@ -1077,7 +1081,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
 
     def verify_pending_cards():
         if not os.getenv('SUMUP_API_KEY'):
-            return
+            return None
+        report = dict(checked=0, recorded=0, errors=[])
         now = datetime.utcnow()
         pending = Sale.query.filter_by(method='Card', status='Awaiting verification').filter(Sale.merchant != '')
         due = pending.filter(or_(Sale.next_verification_at.is_(None), Sale.next_verification_at <= now))
@@ -1099,14 +1104,19 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             sale = db.session.get(Sale, sale_id)
             if sale.status != 'Awaiting verification':
                 continue
+            report['checked'] += 1
             try:
                 if verify_card_sale(sale) and sale.status == 'Paid':
+                    report['recorded'] += 1
                     send_receipt(sale)
             except (ValueError, InvalidOperation):
                 db.session.rollback()
+                report['errors'].append(f'Till sale #{sale_id}')
             except IntegrityError:
                 db.session.rollback()
+                report['errors'].append(f'Till sale #{sale_id}')
                 app.logger.warning('SumUp transaction could not be posted to POS sale %s', sale_id)
+        return report
 
     app.extensions['pos_verify_pending_cards'] = verify_pending_cards
     worker_lock = Lock()
@@ -1127,7 +1137,9 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     @app.before_request
     def start_pos_verification_worker():
         nonlocal worker_started
-        if worker_started or app.testing or not os.getenv('SUMUP_API_KEY') or db.engine.url.database in (None, '', ':memory:'):
+        if (worker_started or app.testing or not os.getenv('SUMUP_API_KEY')
+                or os.getenv('POS_BACKGROUND_VERIFICATION', 'true').lower() in ('false', '0')
+                or db.engine.url.database in (None, '', ':memory:')):
             return
         with worker_lock:
             if not worker_started:

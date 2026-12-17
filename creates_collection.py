@@ -89,11 +89,21 @@ def register(app, db, Slot, Order, admin_required):
         slot = db.session.get(Slot, order.collection_slot_id)
         return not slot or not slot.active or not slot.enabled or slot.starts_at.isoformat() != json.loads(order.collection_snapshot).get('starts_at')
     app.jinja_env.globals['creates_collection_changed'] = changed
-    app.extensions['creates_collection_slots'] = lambda: Slot.query.filter_by(active=True, enabled=True).filter(Slot.starts_at > datetime.utcnow()).order_by(Slot.starts_at).all()
-    with app.app_context():
+    def upcoming_slots(window_start=None, window_end=None):
+        slots = Slot.query.filter_by(active=True, enabled=True).filter(Slot.starts_at > datetime.utcnow())
+        if window_start is not None and window_end is not None:
+            start = window_start.replace(tzinfo=UK).astimezone(timezone.utc).replace(tzinfo=None)
+            end = window_end.replace(tzinfo=UK).astimezone(timezone.utc).replace(tzinfo=None)
+            slots = slots.filter(Slot.starts_at < end, Slot.ends_at > start)
+        return slots.order_by(Slot.starts_at).all()
+
+    app.extensions['creates_collection_slots'] = upcoming_slots
+    def initialize_collection_slots():
         snapshot = Path(app.root_path)/'assets'/'steelers-home-fixtures.ics'
         if not Slot.query.first() and snapshot.is_file():
             sync(snapshot.read_bytes().decode('utf-8'))
+
+    app.extensions['initialize_collection_slots'] = initialize_collection_slots
 
     @app.route('/admin/cl-creates/collection', methods=['GET','POST'])
     @admin_required

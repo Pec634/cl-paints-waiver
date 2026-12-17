@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block body %}
-<main class="kiosk-customer panel kiosk-welcome">
+<main class="kiosk-customer panel kiosk-welcome" id="portal-main" tabindex="-1">
   <h1>Welcome to CL Paints</h1><p>Already completed a waiver? Find your members below. New here? Complete a waiver before painting.</p>
   {% for category, message in get_flashed_messages(with_categories=true) %}<p class="{{ 'booking-admin-error' if category == 'error' else 'booking-admin-notice' }}" role="status">{{ message }}</p>{% endfor %}
   {% if awaiting_code %}

@@ -13,7 +13,7 @@
 {% if enquiry.event_date %}<p>Preferred date {{ enquiry.event_date.strftime('%d %B %Y') }}</p>{% endif %}
 {% if enquiry.venue %}<p>{{ enquiry.venue }}</p>{% endif %}
 {% if not staff_portal or staff_can('admin_booking_on_behalf') %}
-{% if enquiry.booking_id %}<a class="btn" href="{{ url_for('admin_bookings', _anchor='booking-' ~ enquiry.booking_id) }}">Open linked booking</a>{% else %}<a class="btn primary" href="{{ url_for('admin_booking_on_behalf', enquiry_id=enquiry.id) }}">Start booking draft</a>{% endif %}
+{% if enquiry.booking_id %}<a class="btn" href="{{ url_for('admin_booking_detail', booking_id=enquiry.booking_id) }}">Open linked booking</a>{% else %}<a class="btn primary" href="{{ url_for('admin_booking_on_behalf', enquiry_id=enquiry.id) }}">Start booking draft</a>{% endif %}
 {% endif %}</div></section>
 <section class="panel enquiry-compose"><h3>Reply by email</h3><p>To: {{ enquiry.email }}</p><form method="post" class="client-form" data-warn-unsaved><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="reply"><input type="hidden" name="reply_token" value="{{ reply_token }}"><label for="enquiry-reply">Your reply</label><textarea id="enquiry-reply" name="reply" rows="7" maxlength="5000" required>{% if replies and replies[-1].delivery=='failed' %}{{ replies[-1].body }}{% endif %}</textarea><div><button class="btn primary" type="submit">Send email reply</button></div></form></section>
 </div>

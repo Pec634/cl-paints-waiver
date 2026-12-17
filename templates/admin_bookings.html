@@ -8,196 +8,79 @@ Bookings | CL Paints
 <div class="admin">
     {% include '_admin_sidebar.html' %}
 
-    <main>
+    <main id="portal-main" tabindex="-1" data-booking-detail-url="{{ url_for('admin_booking_detail', booking_id=0) }}">
         {% if not staff_portal or staff_can('admin_booking_pack_library') %}
         <p><a class="btn" href="{{ url_for('admin_booking_pack_library') }}">Event pack library</a></p>
         {% endif %}{% if booking_requests %}<section class="panel"><h2>Booking requests awaiting review</h2>{% for item in booking_requests %}<p><a href="{{ url_for('admin_booking_request', request_id=item.id) }}">{{ item.kind|capitalize }} request ? Booking #{{ item.booking_id }}</a></p>{% endfor %}</section>{% endif %}
         <div class="top bookings-top">
             <div>
                 <small>CL PAINTS MANAGEMENT SYSTEM</small>
-                <h1>Bookings</h1><a class="client-text-link" href="{{ url_for('admin_calendar') }}">Check availability calendar &rarr;</a>
+                <h1>Bookings</h1>{% if not staff_portal or staff_can('admin_calendar') %}<a class="client-text-link" href="{{ url_for('admin_calendar') }}">Check availability calendar &rarr;</a>{% endif %}
                 <p>Client requests submitted through the CL Paints booking form.</p>
             </div>
             <details class="booking-actions-menu">
                 <summary class="btn primary">Booking actions</summary>
                 <nav aria-label="Booking actions">
                     <span class="booking-menu-heading">New bookings</span>
-                    <a href="{{ url_for('admin_booking_on_behalf') }}">Create booking for a client</a>
+                    {% if not staff_portal or staff_can('admin_booking_on_behalf') %}<a href="{{ url_for('admin_booking_on_behalf') }}">Create booking for a client</a>{% endif %}
                     <a href="{{ url_for('booking_request') }}" target="_blank" rel="noopener">Customer booking form <span>(new tab)</span></a>
-                    <span class="booking-menu-heading">Client records</span>
-                    <a href="{{ url_for('admin_choose_client_booking') }}">Create client profile from a booking</a>
-                    <span class="booking-menu-heading">Import existing bookings</span>
-                    <a href="{{ url_for('admin_import_bookings') }}">Import bookings</a>
+                    {% if not staff_portal or staff_can('admin_choose_client_booking') %}
+                    <span class="booking-menu-heading">Client records</span><a href="{{ url_for('admin_choose_client_booking') }}">Create client profile from a booking</a>
+                    {% endif %}
+                    {% if not staff_portal or staff_can('admin_import_bookings') %}
+                    <span class="booking-menu-heading">Import existing bookings</span><a href="{{ url_for('admin_import_bookings') }}">Import bookings</a>
+                    {% endif %}
                 </nav>
             </details>
         </div>
 
-        {% if request.args.get('consent_pending') %}<p class="booking-admin-error" role="alert">The client must review and sign their portal agreement before this booking can be accepted.</p>{% elif request.args.get('created_on_behalf') %}<p class="booking-admin-notice" role="status">Booking created on behalf of the client. Their portal agreement and signature are pending.</p>{% elif request.args.get('imported') %}
-        <p class="booking-admin-notice" role="status">Imported {{ request.args.get('imported') }} bookings.</p>
-        {% elif request.args.get('updated') %}
-        <p class="booking-admin-notice" role="status">Booking updated.</p>
-        {% elif request.args.get('referral_added') %}
-        <p class="booking-admin-notice" role="status">Referral code {{ request.args.get('referral_added') }} is active.</p>
-        {% elif request.args.get('referral_imported') %}
-        <p class="booking-admin-notice" role="status">Imported {{ request.args.get('referral_imported') }} codes; skipped {{ request.args.get('referral_skipped', '0') }} rows.</p>
-        {% elif request.args.get('referral_error') %}
-        <p class="booking-admin-error" role="alert">The referral CSV could not be imported. Check that it is a UTF-8 CSV under 2 MB with a <code>code</code> or <code>referral_code</code> column.</p>
-        {% elif request.args.get('update_error') == 'blocked' %}
-        <p class="booking-admin-error" role="alert">This booking overlaps unavailable time or a hold for another client.</p>
-        {% elif request.args.get('update_error') %}
-        <p class="booking-admin-error" role="alert">Check the mileage values or authorized CL Paints signature and try again.</p>
-        {% endif %}
-
-        {% if request.args.get('status_email') == 'sent' %}<p class="booking-admin-notice">The client has been emailed about the booking update.</p>{% elif request.args.get('status_email') == 'failed' %}<p class="booking-admin-error">The booking is saved, but its update email could not be sent. Contact the client to let them know.</p>{% endif %}
-
-        {% if request.args.get('payment_error') %}<p class="booking-admin-error" role="alert">Confirmation requires the agreed deposit or the full total when no deposit is set. {% if request.args.get('payment_booking', type=int) %}<a href="{{ url_for('admin_payments', booking_id=request.args.get('payment_booking', type=int)) }}">Check the booking's payment schedule and recorded payments</a>.{% endif %}</p>{% endif %}
-        {% if request.args.get('deleted') %}<p class="booking-admin-notice" role="status">Booking request {{ request.args.get('deleted') }} deleted.</p>{% endif %}
-        {% if request.args.get('deletion_error') %}<p class="booking-admin-error" role="alert">{{ request.args.get('deletion_error') }}</p>{% endif %}
-        <section class="stats">
-            <article>
-                <span>Total requests</span>
-                <strong>{{ booking_count }}</strong>
-            </article>
-            <article>
-                <span>Under review</span>
-                <strong>{{ new_booking_count }}</strong>
-            </article>
-            <article>
-                <span>Accepted</span>
-                <strong>{{ accepted_booking_count }}</strong>
-            </article>
-            <article>
-                <span>Declined</span>
-                <strong>{{ declined_booking_count }}</strong>
-            </article>
-        </section>
-
-        <section class="panel">
+        {% include '_admin_booking_notices.html' %}
+        <section class="panel" aria-labelledby="booking-requests-title">
             <div class="panel-heading">
-                <div>
-                    <h2>Booking requests</h2>
-                    <p>Newest submissions appear first.</p>
-                </div>
+                <div><h2 id="booking-requests-title">Booking requests</h2><p>Newest submissions appear first.</p></div>
             </div>
-
-            <div class="waiver-tools booking-list-controls">
-                <form method="get" class="booking-filter-form"><label for="bookingStatusFilter">Show bookings</label><select name="filter" id="bookingStatusFilter">{% for value, label in booking_filters %}<option value="{{ value }}" {% if active_booking_filter == value %}selected{% endif %}>{{ label }} ({{ booking_filter_counts[value] }})</option>{% endfor %}</select><button class="btn" type="submit">Apply filter</button></form>
-                <select id="bookingSearchType" aria-label="Search by">
-                    <option value="client">Client</option>
-                    <option value="email">Email</option>
-                    <option value="phone">Phone</option>
-                    <option value="event">Event</option>
+            <form class="waiver-tools booking-list-controls" method="get" action="{{ url_for('admin_bookings') }}">
+                <label for="bookingStatusFilter">Show bookings</label>
+                <select name="filter" id="bookingStatusFilter">
+                    {% for value, label in booking_filters %}<option value="{{ value }}" {% if active_booking_filter == value %}selected{% endif %}>{{ label }} ({{ booking_filter_counts[value] }})</option>{% endfor %}
                 </select>
-                <input id="bookingSearch" type="search" placeholder="Search booking requests" autocomplete="off">
+                <label for="bookingSearch">Search bookings</label>
+                <input id="bookingSearch" name="q" value="{{ booking_query }}" type="search" placeholder="Name, email, phone, reference, event or date" maxlength="150">
+                <button class="btn primary" type="submit">Apply</button>
+                {% if booking_query %}<a class="btn" href="{{ url_for('admin_bookings', filter=active_booking_filter) }}">Clear search</a>{% endif %}
+            </form>
+            {% if booking_matches %}<p role="status">{{ booking_matches }} matching {{ 'booking' if booking_matches == 1 else 'bookings' }}</p>{% endif %}
+            <div class="booking-table booking-request-list">
+                {% for booking in visible_bookings %}
+                <article class="booking-row booking-request-card" id="booking-{{ booking.id }}" aria-labelledby="booking-title-{{ booking.id }}">
+                    <header class="booking-card-heading">
+                        <div class="booking-card-client"><h3 id="booking-title-{{ booking.id }}">{{ booking.first_name }} {{ booking.last_name }}</h3><small>{{ booking.public_reference }}</small></div>
+                        <div class="booking-card-event"><strong>{{ booking.event_type }}</strong><time datetime="{{ booking.event_date.isoformat() }}">{{ booking.event_date.strftime('%d %b %Y') }}</time></div>
+                        <div class="booking-card-status">
+                            {% set badge_status = booking.status %}{% include '_status_badge.html' %}
+                            {% if booking_pending_agreement(booking) %}<small>Client signature pending</small>{% endif %}
+                            {% if booking.id in pending_acknowledgements %}<small>Awaiting client acknowledgement</small>{% endif %}
+                            {% set progress = booking_checklists.get(booking.id) %}
+                            {% if progress %}<small>Checklist &middot; {{ progress.completed|length }} of {{ progress['items']|length }} tasks complete{% if progress.unpublished %} &middot; Unpublished{% endif %}</small>{% endif %}
+                        </div>
+                    </header>
+                    <div class="booking-card-actions">
+                        <a class="btn small primary" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">View booking details</a>
+                        {% if not staff_portal or staff_can('admin_payments') %}<a class="btn small" href="{{ url_for('admin_payments', booking_id=booking.id) }}">Payments &amp; invoices</a>{% endif %}
+                        {% if not staff_portal or staff_can('admin_booking_pack') %}<a class="btn small" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Edit event pack</a>{% endif %}
+                    </div>
+                </article>
+                {% else %}<p class="booking-empty">No bookings match this filter.</p>{% endfor %}
             </div>
-
-            <div class="table-wrap booking-requests-scroll" role="region" aria-label="Booking requests" tabindex="0">
-            <div class="booking-table booking-request-list" data-workspace-list>
-                    {% for row in booking_rows %}
-                        {% set booking = row.booking %}
-                        <article class="booking-row booking-request-card" id="booking-{{ booking.id }}" data-record-status="{{ booking.status }}" aria-labelledby="booking-title-{{ booking.id }}">
-                            <header class="booking-card-heading">
-                                <div class="booking-card-client"><h3 id="booking-title-{{ booking.id }}" data-search-client>{{ booking.first_name }} {{ booking.last_name }}</h3><small>{{ booking.public_reference }}</small></div>
-                                <div class="booking-card-event"><strong data-search-event>{{ booking.event_type }}<span hidden> {{ booking.event_address }}</span></strong><time datetime="{{ booking.event_date.isoformat() }}">{{ booking.event_date.strftime('%d %b %Y') }}</time></div>
-                                <div class="booking-card-status">{% set badge_status = booking.status %}{% include '_status_badge.html' %}{% if booking_pending_agreement(booking) %}<small>Client signature pending</small>{% endif %}{% if booking.id in pending_acknowledgements %}<small>Awaiting client acknowledgement</small>{% endif %}
-                                    {% set progress = booking_checklists.get(booking.id) %}
-                                    {% if progress %}<small>Checklist · {{ progress.completed|length }} of {{ progress['items']|length }} tasks complete{% if progress.unpublished %} · Unpublished{% endif %}</small>{% endif %}
-                                </div>
-                            </header>
-                            <span hidden data-search-phone>{{ booking.phone }}</span><span hidden data-search-email>{{ booking.email }}</span>
-                            <div class="booking-card-actions">
-                                <a class="btn small primary" href="{{ url_for('admin_payments', booking_id=booking.id) }}">Payments &amp; invoices</a>
-                                {% if not staff_portal or staff_can('admin_booking_pack') %}<a class="btn small" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Edit event pack</a>{% endif %}
-                                <details class="booking-detail">
-                                    <summary>View booking details</summary><div class="calendar-detail-content">{% include '_admin_booking_details.html' %}</div></details>
-                                <details class="booking-detail booking-manage-detail booking-action-detail">
-                                    <summary>Manage request</summary>
-                                    <form data-warn-unsaved method="post" action="{{ url_for('admin_manage_booking', booking_id=booking.id) }}" class="booking-manage-form">
-                                        <div class="booking-field"><strong>Current status</strong><div>{% set badge_status = booking.status %}{% include '_status_badge.html' %}</div></div>
-                                        <fieldset class="travel-mileage-fields booking-field-wide">
-                                            <legend>Admin travel distance and charge</legend>
-                                            <p>Enter one-way road miles for each event day. First {{ row.pricing_rules.free_miles }} miles per day are free; additional miles are £{{ row.pricing_rules.mile_rate }} each, capped at £{{ row.pricing_rules.travel_cap }} for the whole booking.</p>
-                                            {% for event in row.events %}
-                                            <label class="booking-field">
-                                                <span>Day {{ loop.index }} one-way miles</span>
-                                                <input type="number" name="travel_miles_{{ loop.index0 }}" min="0" max="10000" step="0.1" value="{{ event.travel_miles or '' }}">
-                                                <small>Charge: £{{ "%.2f"|format(event.travel_charge|float if event.travel_charge is defined else 0) }}</small>
-                                            </label>
-                                            {% endfor %}
-                                            <strong>Current capped travel total: £{{ "%.2f"|format(booking.travel_charge) }}</strong>
-                                        </fieldset>
-                                        <label class="booking-field booking-field-wide">
-                                            <span>Internal notes <small>Only visible to CL Paints</small></span>
-                                            <textarea name="internal_notes" rows="3">{{ booking.internal_notes or '' }}</textarea>
-                                        </label>
-                                        <label class="booking-field booking-field-wide">
-                                            <span>CL Paints signature <small>Client's signature above remains required and unchanged</small></span>
-                                            <input name="company_signature" maxlength="200" value="{{ booking.company_signature or '' }}">
-                                        </label>
-                                        <label class="booking-authority-check booking-field-wide">
-                                            <input type="checkbox" name="sign_on_behalf" value="yes">
-                                            <span>I am authorized to sign on behalf of CL Paints.</span>
-                                        </label>
-                                        <p class="booking-field-wide">Saving changes to client-visible details asks the client to acknowledge them in their booking. Internal notes are private.</p>
-                                        {% set can_request_payment = booking.status == 'Under Review' and row.payment_outstanding > 0 and not booking_pending_agreement(booking) %}
-                                        {% if can_request_payment %}
-                                        <p class="booking-field-wide"><strong>Request payment</strong> moves the booking to Awaiting Payment and tells the client that payment is due.</p>
-                                        {% if row.invoice_amount_warnings %}
-                                        <div class="booking-field-wide">
-                                            {% with invoice_amount_warnings=row.invoice_amount_warnings %}{% include '_invoice_amount_warnings.html' %}{% endwith %}
-                                        </div>
-                                        {% endif %}
-                                        {% endif %}
-                                        <div class="booking-manage-actions">
-                                            <button class="btn small primary" type="submit" name="action" value="update">Save changes</button>
-                                            {% if can_request_payment %}<button class="btn small" type="submit" name="action" value="request_payment">Request payment</button>{% endif %}
-                                            {% if booking.status in ['Under Review', 'Awaiting Payment'] and not booking_pending_agreement(booking) %}<button class="btn small" type="submit" name="action" value="accept" data-booking-confirmation data-insurance-filename="{{ event_pack_draft_insurance.get(booking.id, event_pack_library_insurance) }}">Confirm booking</button>{% endif %}
-                                            {% if booking.status in ['Under Review', 'Awaiting Payment', 'Accepted'] %}<button class="btn small booking-decline" type="submit" name="action" value="decline">Decline</button>{% endif %}
-                                        </div>
-                                    </form>
-                                </details>
-                                <details class="booking-detail booking-more-actions booking-action-detail">
-                                    <summary>More actions{% if booking_message_counts.get(booking.id) %} ? {{ booking_message_counts[booking.id] }} unread{% endif %}</summary>
-                                    <div class="booking-card-extra">
-                                        <small>Submitted {{ booking.submitted_at.strftime('%d/%m/%Y %H:%M') }}</small>
-                                        <div class="booking-card-extra-links">
-                                            {% if booking.status in ['Under Review','Accepted'] %}<a class="btn small" href="{{ url_for('admin_staff_timesheets', assign_booking=booking.id) }}">Select staff</a>{% endif %}
-                                            {% if booking.status == 'Accepted' and row.public_event_count %}
-                                            <form method="post" action="{{ url_for('admin_create_booking_events', booking_id=booking.id) }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="return_to" value="events"><button class="btn small" type="submit">{{ 'View / create linked events' if row.created_events else 'Create event from booking' }}</button></form>
-                                            {% endif %}
-                                            <a class="btn small" href="{{ url_for('admin_booking_activity', booking_id=booking.id) }}">Activity &amp; date changes</a>
-                                            {% if booking.status in ['Under Review', 'Awaiting Payment', 'Accepted'] %}<a class="btn small primary" href="{{ url_for('admin_edit_booking', booking_id=booking.id) }}">Edit booking details</a>{% endif %}
-                                            <a class="btn small" href="{{ url_for('admin_booking_messages', booking_id=booking.id) }}">Messages{% if booking_message_counts.get(booking.id) %} &middot; {{ booking_message_counts[booking.id] }} unread{% endif %}</a>
-                                        </div>
-                                        <div class="booking-card-invoices">{% include '_invoice_documents.html' %}{% for invoice in invoice_links(booking) %}<p><a href="{{ invoice.payment_url }}" target="_blank" rel="noopener noreferrer">Invoice {{ invoice.reference }}</a></p>{% endfor %}</div>
-                                        {% if booking.status in booking_deletable_statuses %}
-                                        <details class="booking-detail booking-delete-detail booking-action-detail">
-                                            <summary>Delete request</summary>
-                                            {% set deletion_blocker = booking_deletion_blocker(booking) %}
-                                            {% if deletion_blocker %}<p class="booking-admin-notice">Deletion unavailable: {{ deletion_blocker }}</p>{% else %}
-                                            <form method="post" action="{{ url_for('admin_delete_booking',booking_id=booking.id) }}" class="client-form">
-                                                <input type="hidden" name="csrf_token" value="{{ booking_delete_csrf }}">
-                                                <p>Permanently delete this unconfirmed request, including its messages, uploaded documents and form responses. The client account and unrelated bookings stay in place.</p>
-                                                <label><input type="checkbox" name="confirm_delete" value="yes" required> I want to permanently delete {{ booking.public_reference }}.</label>
-                                                <button type="submit" class="btn small booking-decline">Delete non-confirmed booking</button>
-                                            </form>{% endif %}
-                                        </details>
-                                        {% endif %}
-                                    </div>
-                                </details>
-                            </div>
-                        </article>
-                    {% else %}
-                        <p class="booking-empty">No bookings match this filter.</p>
-                    {% endfor %}
-            </div>
-            </div>
+            {% if booking_pages > 1 %}
+            <nav class="calendar-booking-pages" aria-label="Booking pages">
+                {% if booking_page > 1 %}<a class="btn small" href="{{ url_for('admin_bookings', filter=active_booking_filter, q=booking_query or none, page=booking_page-1) }}">Previous page</a>{% endif %}
+                <span>Page {{ booking_page }} of {{ booking_pages }}</span>
+                {% if booking_page < booking_pages %}<a class="btn small" href="{{ url_for('admin_bookings', filter=active_booking_filter, q=booking_query or none, page=booking_page+1) }}">Next page</a>{% endif %}
+            </nav>
+            {% endif %}
         </section>
     </main>
 </div>
-
-
-<dialog id="calendar-event-dialog" class="booking-review-dialog calendar-event-dialog" aria-labelledby="calendar-dialog-title"><div class="calendar-dialog-heading"><h2 id="calendar-dialog-title">Full booking details</h2><button type="button" class="btn" data-calendar-close autofocus>Close</button></div><div id="calendar-dialog-content"></div></dialog>
-<script src="{{ url_for('static',filename='admin-calendar.js') }}" defer></script>
-{% include '_booking_confirmation_documents.html' %}
+<script src="{{ url_for('static', filename='admin-booking-list.js') }}" defer></script>
 {% endblock %}

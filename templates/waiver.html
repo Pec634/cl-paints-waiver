@@ -1,4 +1,5 @@
 {% extends 'base.html' %}{% block title %}{{ 'Face Painting Waiver' if pos_waiver else 'Public Event Waiver' }} | CL Paints{% endblock %}{% block body %}
+<link rel="stylesheet" href="{{ url_for('static', filename='waiver.css') }}">
 {% set signing_account = responsible_account if not pos_waiver else none %}
 <div
     class="waiver"
@@ -17,17 +18,16 @@
     <main class="card" id="portal-main" tabindex="-1">
     {% if pos_waiver and not pos_waiver_embedded %}<a class="btn" href="{{ url_for('pos_home') }}">Back to till</a>{% endif %}
 
-<section class="step" data-step="1">
-    <b>Step 1 of {{ 3 if pos_waiver else 4 }}</b>
+<section class="step active" data-step="1">
+    <b>Step 1 of 2</b>
 
-    <h1>{{ 'Face painting waiver' if pos_waiver else 'Welcome to CL Paints' }}</h1>
+    <h1 tabindex="-1">Face painting waiver</h1>
 
     <strong>
     {% if pos_waiver %}
     The responsible adult should read the terms, enter the participants’ details and sign the waiver.
     {% else %}
-    Please complete this waiver before receiving face painting at a public event. You can complete it in advance without selecting an event.
-    Open the Terms &amp; Conditions below and read them, then select 'I confirm' to continue to the next step.
+    Read the terms, enter the details of everyone being painted, and sign the waiver.
     {% endif %}
     </strong>
 
@@ -41,7 +41,7 @@
     {% if pos_waiver %}
         <p>Your waiver lasts 12 months, provided the information remains accurate.</p>
     {% elif account_waiver %}
-        <p>Your waiver lasts 12 months, provided the information remains accurate. Event attendance and loyalty points are recorded separately.</p>
+        <p>Add everyone you are responsible for who may be painted. You can find your signed waiver in My waivers &amp; members. Bring your valid waiver to public events and use the event loyalty QR code to record attendance.</p>
     {% elif current_event and current_event.status == "Open" %}
         <span class="open">Event is Open</span>
 
@@ -73,7 +73,7 @@
 </details>
 
 <label class="check">
-    <input id="liability" type="checkbox">
+    <input id="liability" type="checkbox" required>
     I confirm that I have read and understood the Terms &amp; Conditions and Liability Statement above.
 </label>
 
@@ -86,116 +86,18 @@
 {% endif %}
 </section>
 
-{% if not pos_waiver %}
-<section class="step" data-step="2">
-    <b>Step 2 of 4</b>
-
-    <h1>{{ 'Ready for your next visit' if account_waiver else 'Our Face Painting Designs' }}</h1>
-    {% if account_waiver %}
-    <p>Add everyone you are responsible for who may be painted. Your signed waiver will appear in My waivers &amp; members.</p>
-    <p>Bring your valid waiver to public events. Designs are chosen from the event moodboard on the day. To earn loyalty points, scan the event’s loyalty QR code and select only those being painted.</p>
-    {% else %}
-
-    <p>
-        Have a look at some of the designs available today.
-    </p>
-
-    <div class="notice">
-        You don't need to choose a design now — simply show or tell us
-        what you'd like when it's your turn.
-    </div>
-
-    <!-- LARGE DESIGNS -->
-    <!-- EVENT MOODBOARD -->
-     
-    <div class="design-group-header">
-        <h2>Large Designs</h2>
-        <span class="design-price">&pound;{{ moodboard_prices()['large'] }}</span>
-    </div>
-
-
-    <div class="design-gallery" id="largeDesignGallery">
-
-        {% if large_moodboard_images %}
-
-            {% for image in large_moodboard_images %}
-
-                <div class="design-card">
-
-
-                    <img
-                        src="{{ image.image_url }}"
-                        alt="{{ image.title }}"
-                        loading="lazy"
-                    >
-                    <p class="design-number">L - {{ loop.index }}</p>
-
-                </div>
-
-            {% endfor %}
-
-        {% else %}
-
-            <div class="design-placeholder">
-                <span>Photos coming soon</span>
-            </div>
-
-        {% endif %}
-
-    </div>
-
-    <!-- SMALL DESIGNS -->
-    <div class="design-group-header">
-        <h2>Small Designs</h2>
-        <span class="design-price">&pound;{{ moodboard_prices()['small'] }}</span>
-    </div>
-    <div class="design-gallery" id="smallDesignGallery">
-
-    {% if small_moodboard_images %}
-
-        {% for image in small_moodboard_images %}
-
-            <div class="design-card">
-
-
-                <img
-                    src="{{ image.image_url }}"
-                    alt="{{ image.title }}"
-                    loading="lazy"
-                >
-                <p class="design-number">S - {{ loop.index }}</p>
-
-            </div>
-
-        {% endfor %}
-
-    {% else %}
-
-        <div class="design-placeholder">
-            <span>Photos coming soon</span>
-        </div>
-
-    {% endif %}
-
-    </div>
-
-    {% endif %}
-    <div class="nav">
-        <button class="back link">← Back</button>
-        <button class="btn primary next">Continue →</button>
-    </div>
-</section>
-{% endif %}
 <section class="step" data-step="3">
-    <b>{{ 'Step 2 of 3' if pos_waiver else 'Step 3 of 4' }}</b>
+    <b>Step 2 of 2</b>
 
-    <h1>How many people need a waiver?</h1>
+    <h1 tabindex="-1">People and consent</h1>
+
+    <h2>How many people need a waiver?</h2>
 
     <p>
         Select the number of people you are completing this waiver for.
     </p>
 
-    <div class="choices">
+    <div class="choices" role="group" aria-label="Number of people">
         <button type="button" data-count="1">1 person</button>
         <button type="button" data-count="2">2 people</button>
         <button type="button" data-count="3">3 people</button>
@@ -204,7 +106,7 @@
 
     <hr class="section-divider">
 
-    <h1>People's Details</h1>
+    <h2>People's details</h2>
 
     <p class="small-note">
         Please enter the details of everyone being painted.
@@ -214,36 +116,36 @@
 
     <hr class="section-divider">
 
-    <h1>Responsible Adult</h1>
+    <h2>Responsible adult</h2>
 
     <p>Please enter the details of the adult responsible for this waiver.</p>
 
     <div class="person">
         <label>
             First name
-            <input id="responsibleFirstName" type="text" value="{{ signing_account.first_name if signing_account else '' }}"{% if pos_waiver %} maxlength="100" autocomplete="off"{% endif %}>
+            <input id="responsibleFirstName" type="text" maxlength="100" autocomplete="{{ 'off' if pos_waiver or kiosk_item else 'given-name' }}" value="{{ signing_account.first_name if signing_account else '' }}" required>
         </label>
 
         <label>
             Last name
-            <input id="responsibleLastName" type="text" value="{{ signing_account.last_name if signing_account else '' }}"{% if pos_waiver %} maxlength="100" autocomplete="off"{% endif %}>
+            <input id="responsibleLastName" type="text" maxlength="100" autocomplete="{{ 'off' if pos_waiver or kiosk_item else 'family-name' }}" value="{{ signing_account.last_name if signing_account else '' }}" required>
         </label>
 
         <label>
             Email address
-            <input id="responsibleEmail" type="email" value="{{ signing_account.email if signing_account else '' }}"{% if signing_account %} readonly{% endif %}{% if pos_waiver %} maxlength="255" autocomplete="off"{% endif %}>
+            <input id="responsibleEmail" type="email" maxlength="255" autocomplete="{{ 'off' if pos_waiver or kiosk_item else 'email' }}" value="{{ signing_account.email if signing_account else '' }}"{% if signing_account %} readonly{% else %} required{% endif %}>
         </label>
     </div>
 
 <h2>Consent &amp; Acknowledgements</h2>{% if kiosk_item or pos_waiver %}<details class="waiver-terms"><summary>Privacy policy</summary><div class="waiver-terms-content">{% include '_privacy_policy_content.html' %}</div></details>{% else %}<p>Read our <a href="{{ url_for('privacy_policy') }}" target="_blank" rel="noopener">Privacy policy</a> for how we handle your information.</p>{% endif %}
 
 <label class="check">
-    <input id="responsibleAuthority" type="checkbox">
+    <input id="responsibleAuthority" type="checkbox" required>
     I am at least 18 years old OR the legal parent/guardian of the minor participant(s).
 </label>
 
 <label class="check">
-    <input id="responsibleAccuracy" type="checkbox">
+    <input id="responsibleAccuracy" type="checkbox" required>
     The information provided is accurate to the best of my knowledge.
 </label>
 
@@ -276,10 +178,10 @@
 
     <label>
         Typed signature
-        <input id="waiverSignature" type="text" placeholder="Full name"{% if pos_waiver %} maxlength="255" autocomplete="off"{% endif %}>
+        <input id="waiverSignature" type="text" maxlength="255" autocomplete="{{ 'off' if pos_waiver or kiosk_item else 'name' }}" placeholder="Full name" required>
     </label>
 
-    {% if pos_waiver %}<p id="posWaiverSubmitError" class="booking-admin-error" role="alert" tabindex="-1" hidden></p>{% endif %}
+    <p id="waiver-submit-error" class="booking-admin-error" role="alert" tabindex="-1" hidden></p>
     <div class="nav">
         <button class="back link">← Back</button>
         <button class="btn primary next">Submit Waiver</button>
@@ -287,10 +189,9 @@
 </section>
 
 <section class="step" data-step="4">
-    <b>{{ 'Step 3 of 3' if pos_waiver else 'Step 4 of 4' }}</b>
     <div class="waiver-valid">
         <div class="tick">✓</div>
-        <h1>WAIVER VALID</h1>
+        <h1 tabindex="-1">Waiver confirmed</h1>
         <p>Face painting waiver successfully completed.</p>
     </div>
 
@@ -335,11 +236,42 @@
 
     {% if not pos_waiver %}<div class="notice">
         <strong>Please show this screen to a member of CL Paints staff before face painting.</strong>
+        {% if current_event and not kiosk_item %}
+        <p><a href="{{ url_for('event_moodboard', event_id=current_event.id) }}" target="_blank" rel="noopener">Browse the event designs</a></p>
+        {% endif %}
     </div>{% endif %}
     <p class="muted center">
         This waiver is valid for 12 months from the date completed, subject to the CL Paints Terms &amp; Conditions.
     </p>
     {% if pos_waiver and not pos_waiver_embedded %}<a class="btn primary" id="posWaiverReturn" href="{{ url_for('pos_home') }}">Find waiver in the till</a>{% endif %}
-</section></main></div>
+</section>
+{% if pos_waiver or account_waiver or current_event.status in ['Open', 'Closing Soon'] %}
+<dialog id="waiver-remove-people" class="waiver-remove-people" aria-labelledby="waiver-remove-title">
+    <h2 id="waiver-remove-title">Choose who to remove</h2>
+    <p id="waiver-remove-instructions"></p>
+    <div id="waiver-remove-options"></div>
+    <div class="nav">
+        <button type="button" class="btn" data-cancel-removal>Cancel</button>
+        <button type="button" class="btn primary" data-confirm-removal disabled>Remove selected</button>
+    </div>
+</dialog>
+<template id="waiver-person-template">
+    <div class="person-panel">
+        <h2></h2>
+        <label>First name<input data-field="first_name" maxlength="100" autocomplete="{{ 'off' if pos_waiver or kiosk_item else 'given-name' }}" required></label>
+        <label>Last name<input data-field="last_name" maxlength="100" autocomplete="{{ 'off' if pos_waiver or kiosk_item else 'family-name' }}" required></label>
+        <label>Age<input type="number" data-field="age" min="2" max="120" step="1" required></label>
+        <label>Gender<select data-field="gender" required>
+            <option value="">Please select</option>
+            <option value="Male">Male</option>
+            <option value="Female">Female</option>
+            <option value="Gender Neutral">Gender Neutral</option>
+        </select></label>
+    </div>
+</template>
+<noscript><p>Enable JavaScript to sign this waiver, or ask CL Paints staff for help.</p></noscript>
+{% endif %}
+</main></div>
+<script src="{{ url_for('static', filename='waiver.js') }}" defer></script>
 {% endblock %}
 {% block brand_footer %}{% if not pos_waiver_embedded %}{{ super() }}{% endif %}{% endblock %}

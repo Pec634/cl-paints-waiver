@@ -25,7 +25,8 @@
 <p><a class="btn small" href="{{ url_for('admin_share_booking',booking_id=booking.id) }}">Private booking link &amp; QR code</a></p>
                                     {% include '_admin_reschedule_credits.html' %}
                                     {% include '_booking_client_profile.html' %}{% include '_booking_intake_details.html' %}
-                                    <p><a class="btn small" href="{{ url_for('admin_payments',booking_id=booking.id) }}">Payments &amp; deposit</a> {% if booking.status == 'Accepted' %}<a class="btn small" href="{{ url_for('connecteam_rota') }}">Staff rota</a>{% endif %}</p>
+                                    {% if not staff_portal or staff_can('admin_payments') %}<p><a class="btn small" href="{{ url_for('admin_payments',booking_id=booking.id) }}">Payments &amp; deposit</a></p>{% endif %}
+                                    {% if booking.status == 'Accepted' and (not staff_portal or staff_can('connecteam_rota')) %}<p><a class="btn small" href="{{ url_for('connecteam_rota') }}">Staff rota</a></p>{% endif %}
 {% if row.payment is defined and (not staff_portal or staff_can('admin_payments')) %}
 <section aria-label="Booking finances">
     <h4>Booking finances</h4>
@@ -80,8 +81,9 @@
                                         <dt>CL Paints signature</dt><dd>{{ booking.company_signature or "Not signed" }}</dd>
                                     </dl>
 {% include '_booking_cashup_summary.html' %}
-<p><a class="btn" href="{{ url_for('admin_staff_timesheets') }}">Assign staff &amp; review timesheets</a></p>
+{% if not staff_portal or staff_can('admin_staff_timesheets') %}<p><a class="btn" href="{{ url_for('admin_staff_timesheets') }}">Assign staff &amp; review timesheets</a></p>{% endif %}
 {% include '_booking_extra_time_sales.html' %}
+{% if not staff_portal or staff_can('admin_payments') %}
 {% set invoice_records = invoice_links(booking) %}
 {% set invoice_files = invoice_documents(booking) %}
 {% set proof_ids = [] %}
@@ -91,8 +93,12 @@
 <section class="panel"><h2>Invoices and receipts</h2>
     {% for invoice in invoice_records %}
     <p>Invoice {{ invoice.reference }} &middot; {{ invoice.purpose }} &middot; &pound;{{ '%.2f'|format(invoice.amount) }} &middot; Due {{ invoice.due_date.strftime('%d/%m/%Y') }}
-        <a href="{{ invoice.payment_url }}" target="_blank" rel="noopener noreferrer">View in SumUp</a></p>
+        <a href="{{ invoice.payment_url }}" target="_blank" rel="noopener noreferrer">View invoice in SumUp</a></p>
     {% endfor %}
+    {% if invoice_files and not invoice_records %}
+    <p>Invoice document{{ 's' if invoice_files|length != 1 else '' }} attached.</p>
+    <p><a href="{{ url_for('admin_booking_invoices', booking_id=booking.id) }}">Link SumUp invoice for payment checks</a></p>
+    {% endif %}
     {% for document in invoice_files %}
     <p><a href="{{ url_for('invoice_document', document_id=document.id) }}">{{ 'Download invoice PDF' if document.filename.lower().endswith('.pdf') else 'Download invoice' }}</a> &middot; {{ document.filename }}</p>
     {% endfor %}
@@ -103,3 +109,4 @@
     {% endif %}
     {% if not invoice_records and not invoice_files and not proof_ids %}<p>No invoices or receipts attached.</p>{% endif %}
 </section>
+{% endif %}

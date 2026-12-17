@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 UK = ZoneInfo('Europe/London')
 FIELDS = set('''
     request_type client_type business_name job_title title first_name last_name date_of_birth
-    ethnicity ethnicity_detail religion phone client_address address_property address_street
+    phone client_address address_property address_street
     address_city address_state address_postcode address_country address_country_code
     single_date booking_package booking_extras payment_preference promo_code giveaway_code
 '''.split())
@@ -188,7 +188,7 @@ class BookingDrafts:
             self.Account, self.Draft.client_id == self.Account.id).filter(self.Draft.state == 'active').order_by(
             self.Draft.updated_at.desc(), self.Draft.key).all()
 
-    def calendar_rows(self, today):
+    def calendar_rows(self, today, window_start=None, window_end=None):
         rows = []
         for draft, account in self.summaries():
             for day in draft.days:
@@ -197,7 +197,9 @@ class BookingDrafts:
                     end = datetime.strptime(f"{day.get('date')}T{day.get('finish_time')}", '%Y-%m-%dT%H:%M')
                 except ValueError:
                     continue
-                if end > start and start.date() >= today:
+                if (end > start and start.date() >= today
+                        and (window_start is None or end > window_start)
+                        and (window_end is None or start < window_end)):
                     rows.append(dict(draft=draft.key, label=f'{account.first_name} {account.last_name}'.strip(),
                         start=start, end=end, booking=None, block_status='Draft booking', conflicts=[]))
         return rows

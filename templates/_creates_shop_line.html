@@ -1,0 +1,52 @@
+<fieldset class="creates-line">
+    <legend>Headband</legend>
+    <label>Product
+        <select name="product">
+            <option value="custom">Custom wording headband</option>
+            {% for product in products %}
+                <option value="{{ product.id }}"{% if line.product == product.id|string %} selected{% endif %}>{{ product.name }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label data-word-shape>Shape between words
+        <select name="word_shape">
+            <option value="">Plain spaces (choose a shape for three words)</option>
+            {% for shape in word_shapes %}
+                <option value="{{ shape }}"{% if line.word_shape == shape %} selected{% endif %}>{{ shape }}</option>
+            {% endfor %}
+        </select>
+        <small>A shape is required for three-word wording and optional for two words. The same shape fills both spaces.</small>
+    </label>
+    <div class="creates-colour-options" role="group" aria-label="Colours and finish">
+        {% for field, label in [('background_colour', 'Background colour'), ('bold_colour', 'Bold / outline colour'), ('colour', 'Letter colour')] %}
+            <label>{{ label }}
+                <select name="{{ field }}" required>
+                    {% for colour in headband_colours %}
+                        <option value="{{ colour }}"{% if line[field] == colour %} selected{% endif %}>{{ colour }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        {% endfor %}
+        <label>Letter finish
+            <select name="letter_finish" required>
+                {% for finish in letter_finishes %}
+                    <option value="{{ finish }}"{% if line.letter_finish == finish %} selected{% endif %}>{{ 'Glitter letters' if finish == 'Glitter' else 'Plain letters' }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label data-glitter-colour{% if line.letter_finish != 'Glitter' %} hidden{% endif %}>Glitter letter colour
+            <select name="glitter_colour"{% if line.letter_finish == 'Glitter' %} required{% endif %}>
+                <option value="">Choose a glitter colour</option>
+                {% for colour in glitter_colours %}
+                    <option value="{{ colour }}"{% if line.glitter_colour == colour %} selected{% endif %}>{{ colour }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </div>
+    <div class="creates-wording-row">
+        <label>Quantity<input name="quantity" type="number" min="1" max="100" value="{{ line.quantity }}" required></label>
+        <label>Custom wording<input name="wording" maxlength="18" value="{{ line.wording }}" required></label>
+    </div>
+    {% include '_creates_part_colours.html' %}
+    <button type="button" class="remove-line btn">Remove</button>
+</fieldset>

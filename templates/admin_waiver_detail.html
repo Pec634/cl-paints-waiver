@@ -11,7 +11,7 @@ Waiver Details | CL Paints
 
     {% include '_admin_sidebar.html' %}
 
-    <main>
+    <main id="portal-main" tabindex="-1" data-waiver-csrf="{{ waiver_csrf }}">
 
         <div class="top">
     <div>
@@ -23,8 +23,8 @@ Waiver Details | CL Paints
         </p>
 
         <p>
-            <span class="status-badge valid">
-                {{ waiver.status }}
+            <span class="status-badge{% if waiver_status == 'Valid' %} valid{% endif %}">
+                {{ waiver_status }}
             </span>
         </p>
     </div>
@@ -33,15 +33,20 @@ Waiver Details | CL Paints
             ← Back to Participants
         </a>
 
-        <a class="btn" href="{{ url_for('pos_home', history_waiver=waiver.id, _anchor='pos-history') }}">Till sale history</a>
+        {% if not staff_portal or staff_can('pos_home') %}<a class="btn" href="{{ url_for('pos_home', history_waiver=waiver.id, _anchor='pos-history') }}">Till sale history</a>{% endif %}
+        {% if not waiver.is_archived and (not staff_portal or staff_can('archive_waiver')) %}
         <button
             type="button"
             class="btn small archive-btn"
+            data-waiver-action="archive"
+            data-waiver-url="{{ url_for('archive_waiver', waiver_id=waiver.id) }}"
+            data-waiver-return="{{ url_for('admin_participants') }}"
             data-waiver-id="{{ waiver.id }}"
             data-waiver-reference="{{ waiver.waiver_reference }}"
         >
             Archive Waiver
         </button>
+        {% endif %}
 
     </div>
 
@@ -71,7 +76,7 @@ Waiver Details | CL Paints
 
             <p>
                 <strong>Status:</strong>
-                {{ waiver.status }}
+                {{ waiver_status }}
             </p>
 
             <p>
@@ -205,46 +210,6 @@ Waiver Details | CL Paints
 
 </div>
 
-<script>
-document.querySelectorAll(".archive-btn").forEach((button) => {
-    button.addEventListener("click", async () => {
-        const waiverId = button.dataset.waiverId;
-        const waiverReference = button.dataset.waiverReference;
-
-        const confirmed = window.confirm(
-            `Archive waiver ${waiverReference}?\n\n` +
-            "This will remove the waiver and its participants from the active Participants list, " +
-            "but the waiver record will be preserved in Archived Waivers."
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
-        try {
-            const response = await fetch(
-                `/admin/waivers/${waiverId}/archive`,
-                {
-                    method: "POST"
-                }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok || !result.success) {
-                alert(result.error || "Unable to archive waiver.");
-                return;
-            }
-
-            window.location.href =
-                "{{ url_for('admin_participants') }}";
-
-        } catch (error) {
-            console.error("Archive waiver failed:", error);
-            alert("Unable to archive waiver. Please try again.");
-        }
-    });
-});
-</script>
+<script src="{{ url_for('static', filename='waiver-admin-actions.js') }}" defer></script>
 
 {% endblock %}

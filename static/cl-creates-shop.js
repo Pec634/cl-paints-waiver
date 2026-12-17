@@ -65,10 +65,11 @@ function updateCreates() {
 }
 document.getElementById('add-line').addEventListener('click', () => {
   if (lines.children.length >= 30) return;
-  const line = lines.firstElementChild.cloneNode(true);
-  line.querySelector('[name=wording]').value = '';
-  line.querySelector('[name=quantity]').value = 1;
-  lines.append(line); updateCreates();
+  const template = document.getElementById('creates-line-template');
+  const line = template.content.firstElementChild.cloneNode(true);
+  lines.append(line);
+  updateCreates();
+  line.querySelector('[name=product]').focus();
 });
 lines.addEventListener('click', event => {
   if (event.target.classList.contains('remove-line') && lines.children.length > 1) { event.target.closest('fieldset').remove(); updateCreates(); }
@@ -76,3 +77,4 @@ lines.addEventListener('click', event => {
 form.addEventListener('input', updateCreates);
 form.addEventListener('change', updateCreates);
 updateCreates();
+document.getElementById('creates-order-error')?.focus();

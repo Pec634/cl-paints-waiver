@@ -6,36 +6,43 @@
 <header class="calendar-page-header">
   <h1>Availability calendar</h1>
   <div class="calendar-page-tools" role="group" aria-label="Calendar tools">
-    <a class="btn" href="{{ url_for('admin_shared_calendar') }}">Share calendar</a>
-    <a class="btn" href="{{ url_for('admin_import_bookings') }}">Import bookings</a>
-    <a class="btn" href="{{ url_for('admin_google_calendar') }}">Google Calendar sync</a>
+    {% if not staff_portal or staff_can('admin_shared_calendar') %}<a class="btn" href="{{ url_for('admin_shared_calendar') }}">Share calendar</a>{% endif %}
+    {% if not staff_portal or staff_can('admin_import_bookings') %}<a class="btn" href="{{ url_for('admin_import_bookings') }}">Import bookings</a>{% endif %}
+    {% if not staff_portal or staff_can('admin_google_calendar') %}<a class="btn" href="{{ url_for('admin_google_calendar') }}">Google Calendar sync</a>{% endif %}
   </div>
 </header>
 <p>UK local times. Accepted bookings and unavailable time reserve space; requests under review are shown for planning. Setup/travel buffers are configured in Settings.</p>
-<div class="calendar-legend" aria-label="Calendar colour key">
-  <span class="calendar-status calendar-status--review">Under Review</span>
-  <span class="calendar-status calendar-status--review">Reviewed — awaiting payment</span>
-  <span class="calendar-status calendar-status--accepted">Accepted</span>
-  <span class="calendar-status calendar-status--draft">Draft booking</span>
-  <span class="calendar-status calendar-status--unavailable">Unavailable</span>
-</div>
-<section class="panel">
-  <div class="calendar-month-actions">
-    <h2>Monthly calendar</h2>
-    <div class="calendar-month-controls" role="group" aria-label="Navigate months">
-      {% if previous %}<a class="btn" href="{{ url_for('admin_calendar',month=previous) }}"><span aria-hidden="true">‹</span> Previous</a>{% endif %}
-      <a class="btn primary" href="{{ url_for('admin_calendar', month=today.strftime('%Y-%m'), _anchor='calendar-today') }}" data-calendar-today>Today</a>
-      {% if next_month %}<a class="btn" href="{{ url_for('admin_calendar',month=next_month) }}">Next <span aria-hidden="true">›</span></a>{% endif %}
+{% set selected_month = month.strftime('%Y-%m') %}
+{% set can_open_bookings = not staff_portal or staff_can('admin_bookings') %}
+<div class="calendar-workspace">
+  <section class="panel" aria-labelledby="calendar-month-title">
+    <div class="calendar-month-actions">
+      <h2 id="calendar-month-title">Monthly calendar</h2>
+      <div class="calendar-month-controls" role="group" aria-label="Navigate months">
+        {% set search = calendar_query or none %}
+        {% set search_page = calendar_search_page if search and calendar_search_page > 1 else none %}
+        {% if previous %}<a class="btn" href="{{ url_for('admin_calendar', month=previous, q=search, search_page=search_page) }}"><span aria-hidden="true">‹</span> Previous</a>{% endif %}
+        <a class="btn primary" href="{{ url_for('admin_calendar', month=today.strftime('%Y-%m'), q=search, search_page=search_page, _anchor='calendar-today') }}" data-calendar-today>Today</a>
+        {% if next_month %}<a class="btn" href="{{ url_for('admin_calendar', month=next_month, q=search, search_page=search_page) }}">Next <span aria-hidden="true">›</span></a>{% endif %}
+      </div>
     </div>
-  </div>
-  <p>Scroll within the calendar to browse earlier or later months. Select an event to see its details. Declined, cancelled and completed bookings are excluded.</p>
-  <div class="calendar-scroll" tabindex="0" role="region" aria-label="Monthly availability calendar" data-calendar-stream data-url="{{ url_for('admin_calendar') }}">
-    <div class="calendar-month-edge" data-calendar-edge="previous" hidden><button type="button" class="btn">Load earlier month</button></div>
-    <div data-calendar-months>{% include '_admin_calendar_month.html' %}</div>
-    <div class="calendar-month-edge" data-calendar-edge="next" hidden><button type="button" class="btn">Load later month</button></div>
-  </div>
-  <p class="calendar-load-status" data-calendar-status role="status"></p>
-</section>
+    <div class="calendar-legend" aria-label="Calendar colour key">
+      <span class="calendar-status calendar-status--review">Under Review</span>
+      <span class="calendar-status calendar-status--review">Reviewed — awaiting payment</span>
+      <span class="calendar-status calendar-status--accepted">Accepted</span>
+      <span class="calendar-status calendar-status--draft">Draft booking</span>
+      <span class="calendar-status calendar-status--unavailable">Unavailable</span>
+    </div>
+    <p>Scroll to browse months or select an event for details.</p>
+    <div class="calendar-scroll" tabindex="0" role="region" aria-label="Monthly availability calendar" data-calendar-stream data-url="{{ url_for('admin_calendar') }}">
+      <div class="calendar-month-edge" data-calendar-edge="previous" hidden><button type="button" class="btn">Load earlier month</button></div>
+      <div data-calendar-months>{% include '_admin_calendar_month.html' %}</div>
+      <div class="calendar-month-edge" data-calendar-edge="next" hidden><button type="button" class="btn">Load later month</button></div>
+    </div>
+    <p class="calendar-load-status" data-calendar-status role="status"></p>
+  </section>
+  {% include '_admin_calendar_booking_list.html' %}
+</div>
 <details class="panel calendar-schedule-panel">
   <summary>Schedule &amp; overlaps</summary>
   {% for row in rows %}
@@ -54,11 +61,13 @@
   <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
   <label>Starts (UK time)<input type="datetime-local" name="starts_at" required></label>
   <label>Ends (UK time)<input type="datetime-local" name="ends_at" required></label>
-  <label>Block reason<select name="kind"><option value="unavailable">Other unavailable time</option><option value="annual_leave">Annual leave</option><option value="client_hold">Provisional client hold</option></select></label>
+  <label>Block reason<select name="kind"><option value="unavailable">Other unavailable time</option><option value="annual_leave">Annual leave</option>{% if may_view_clients %}<option value="client_hold">Provisional client hold</option>{% endif %}</select></label>
+  {% if may_view_clients %}
   <label>Client account (for provisional holds)
     <select name="client_id"><option value="">Choose a client</option>{% for client in block_clients %}<option value="{{ client.id }}">{{ client.account_number }} · {{ (client.first_name ~ ' ' ~ client.last_name)|trim or client.email }}</option>{% endfor %}</select>
   </label>
   <p>Only the linked client can request a held time while signed in. Other blocks apply to everyone.</p>
+  {% endif %}
   <label>Internal notes (optional)<input name="reason" maxlength="200"></label>
   <button class="btn primary">Add unavailable time</button>
 </form>

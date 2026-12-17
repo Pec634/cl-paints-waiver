@@ -1,10 +1,18 @@
-<details class="event-finance"><summary>Booking &amp; finances</summary>
-<p><a class="btn small" href="{{ url_for('admin_staff_timesheets', event_key=('b:' ~ event.booking_id ~ ':' ~ ((event.booking_day_number or 1)-1)) if event.booking_id else ('e:' ~ event.id)) }}">Staff clocking &amp; timesheets</a></p>
+{% set may_manage_booking = not staff_portal or staff_can('admin_booking_detail') %}
+{% set may_view_payments = not staff_portal or staff_can('admin_payments') %}
+{% set may_view_cash = not staff_portal or staff_can('admin_cash_movements') %}
+{% set may_view_timesheets = not staff_portal or staff_can('admin_staff_timesheets') %}
+{% if may_manage_booking or may_view_payments or may_view_cash or may_view_timesheets %}
+<details class="event-finance"><summary>{{ 'Booking &amp; finances'|safe if may_view_payments or may_view_cash else 'Booking and staff' }}</summary>
+{% if may_view_timesheets %}<p><a class="btn small" href="{{ url_for('admin_staff_timesheets', event_key=('b:' ~ event.booking_id ~ ':' ~ ((event.booking_day_number or 1)-1)) if event.booking_id else ('e:' ~ event.id)) }}">Staff clocking &amp; timesheets</a></p>{% endif %}
 {% if finance.booking %}
-<p><a href="{{ url_for('admin_bookings', _anchor='booking-' ~ finance.booking.id) }}">{{ finance.booking.public_reference }}</a> &middot; Day {{ event.booking_day_number }} &middot; {{ finance.booking.status }}</p>
+{% if may_manage_booking %}<p><a href="{{ url_for('admin_booking_detail', booking_id=finance.booking.id) }}">{{ finance.booking.public_reference }}</a> &middot; Day {{ event.booking_day_number }} &middot; {{ finance.booking.status }}</p>{% endif %}
+{% if may_view_payments %}
 <p>Client payments for the whole booking:<br>Total &pound;{{ '%.2f'|format(finance.payment.total) }} &middot; Received &pound;{{ '%.2f'|format(finance.payment.paid) }} &middot; Outstanding &pound;{{ '%.2f'|format(finance.payment.outstanding) }}</p>
 <a class="btn small" href="{{ url_for('admin_payments', booking_id=finance.booking.id) }}">Payments &amp; invoices</a>
+{% endif %}
 {% else %}<p>Standalone event &mdash; no booking linked.</p>{% endif %}
+{% if may_view_cash %}
 <p>Pitch fee for this event day:
 {% if finance.due is not none %}<strong>&pound;{{ '%.2f'|format(finance.due) }}</strong> &middot;
 {% if finance.paid > finance.due %}Overpaid by &pound;{{ '%.2f'|format(finance.paid-finance.due) }}{% elif finance.remaining == 0 %}{{ 'Paid' if finance.due else 'No fee due' }}{% elif finance.paid > 0 %}Part paid &mdash; &pound;{{ '%.2f'|format(finance.remaining) }} still due{% else %}Due{% endif %}
@@ -14,4 +22,6 @@
 {% for entry in finance.entries %}<p>&pound;{{ '%.2f'|format(entry.amount) }} &middot; {{ 'SumUp bank account' if entry.source == 'sumup' else 'Till' }} &middot; {{ entry.recorded_at.strftime('%d/%m/%Y') }} &middot; {{ entry.reason }}</p>{% endfor %}
 <p><a class="btn small" href="{{ url_for('admin_cash_movements', event_id=event.id, _anchor='pitch-fees') }}">Record pitch fee payment</a></p>
 <small>Only payments explicitly linked to this event are included. A listed fee does not mark it paid.</small>
+{% endif %}
 </details>
+{% endif %}

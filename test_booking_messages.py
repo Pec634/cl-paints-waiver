@@ -94,9 +94,15 @@ class BookingMessagesTest(unittest.TestCase):
         ])
         main.db.session.commit()
         page = self.client.get('/client/').data
-        self.assertLess(page.index(b'Your next steps'), page.index(b'Ready for face painting?'))
+        self.assertLess(page.index(b'Your next steps'), page.index(b'Complete a waiver'))
         self.assertIn(b'Deposit due', page)
         self.assertNotIn(other.public_reference.encode(), page)
+        self.booking.status = 'Awaiting Payment'
+        main.db.session.commit()
+        dashboard = self.client.get('/client/').data
+        self.assertIn(b'Deposit due', dashboard)
+        self.assertIn(f'/client/bookings/{self.booking.id}#booking-payment-options'.encode(), dashboard)
+        self.assertIn(b'View payment options', self.client.get(f'/client/bookings/{self.booking.id}').data)
         main.db.session.add(Entry(booking_id=self.booking.id, token='deposit-paid', amount=Decimal('25'),
                                  kind='payment', method='Cash', paid_date=today))
         main.db.session.commit()
@@ -105,6 +111,7 @@ class BookingMessagesTest(unittest.TestCase):
         plan.balance_due = today + timedelta(days=1)
         main.db.session.commit()
         self.assertNotIn(b'<h3>Balance due</h3>', self.client.get('/client/').data)
+        self.assertIn(b'<h3>Balance payment</h3>', self.client.get('/client/').data)
         plan.balance_due = today
         main.db.session.commit()
         self.assertIn(b'<h3>Balance due</h3>', self.client.get('/client/').data)

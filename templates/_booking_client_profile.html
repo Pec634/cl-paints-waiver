@@ -1,2 +1,8 @@
+{% if not staff_portal or staff_can('admin_client_profile') or staff_can('admin_client_from_booking') %}
 {% set linked_client = booking_client_account(booking) %}
-<p>{% if linked_client %}<a class="btn small" href="{{ url_for('admin_client_profile', client_id=linked_client.id, tab='payments') }}">Client profile &amp; invoice uploads</a>{% else %}<a class="btn small" href="{{ url_for('admin_client_from_booking', booking_id=booking.id) }}">Create client from booking</a>{% endif %}</p>
+{% if linked_client and (not staff_portal or staff_can('admin_client_profile')) %}
+<p><a class="btn small" href="{{ url_for('admin_client_profile', client_id=linked_client.id, tab='payments') }}">Client profile &amp; invoice uploads</a></p>
+{% elif not linked_client and (not staff_portal or staff_can('admin_client_from_booking')) %}
+<p><a class="btn small" href="{{ url_for('admin_client_from_booking', booking_id=booking.id) }}">Create client from booking</a></p>
+{% endif %}
+{% endif %}

@@ -39,7 +39,7 @@ item to stop including it in future emails, or remove and re-add it to replace i
 Use general material appropriate for every recipient in the chosen email group.
 These additions apply to the existing configurable booking-update/reward layouts,
 not verification emails, marketing campaigns or booking acknowledgement emails.
-Restart the application to create the new email-media table. No new service or
+Apply `db-upgrade` to create the email-media table. No new service or
 credentials are required beyond the existing Resend configuration.
 
 Email configuration uses a composer layout with a template menu, subject and message
@@ -218,7 +218,7 @@ conflicting saves, large uploads, rate limits and server errors. HTTP status cod
 and API error responses are retained. Failed submissions are never retried
 automatically.
 
-Restart the app after updating. The existing startup creates the new audit,
+Apply `db-upgrade` before starting an updated app. It creates the audit,
 proposal, follow-up and notification-read tables without replacing existing data.
 The features use the existing authentication, CSRF, booking and payment services.
 

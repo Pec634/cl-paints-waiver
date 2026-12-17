@@ -8,6 +8,9 @@ from flask import abort, redirect, render_template, request, session, url_for
 from itsdangerous import URLSafeTimedSerializer, BadSignature
 from sqlalchemy import or_
 from werkzeug.exceptions import HTTPException
+from business_tools import booking_search_filter
+from waiver_eligibility import uk_today
+from waiver_search import find_waivers, search_query
 
 
 def define_model(db):
@@ -19,7 +22,7 @@ def define_model(db):
 
 def register(app, db, Read, Booking, Account, Waiver, Message, Request, Change, Notice,
              Entry, Form, Submission, lifecycle, current_client, admin_required, Enquiry, Workflow, Invoice,
-             InvoiceDocument, Proof):
+             InvoiceDocument, Proof, waiver_models):
     _, Proposal, FollowUp = lifecycle
     signer = URLSafeTimedSerializer(app.secret_key, salt='portal-notifications')
 
@@ -80,7 +83,7 @@ def register(app, db, Read, Booking, Account, Waiver, Message, Request, Change, 
 
         for booking in sorted(lookup.values(), key=lambda b: b.submitted_at, reverse=True)[:50]:
             add(booking.submitted_at, 'bookings', 'Booking request received', booking.public_reference + ' · ' + booking.status,
-                url_for('admin_bookings') + f'#booking-{booking.id}' if admin else booking_link(booking.id), admin and booking.status == 'Under Review')
+                url_for('admin_booking_detail', booking_id=booking.id) if admin else booking_link(booking.id), admin and booking.status == 'Under Review')
         for message in Message.query.filter(Message.booking_id.in_(ids), Message.sender == ('client' if admin else 'admin')).order_by(Message.id.desc()).limit(50).all():
             add(message.created_at, 'messages', 'Booking message', lookup[message.booking_id].public_reference + ' · ' + message.body[:180],
                 url_for('admin_booking_messages' if admin else 'client_booking_messages', booking_id=message.booking_id), message.read_at is None)
@@ -160,9 +163,7 @@ def register(app, db, Read, Booking, Account, Waiver, Message, Request, Change, 
     @app.get('/admin/search')
     @admin_required
     def admin_global_search():
-        query = request.args.get('q', '').strip()
-        if len(query) > 100:
-            abort(400)
+        query = search_query(request.args.get('q', ''))
         groups = []
         if query:
             pattern = '%' + query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_').lower() + '%'
@@ -193,12 +194,25 @@ def register(app, db, Read, Booking, Account, Waiver, Message, Request, Change, 
                     link=url_for('admin_payments', booking_id=booking.id, _anchor=f'payment-{entry.id}')))
             groups.append(('Invoices and payment records', matches[:20]))
 
+            bookings = Booking.query.filter(booking_search_filter(db, Booking, query)).order_by(Booking.id.desc()).limit(20)
             groups.append(('Bookings', [dict(title=b.public_reference, detail=f'{b.first_name} {b.last_name} · {b.event_type} · {b.status}',
-                link=url_for('admin_booking_activity', booking_id=b.id)) for b in search(Booking, [Booking.email, Booking.first_name + ' ' + Booking.last_name, Booking.phone, Booking.event_type, Booking.event_address, Booking.internal_notes])]))
+                link=url_for('admin_booking_detail', booking_id=b.id)) for b in bookings]))
             groups.append(('Clients', [dict(title=f'{a.first_name} {a.last_name}', detail=f'{a.account_number} · {a.email}',
                 link=url_for('admin_client_profile',client_id=a.id)) for a in search(Account, [Account.first_name + ' ' + Account.last_name, Account.email, Account.phone])]))
-            groups.append(('Waivers', [dict(title=w.waiver_reference, detail=f'{w.responsible_first_name} {w.responsible_last_name}',
-                link=url_for('admin_waiver_detail', waiver_id=w.id)) for w in search(Waiver, [Waiver.waiver_reference, Waiver.responsible_first_name, Waiver.responsible_last_name, Waiver.responsible_email])]))
+            Participant, Custodian, LegacyWaiver = waiver_models
+            _, waiver_matches = find_waivers(db, Waiver, Participant, Account, Custodian, LegacyWaiver,
+                                             query, uk_today(), page=1, per_page=20)
+            waivers = []
+            for match in waiver_matches:
+                if waiver := match['waiver']:
+                    waivers.append(dict(title=waiver.waiver_reference, detail=f'{waiver.responsible_first_name} {waiver.responsible_last_name} · {match["status"]}',
+                                        link=url_for('admin_waiver_detail', waiver_id=waiver.id)))
+                else:
+                    legacy = match['legacy']
+                    waivers.append(dict(title=legacy.values.get('source_reference') or 'Imported waiver',
+                                        detail=legacy.values.get('event_name') or 'Legacy waiver',
+                                        link=url_for('admin_legacy_waivers', record=legacy.id)))
+            groups.append(('Waivers', waivers))
             groups.append(('Form submissions', [dict(title=f'#{s.id} · {s.title_snapshot}', detail=f'{s.name} · {s.email}',
                 link=url_for('native_form_entries', form_id=s.form_id, submission=s.id) + f'#submission-{s.id}') for s in search(Submission, [Submission.title_snapshot, Submission.name, Submission.email])]))
             groups.append(('Forms', [dict(title=f.title, detail=f.kind, link=url_for('native_forms_admin', edit=f.id)) for f in search(Form, [Form.title, Form.description])]))

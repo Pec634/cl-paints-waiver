@@ -142,7 +142,8 @@ class PosTest(unittest.TestCase):
         self.assertEqual(str(sale.amount), '15.00')
         self.assertEqual(sale.status, 'Paid')
         self.assertEqual(sale.waiver_id, self.fixture.waiver.id)
-        self.assertEqual(self.admin.post(f'/admin/waivers/{sale.waiver_id}/delete').status_code, 409)
+        self.assertEqual(self.admin.post(f'/admin/waivers/{sale.waiver_id}/delete',
+                                        headers={'X-CSRF-Token': 'admin-token'}).status_code, 409)
 
     def test_invalid_prices_and_waiver_are_rejected(self):
         for price in ['NaN', 'Infinity', '-1', '0', '1.001', '100000']:

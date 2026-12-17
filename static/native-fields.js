@@ -119,7 +119,7 @@
                 await ready;
                 draftToken=data.csrf_token; draftFingerprint=data.fingerprint;
                 if (data.outdated) draftStatus.textContent = 'The form has changed. Your earlier saved draft will not be applied.';
-                else if (Object.keys(data.answers).length && !touched) {
+                else if (Object.keys(data.answers).length && !touched && !form.hasAttribute('data-native-retry')) {
                     for (const [name, value] of Object.entries(data.answers)) {
                         const inputs=[...form.elements].filter(input => input.name===name && input.type!=='file');
                         inputs.forEach(input => {

@@ -28,8 +28,8 @@ booking detail to use the private conversation. Messages are stored in the porta
 email notifications are not sent for these conversations. Opening the thread
 marks the displayed incoming messages as read; older messages remain available
 through pagination. General Contact us enquiries and explicit booking change
-requests continue to use their existing workflows. Restart the app to create the
-new booking message table automatically; existing records are retained.
+requests continue to use their existing workflows. Apply database upgrades before
+starting an updated application to add tables and preserve existing records.
 
 For the remaining portal features and how to use them, see
 [Portal guide](PORTAL_GUIDE.md).
@@ -51,11 +51,33 @@ The app uses `DATABASE_URL` when configured and otherwise uses a local SQLite da
 ## Run it in VS Code
 1. Open this folder in VS Code.
 2. Open **Terminal → New Terminal**.
-3. Run: `py -m venv .venv`
+3. Create a virtual environment using Python 3.11 with `py -3.11 -m venv .venv`.
 4. PowerShell: `.venv\Scripts\Activate.ps1`
 5. Run: `pip install -r requirements.txt`
-6. Run: `python app.py`
-7. Open `http://127.0.0.1:5000`
+6. Run `python -m flask --app app db-upgrade` for the local database.
+7. Run `python app.py` and open `http://127.0.0.1:5000`.
+
+### Database updates and scheduled work
+
+Run `python -m flask --app app db-upgrade` against the deployment database before
+starting workers for a new release. Run `python -m flask --app app db-check` to
+verify the applied revisions. The same commands work against local SQLite and
+the deployed PostgreSQL database. Run the upgrade in the pre-deploy step or once
+from the deployment environment, using the same database configuration as the
+web service.
+
+Download and verify local SQLite snapshots from **Backup & recovery**. Rehearse
+restoring a copy with `python -m unittest test_database_migrations -q`. For
+PostgreSQL, verify a provider restore in a separate database with `db-upgrade`
+and `db-check` before pointing a web service at the restored copy.
+
+Schedule `python -m flask --app app process-email-deliveries` every few minutes
+against the same database and email credentials as the web service. Booking
+emails, till receipts and CL Creates payment confirmations retain their delivery
+attempts across restarts. **Communications → Email history & delivery** shows
+recoverable attempts, cases that require checking in Resend, and the last worker
+run. Use `python -m flask --app app reconcile-payments` for scheduled SumUp
+verification and review results in **Finance Checks**.
 
 ## Reports
 
@@ -120,7 +142,7 @@ Run `python export_rewards_transfer.py` locally to create `instance/rewards-tran
 - Customers select members under their current responsibility with valid waivers. Only selected members get points; each persistent member ID can claim once per event. Awards occur immediately after scan submission. Three points unlock that member's fourth scanned visit: choose a design from the event moodboard, claim one free paint and reset to zero. The free visit itself does not award a point. Staff can inspect the event's claim history and chosen designs.
 - Rewards shows per-member balances. My waivers displays signed records matched to the verified account email, including participants, signature, declarations and the original terms. Historical signed records are preserved; archived, expired and superseded waivers cannot qualify a current member for loyalty.
 - The current responsible person initiates a member transfer to an existing verified client account. The recipient receives a hashed, single-use, ten-minute approval code (five attempts), signs in and accepts using their own valid waiver reference and responsibility declaration. The member's original ID, waiver and loyalty history are retained. Current responsibility is stored separately and completed transfer records form an audit trail. No member deletion occurs.
-- Loyalty uses new additive tables created at startup; install the updated requirements (`qrcode`, `tzdata`). Existing participants on different signed waivers are distinct IDs; the app does not merge people by name. Live email delivery and event QR scans must be checked after deployment.
+- Loyalty uses additive tables created by `db-upgrade`. Existing participants on different signed waivers have separate IDs. Verify live email delivery and event QR scans after deployment.
 # SumUp invoices
 
 From a booking's Payments page, choose **Attach SumUp invoice**. Create and send
@@ -324,8 +346,8 @@ Admins review submissions and reports at `/admin/studio-gallery` (also linked
 from the dashboard). Creators can withdraw their own designs; favourites and
 reports are account-scoped. PNG photographs are validated, bounded, and stored
 in the application database alongside account ownership and moderation status.
-Database backups therefore include gallery images. Restart the application to
-create the three new gallery tables through the existing `db.create_all()` setup.
+Database backups therefore include gallery images. Apply `db-upgrade` to add the
+gallery tables before deploying the application.
 No historical browser-saved designs are uploaded automatically. Studio sharing
 uses supplied templates and the illustrated character; there is no photo-upload
 control. Admins should inspect the image, title and display name before approval.
@@ -340,8 +362,8 @@ are available under Forms → Your forms → View submissions.
 The wedding template queues one pricing and booking information email per
 entry, due four hours after submission. No immediate receipt is sent. Email
 uses the saved business hourly rate, minimum hours and public app URL. Queue
-records are stored in the database; restarting the app creates the new
-`wedding_followup` table. Active app workers check every 30 seconds and claim
+records are stored in the `wedding_followup` table created by `db-upgrade`.
+Active app workers check every 30 seconds and claim
 jobs atomically before sending. Existing marketing unsubscribes are honoured;
 these enquiries do not subscribe visitors to general marketing campaigns.
 Recent delivery states are shown under Admin → Kiosk. Failed deliveries retry
@@ -554,7 +576,7 @@ Passkeys use `https://cl-paints-waiver.onrender.com` by default. Set `PASSKEY_OR
 
 Clients can enrol in Account settings. Named staff and the owner can enrol under Manage passkeys after signing in. Enrolment and removal require a recent sign-in. Face recognition, fingerprints and device PINs are handled by the device. The portal stores public-key credentials. Existing email code, staff PIN and owner sign-in methods remain available.
 
-Biometric sign-in is available in the client and admin portals. In the general CL Paints Android app (0.3.0+), passkeys use a secure browser sheet instead of the embedded WebView. In version 0.3.1+, successful setup and sign-in return automatically through Chrome Auth Tab using a verified HTTPS callback. Ordinary browser setup returns to the relevant portal dashboard. **Return to CL Paints** remains available as a fallback for browsers without automatic-return support. Setup also resumes after a required fresh login, so users do not have to find the settings again. The return uses a short-lived, one-use code plus a verifier bound to the original app's HTTP-only session; knowing or intercepting the callback alone cannot sign another app session in. Cancelling leaves the original login screen available. The separate till/POS app and till-only accounts remain PIN-only. The owner dashboard has a visible **Set up biometric sign-in** button and a **Biometric sign-in / passkeys** menu link. Staff with assigned admin portal areas sign in at `/admin/login`; the owner uses `/admin/owner-login`.
+Choose **Sign in with a passkey** and approve your device’s prompt. Staff with admin access and the owner use the same passkey button at `/admin/login`. The owner password and recovery are at `/admin/owner-login`. On the general CL Paints Android app (0.3.0+), a passkey tap opens a secure browser sheet and starts the prompt automatically. A retry is available if the browser needs a tap or you cancel. In version 0.3.1+, Chrome Auth Tab returns to the app using a verified HTTPS callback. **Return to CL Paints** is available if the browser stays open after sign-in. Setup resumes after a required fresh login. The separate till/POS app and till-only accounts use their assigned PIN.
 
 Run `python -m unittest test_portal_passkeys -q` for real signed WebAuthn verification tests. With Edge and the test-only `websocket-client` package installed, run `python -m unittest test_portal_passkeys_browser.PasskeyBrowserTest -q` to create and authenticate browser credentials using a virtual authenticator. Physical fingerprint/face prompts must still be checked on the intended device; tests never collect biometric data.
 

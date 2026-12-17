@@ -1,19 +1,23 @@
-{% set pending_date = date_proposals|default([])|selectattr('display_status', 'equalto', 'Pending')|first|default(none) %}
-{% set deposit_due = [payment.outstanding, [[payment.deposit, payment.total]|min - payment.paid, 0]|max]|min %}
-{% set next_amount = deposit_due if deposit_due > 0 else payment.outstanding %}
-{% set next_due = payment.deposit_due if deposit_due > 0 else payment.balance_due %}
+{% set action = client_booking_action(booking, payment, date_proposals|default([]), booking_changes|default([]), booking_followup|default(none), private_booking_access|default(false)) %}
 {% set receipt = payment.entries|selectattr('id', 'in', proof_ids|default([]))|first|default(none) %}
 {% set extension = booking_extension_sales(booking)|last|default(none) if not private_booking_access else none %}
-{% if booking_pending_agreement(booking) %}
-    <section class="panel" aria-label="Next step"><h2>Review and sign your booking</h2><a class="btn primary" href="#client-booking-agreement">Review agreement</a></section>
-{% elif pending_date and not private_booking_access %}
-    <section class="panel" aria-label="Next step"><h2>Review a proposed date change</h2><p>Proposed for {{ pending_date.starts_at.strftime('%d %B %Y at %H:%M') }} UK time. Respond by {{ pending_date.expires_at|pos_timestamp }}.</p><a class="btn primary" href="#date-proposals">Review date change</a></section>
-{% elif next_amount > 0 and booking_payments_allowed(booking) and not private_booking_access %}
-    <section class="panel" aria-label="Next step"><h2>{{ 'Deposit' if deposit_due > 0 else 'Balance' }} of &pound;{{ '%.2f'|format(next_amount) }}{% if next_due %} due {{ next_due.strftime('%d %B %Y') }}{% endif %}</h2><a class="btn primary" href="#booking-payment-options">View payment options</a>{% if booking_changes %} <a class="btn" href="#booking-updates">Review updates</a>{% endif %}</section>
-{% elif booking_changes %}
-    <section class="panel" aria-label="Next step"><h2>Review your booking updates</h2><a class="btn primary" href="#booking-updates">Review updates</a></section>
-{% elif booking_followup and booking_followup.requested_at and not booking_followup.responded_at and not private_booking_access %}
-    <section class="panel" aria-label="Next step"><h2>Tell us how your event went</h2><a class="btn primary" href="{{ url_for('client_booking_feedback', booking_id=booking.id) }}">Leave private feedback</a></section>
+{% if action %}
+    <section class="panel" aria-label="Next step">
+    {% if action.kind == 'payment' %}
+        <h2>{{ 'Deposit' if action.deposit else 'Balance' }} of &pound;{{ '%.2f'|format(action.amount) }}{% if action.due %} due {{ action.due.strftime('%d %B %Y') }}{% endif %}</h2>
+        <a class="btn primary" href="#{{ action.anchor }}">View payment options</a>
+        {% if booking_changes %} <a class="btn" href="#booking-updates">Review updates</a>{% endif %}
+    {% else %}
+        <h2>{{ action.label }}</h2>
+        {% if action.kind == 'date' %}
+        <p>Proposed for {{ action.proposal.starts_at.strftime('%d %B %Y at %H:%M') }} UK time. Respond by {{ action.proposal.expires_at|pos_timestamp }}.</p>
+        <a class="btn primary" href="#{{ action.anchor }}">Review date change</a>
+        {% elif action.kind == 'feedback' %}
+        <a class="btn primary" href="{{ url_for('client_booking_feedback', booking_id=booking.id) }}">Leave private feedback</a>
+        {% elif action.kind == 'agreement' %}<a class="btn primary" href="#{{ action.anchor }}">Review agreement</a>
+        {% else %}<a class="btn primary" href="#{{ action.anchor }}">Review updates</a>{% endif %}
+    {% endif %}
+    </section>
 {% elif not private_booking_access and (receipt or extension) %}
     <section class="panel" aria-label="Next step"><h2>Your receipt is ready</h2>
     {% if extension and (not receipt or (extension.sale.paid_at or extension.sale.created_at) > receipt.recorded_at) %}

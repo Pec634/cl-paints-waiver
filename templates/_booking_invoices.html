@@ -1,6 +1,7 @@
+{% set invoice_admin = request.endpoint.startswith('admin_') %}
+{% if not invoice_admin or not staff_portal or staff_can('admin_payments') %}
 {% set invoice_records = invoice_links(booking) %}
 {% set invoice_files = invoice_documents(booking) %}
-{% set invoice_admin = request.endpoint.startswith('admin_') %}
 {% set invoice_collapsed = request.endpoint == 'admin_payments' %}
 {% if invoice_admin or invoice_records or invoice_files %}
 {% if invoice_collapsed %}<details class="panel"><summary><strong>Invoices</strong></summary>{% endif %}
@@ -23,4 +24,5 @@
 {% include '_invoice_documents.html' %}
 {% endwith %}
 {% if invoice_collapsed %}</details>{% endif %}
+{% endif %}
 {% endif %}

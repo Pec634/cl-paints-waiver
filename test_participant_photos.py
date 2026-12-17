@@ -95,7 +95,7 @@ class ParticipantPhotosTest(unittest.TestCase):
         self.assertEqual(response.location, self.admin_path)
         self.assertEqual(main.ParticipantPhoto.query.one().uploaded_by, 'admin')
         self.assertEqual(main.native_form_models[1].query.count(), 0)
-        for path in ('/admin/participants', f'/admin/waivers/{self.person.waiver_id}',
+        for path in (f'/admin/participants?q={self.person.waiver.waiver_reference}', f'/admin/waivers/{self.person.waiver_id}',
                      f'/admin/clients/{self.account.id}?tab=rewards'):
             page = self.admin.get(path)
             self.assertEqual(page.status_code, 200)
@@ -208,7 +208,10 @@ class ParticipantPhotosTest(unittest.TestCase):
         self.assertEqual(self.upload(self.admin, path).status_code, 409)
         self.upload()
         self.assertEqual(main.ParticipantPhoto.query.count(), 1)
-        self.assertEqual(self.admin.post(f'/admin/waivers/{self.person.waiver_id}/delete').status_code, 200)
+        with self.admin.session_transaction() as state:
+            token = state['client_csrf']
+        self.assertEqual(self.admin.post(f'/admin/waivers/{self.person.waiver_id}/delete',
+                                        headers={'X-CSRF-Token': token}).status_code, 200)
         self.assertEqual(main.ParticipantPhoto.query.count(), 0)
 
     def share(self, photo, purposes=('website',), **changes):

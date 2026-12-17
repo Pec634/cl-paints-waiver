@@ -85,7 +85,8 @@ class LoyaltyTest(unittest.TestCase):
         self.assertEqual(main.db.session.get(Balance, self.person.id).points, 1)
         self.assertIsNone(main.db.session.get(Balance, self.other.id))
         self.assertEqual(main.notification_models[1].query.count(), 1)
-        self.assertEqual(self.admin.post(f'/admin/waivers/{self.waiver.id}/delete').status_code, 409)
+        self.assertEqual(self.admin.post(f'/admin/waivers/{self.waiver.id}/delete',
+                                        headers={'X-CSRF-Token': 'admin-token'}).status_code, 409)
         self.post_scan(path)
         self.assertEqual(Visit.query.count(), 1)
 

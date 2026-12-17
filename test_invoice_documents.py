@@ -35,7 +35,7 @@ class InvoiceDocumentsTest(unittest.TestCase):
         for client, url in [(self.fixture.client, f'/client/bookings/{self.booking.id}'),
                             (self.fixture.client, '/client/bookings'),
                             (self.fixture.client, '/client/payments'),
-                            (self.fixture.admin, '/admin/bookings'),
+                            (self.fixture.admin, f'/admin/bookings/{self.booking.id}'),
                             (self.fixture.admin, f'/admin/clients/{self.fixture.account.id}')]:
             response = client.get(url)
             self.assertEqual(response.status_code, 200, url)
@@ -87,20 +87,13 @@ class InvoiceDocumentsTest(unittest.TestCase):
         self.assertEqual(main.InvoiceDocument.query.count(), 0)
 
     @unittest.skipUnless(browser_helpers.EDGE.is_file(), 'Microsoft Edge is not installed')
-    def test_booking_row_modal_and_calendar_scroll_in_browser(self):
+    def test_booking_detail_link_and_calendar_scroll_in_browser(self):
         self.upload()
         self.browser(self.fixture.admin.get('/admin/bookings').data, '''
             const row = document.querySelector('.booking-row');
-            const dialog = document.querySelector('#calendar-event-dialog');
-            row.querySelector('[data-search-client]').click();
-            assert(dialog.open, 'Clicking the booking field must open its details');
-            assert(dialog.textContent.includes('invoice.pdf'), 'Invoice missing from popup');
-            assert(dialog.textContent.includes('Client signature'), 'Full details missing');
-            dialog.querySelector('[data-calendar-close]').click();
-            assert(!dialog.open, 'Close did not dismiss popup');
-            row.focus();
-            row.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
-            assert(dialog.open, 'Keyboard did not open popup');
+            const link = Array.from(row.querySelectorAll('a')).find(a => a.textContent.includes('View booking details'));
+            assert(link.getAttribute('href').startsWith('/admin/bookings/'), 'Booking detail URL missing');
+            assert(!row.textContent.includes('invoice.pdf'), 'Invoice details belong in the full booking');
         ''')
         month = self.booking.event_date.strftime('%Y-%m')
         self.browser(self.fixture.admin.get('/admin/calendar?month='+month).data, '''
@@ -110,8 +103,8 @@ class InvoiceDocumentsTest(unittest.TestCase):
             document.querySelector('[data-calendar-detail]').click();
             const dialog = document.querySelector('#calendar-event-dialog');
             assert(dialog.open, 'Calendar popup did not open');
-            assert(dialog.textContent.includes('invoice.pdf'), 'Calendar invoice missing');
-            assert(!dialog.textContent.includes('Open full booking'), 'Redundant button still present');
+            assert(!dialog.textContent.includes('invoice.pdf'), 'The summary must keep the invoice out');
+            assert(dialog.textContent.includes('Open full booking'), 'Full booking link missing');
         ''')
 
 

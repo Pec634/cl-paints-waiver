@@ -19,10 +19,12 @@
 
     {% if payment.outstanding > 0 %}{% include '_booking_payment_terms.html' %}{% endif %}
 
-    {% if sumup_online_ready and sumup_payment_allowed and (sumup_amounts.Deposit or sumup_amounts.Balance) %}
+    {% if unconfirmed_checkouts and sumup_online_ready %}
+        <p class="booking-admin-notice">SumUp has yet to confirm an earlier checkout. Check its status before trying another payment.</p>
+    {% elif sumup_online_ready and sumup_payment_allowed and (sumup_amounts.Deposit or sumup_amounts.Balance) %}
         <form method="post" action="{{ url_for('admin_online_payment' if is_admin else 'client_booking_pay', booking_id=booking.id) }}" class="nav">
             <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
-            {% if sumup_amounts.Deposit %}<button class="btn primary" name="purpose" value="Deposit">{{ 'Create deposit link' if is_admin else 'Pay deposit' }}</button>{% endif %}
+            {% if sumup_amounts.Deposit %}<button class="btn primary" name="purpose" value="Deposit">{{ 'Create deposit link' if is_admin else 'Pay remaining deposit' }}</button>{% endif %}
             {% if sumup_amounts.Balance %}<button class="btn primary" name="purpose" value="Balance">{{ 'Create payment link' if is_admin else 'Pay balance' if payment.paid > 0 else 'Pay in full' }}</button>{% endif %}
         </form>
     {% elif payment.outstanding > 0 %}
@@ -37,7 +39,7 @@
 
     {% set history = namespace(items=[]) %}
     {% for checkout in sumup_checkouts %}
-        {% if not checkout.recorded and sumup_online_ready and sumup_payment_allowed and sumup_amounts.get(checkout.purpose) == checkout.amount and checkout.amount > 0 %}
+        {% if sumup_online_ready and (checkout in unconfirmed_checkouts or (not checkout.recorded and checkout.provider_status not in ('EXPIRED', 'FAILED') and sumup_payment_allowed and sumup_amounts.get(checkout.purpose) == checkout.amount and checkout.amount > 0)) %}
             <div class="nav">
                 {% if checkout.payment_url %}
                     <a class="btn" href="{{ checkout.payment_url }}" target="_blank" rel="noopener noreferrer">Open {{ 'deposit' if checkout.purpose == 'Deposit' else 'payment' }} link</a>

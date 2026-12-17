@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import secrets
 import re
-from zoneinfo import ZoneInfo
+from waiver_eligibility import valid_signed_waiver
 from email_validator import validate_email, EmailNotValidError
 from client_email_change import waiver_owner_filter
 from flask import abort, flash, redirect, render_template, request, session, url_for
@@ -24,7 +24,7 @@ def register(app, db, Waiver, Participant, Account, Code, Custodian, active, cle
         return item
 
     def valid(waiver):
-        return waiver and not waiver.is_archived and waiver.status != 'Superseded' and waiver.expiry_date.date() >= datetime.now(ZoneInfo('Europe/London')).date()
+        return valid_signed_waiver(waiver)
 
     def people(waiver, email=None):
         originals = Participant.query.filter_by(waiver_id=waiver.id).all()

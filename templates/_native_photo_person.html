@@ -1,0 +1,10 @@
+<fieldset>
+    <legend>Person {{ number }}</legend>
+    <label>Full name<input name="participant_name" maxlength="150" value="{{ person.name|default('') }}" required></label>
+    <label>Identify this person<textarea name="participant_description" maxlength="300" placeholder="Position, clothing or face paint. Required for group photographs.">{{ person.description|default('') }}</textarea></label>
+    <label>
+        <input name="participant_consent" type="checkbox" {% if person.consent %}checked{% endif %} required>
+        I agree to photographs or videos of this person being used for the purposes described below.
+    </label>
+    <button type="button" class="btn" data-remove-photo-person hidden>Remove person</button>
+</fieldset>

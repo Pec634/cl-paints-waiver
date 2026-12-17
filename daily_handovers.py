@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from flask import abort, flash, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError
 from staff_permissions import recorded_actor
+from staff_timesheets import local as local_clock_time
 
 TEXT_FIELDS = {'manager_name': 200, 'business_today': 4000, 'am_notes': 6000,
                'pm_notes': 6000, 'incidents': 6000, 'follow_up': 4000,
@@ -32,7 +33,51 @@ def define_model(db):
     return DailyHandover
 
 
-def register(app, db, Handover, Booking, schedule, admin_required, Cashup):
+def staffing_prefill(db, models, selected, bookings):
+    Staff, Assignment, Entry, _ = models
+    booked_days = {f"b:{item['booking'].id}:{item['index']}": item['event'] for item in bookings}
+    assignments = db.session.execute(db.select(Assignment, Staff).join(Staff, Assignment.staff_id == Staff.id).where(
+        Assignment.event_date == selected, Assignment.enabled.is_(True), Staff.active.is_(True))
+        .order_by(Staff.name, Assignment.id))
+    rows = {}
+    for assignment, person in assignments:
+        planned = booked_days.get(assignment.event_key, {})
+        rows[assignment.id] = dict(source_key=f'assignment:{assignment.id}', name=person.name,
+            role=assignment.event_name[:200], start=planned.get('start_time', ''), finish=planned.get('finish_time', ''),
+            attendance='Scheduled')
+    clockings = db.session.execute(db.select(Entry, Staff).join(Staff, Entry.staff_id == Staff.id).where(
+        Entry.event_date == selected).order_by(Entry.clock_in, Entry.id))
+    for entry, person in clockings:
+        row = rows.setdefault(entry.assignment_id, dict(source_key=f'assignment:{entry.assignment_id}',
+            name=person.name, role=entry.event_name[:200]))
+        row.setdefault('actual_start', local_clock_time(entry.clock_in).strftime('%H:%M'))
+        row['actual_finish'] = local_clock_time(entry.clock_out).strftime('%H:%M') if entry.clock_out else ''
+        row['attendance'] = 'Present'
+    return list(rows.values())
+
+
+def merge_staffing(saved, suggestions):
+    def match_key(row):
+        return tuple(row.get(field, '').casefold().strip() for field in ('name', 'start', 'finish'))
+
+    def source_type(row):
+        return row.get('source_key', '').partition(':')[0]
+
+    identities = {row.get('source_key') for row in saved if row.get('source_key')}
+    result = list(saved)
+    for row in suggestions:
+        identity = row['source_key']
+        duplicate = any(match_key(item) == match_key(row) and source_type(item) != source_type(row) for item in result)
+        if identity in identities or duplicate:
+            continue
+        if len(result) == 30:
+            break
+        result.append(row)
+        identities.add(identity)
+    return result
+
+
+def register(app, db, Handover, Booking, schedule, admin_required, Cashup, staff_models=None):
     @app.route('/admin/handovers', methods=['GET', 'POST'])
     @admin_required
     def admin_daily_handovers():
@@ -67,6 +112,22 @@ def register(app, db, Handover, Booking, schedule, admin_required, Cashup):
             response = app.make_response(render_template('operational_report.html', kind='handover', saved=latest, values=latest.details))
             response.headers['Cache-Control'] = 'private, no-store'
             return response
+        staff_suggestions = False
+        rota_error = None
+        rota = app.extensions.get('connecteam_handover_shifts')
+        rota_allowed = bool(rota and (not session.get('pos_staff_id') or app.extensions['pos_access'].allowed('connecteam_rota')))
+        if request.method == 'GET' and (not latest or latest.status == 'Draft'):
+            include_rota = request.args.get('prefill_rota') == '1' and rota_allowed
+            if not latest or include_rota:
+                staffing = staffing_prefill(db, staff_models, selected, bookings) if staff_models else []
+                if include_rota:
+                    try:
+                        staffing = merge_staffing(staffing, rota(selected))
+                    except (ValueError, KeyError, TypeError, OverflowError) as exc:
+                        rota_error = str(exc) if isinstance(exc, ValueError) else 'Could not read the Connecteam shift details.'
+                prefilled = merge_staffing(values['staff'], staffing)
+                staff_suggestions = len(prefilled) > len(values['staff'])
+                values['staff'] = prefilled
         error = None
         pos_ledger = app.extensions.get('pos_ledger')
         pos_summary = pos_ledger.summary(selected) if pos_ledger else None
@@ -111,6 +172,13 @@ def register(app, db, Handover, Booking, schedule, admin_required, Cashup):
                 if count > 30 or any(len(column) != count for column in columns.values()):
                     raise ValueError('Use up to 30 complete staffing rows.')
                 values['staff'] = [{field: columns[field][index].strip() for field in STAFF_FIELDS} for index in range(count)]
+                source_keys = request.form.getlist('staff_source_key')
+                if source_keys:
+                    if len(source_keys) != count or any(len(key) > 120 for key in source_keys):
+                        raise ValueError('Reload the handover to refresh staff suggestions.')
+                    for row, key in zip(values['staff'], source_keys):
+                        if key.startswith(('assignment:', 'rota:')):
+                            row['source_key'] = key
                 values['staff'] = [row for row in values['staff'] if any(row[field] for field in STAFF_FIELDS if field != 'attendance')]
                 for field, limit in TEXT_FIELDS.items():
                     if len(values[field]) > limit:
@@ -173,6 +241,7 @@ def register(app, db, Handover, Booking, schedule, admin_required, Cashup):
         response = app.make_response(render_template('admin_daily_handovers.html', selected=selected, today=today,
             latest=latest, values=values, history=history, recent=recent, bookings=bookings,
             attendance_options=ATTENDANCE, client_csrf=token, error=error, cashups_pending=cashups_pending,
-            pos_summary=pos_summary, till_reconciliation_pending=till_reconciliation_pending))
+            pos_summary=pos_summary, till_reconciliation_pending=till_reconciliation_pending,
+            staff_suggestions=staff_suggestions, rota_allowed=rota_allowed, rota_error=rota_error))
         response.headers['Cache-Control'] = 'private, no-store'
         return response, 400 if error else 200

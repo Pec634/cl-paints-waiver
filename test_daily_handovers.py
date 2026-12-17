@@ -1,6 +1,7 @@
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, timezone
 import json
 import unittest
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 import test_business_tools as fixtures
 import test_native_form_browser as browser_helpers
@@ -25,6 +26,30 @@ class DailyHandoversTest(unittest.TestCase):
 
     def latest(self):
         return main.DailyHandover.query.order_by(main.DailyHandover.id.desc()).first()
+
+    def test_prefills_assigned_and_clocked_staff_with_reviewable_rota(self):
+        Staff, Assignment, Entry, _ = main.staff_time_models
+        booking = self.fixture.booking
+        booking.status = 'Accepted'
+        booking.event_schedule = json.dumps(dict(events=[dict(date=self.today.isoformat(), start_time='09:00', finish_time='17:00')]))
+        person = Staff(name='Clocked Painter', token_digest='handover-employee', active=True)
+        main.db.session.add(person)
+        main.db.session.flush()
+        assignment = Assignment(staff_id=person.id, event_key=f'b:{booking.id}:0', event_name='Face painting', event_date=self.today)
+        main.db.session.add(assignment)
+        main.db.session.flush()
+        clock_in = datetime.combine(self.today, time(9, 15), tzinfo=ZoneInfo('Europe/London')).astimezone(timezone.utc).replace(tzinfo=None)
+        main.db.session.add(Entry(staff_id=person.id, assignment_id=assignment.id, event_name=assignment.event_name,
+            event_date=self.today, clock_in=clock_in, clock_out=clock_in+timedelta(hours=8), in_location='Private coordinates'))
+        main.db.session.commit()
+        rota = [dict(source_key='rota:1:2', name='Cover Painter', role='Cover', start='12:00', finish='15:00', attendance='Scheduled')]
+        with patch.dict(main.app.extensions, {'connecteam_handover_shifts': lambda _day: rota}):
+            page = self.admin.get(self.path + '?prefill_rota=1')
+        for marker in (b'Clocked Painter', b'name="staff_start" value="09:00"', b'name="staff_actual_start" value="09:15"',
+                       b'name="staff_actual_finish" value="17:15"', b'Cover Painter', b'rota:1:2'):
+            self.assertIn(marker, page.data)
+        self.assertNotIn(b'Private coordinates', page.data)
+        self.assertIsNone(self.latest())
 
     def data(self, **changes):
         row = self.latest()

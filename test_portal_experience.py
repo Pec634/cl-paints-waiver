@@ -1,5 +1,6 @@
 import re
 from datetime import datetime, timedelta
+from decimal import Decimal
 import unittest
 from unittest.mock import patch
 from werkzeug.exceptions import InternalServerError
@@ -59,15 +60,17 @@ class PortalExperienceTest(unittest.TestCase):
         self.assertEqual(self.client.get('/admin/search?q=Test').status_code,302)
         page = self.admin.get('/admin/search',query_string=dict(q=self.booking.public_reference))
         self.assertEqual(page.status_code,200)
-        self.assertIn(f'/admin/bookings/{self.booking.id}/activity'.encode(),page.data)
+        self.assertIn(f'href="/admin/bookings/{self.booking.id}"'.encode(),page.data)
         page = self.admin.get('/admin/search',query_string=dict(q=self.account.first_name+' '+self.account.last_name))
         self.assertIn(f'/admin/clients/{self.account.id}'.encode(),page.data)
         self.assertIn(self.account.email.encode(),page.data)
         page = self.admin.get('/admin/search?q=%25')
-        self.assertNotIn(f'/admin/bookings/{self.booking.id}/activity'.encode(),page.data)
+        self.assertNotIn(f'href="/admin/bookings/{self.booking.id}"'.encode(),page.data)
         self.assertIn(b'No matching bookings',page.data)
         self.assertIn(b'No matching bookings',self.admin.get('/admin/search?q=zzzzneverexists').data)
-        self.assertEqual(self.admin.get('/admin/search',query_string={'q':'a'*101}).status_code,400)
+        bounded = self.admin.get('/admin/search', query_string={'q': 'a' * 151})
+        self.assertEqual(bounded.status_code, 200)
+        self.assertIn(b'value="' + b'a' * 150 + b'"', bounded.data)
 
     def test_finance_search_and_activity_open_the_matching_booking(self):
         booking_id = self.booking.id
@@ -85,7 +88,7 @@ class PortalExperienceTest(unittest.TestCase):
                       due_date='2027-01-01', payment_url='https://pay.sumup.com/test'))
         self.assertEqual(response.status_code, 302)
         for query, target in [('INV-491', payments), ('RECEIPT-491', payments + '#payment-'),
-                              ('LEGACY-491', f'/admin/bookings/{booking_id}/activity')]:
+                              ('LEGACY-491', f'/admin/bookings/{booking_id}')]:
             page = self.admin.get('/admin/search', query_string={'q': query})
             self.assertEqual(page.status_code, 200)
             self.assertIn(target.encode(), page.data)
@@ -113,13 +116,18 @@ class PortalExperienceTest(unittest.TestCase):
     def test_approaching_events_and_updates_are_actionable(self):
         self.booking.status='Accepted'
         self.booking.event_date=(datetime.now()+timedelta(days=2)).date()
+        self.booking.total_event_cost = Decimal('0')
         main.db.session.commit()
-        self.assertIn(b'Prepare for an approaching event',self.client.get('/client/').data)
-        self.assertIn(b'Prepare for an approaching event',self.admin.get('/admin/dashboard').data)
+        client = self.client.get('/client/').data
+        self.assertIn(b'Your next event', client)
+        self.assertIn(f'href="/client/bookings/{self.booking.id}"'.encode(), client)
+        admin = self.admin.get('/admin/dashboard').data
+        self.assertIn(b'Upcoming events', admin)
+        self.assertIn(f'href="/admin/bookings/{self.booking.id}"'.encode(), admin)
         Change=main.notification_models[0]
         main.db.session.add(Change(booking_id=self.booking.id,changes_json='{"Theme":{"before":"Old","after":"New"}}'))
         main.db.session.commit()
-        self.assertIn(b'Review updated booking details',self.client.get('/client/').data)
+        self.assertIn(b'Review your booking updates', self.client.get('/client/').data)
 
     def test_client_payment_page_and_enquiries_remain_owned(self):
         other_account = main.ClientAccount(email='private@example.com',first_name='Private',last_name='Client')

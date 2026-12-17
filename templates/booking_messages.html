@@ -1,6 +1,6 @@
 {% extends 'rewards/base.html' if is_admin else 'client/base.html' %}
 {% block content %}
-<a class="client-text-link" href="{{ url_for('admin_bookings') ~ '#booking-' ~ booking.id if is_admin else url_for('client.booking_detail', booking_id=booking.id) }}">Back to booking</a>
+<a class="client-text-link" href="{{ url_for('admin_booking_detail', booking_id=booking.id) if is_admin else url_for('client.booking_detail', booking_id=booking.id) }}">Back to booking</a>
 <h1>Booking messages</h1>
 <section class="panel"><h2>{{ booking.public_reference }} &middot; {{ booking.event_type }}</h2>
 <p>{{ booking.first_name }} {{ booking.last_name }} &middot; {{ booking.status }}</p>

@@ -109,6 +109,35 @@ class SumupCheckoutTest(unittest.TestCase):
         path=f'/bookings/{self.booking.id}/online-payment/{row.id}/refresh'
         self.assertEqual(main.app.test_client().post(path,data=dict(csrf_token=self.csrf)).status_code,404)
 
+    def test_unconfirmed_creation_is_visible_and_recovers_through_finance_checks(self):
+        with patch('sumup_checkout.provider_request', side_effect=ValueError('Response lost')):
+            self.client.post(f'/client/bookings/{self.booking.id}/pay', data=dict(csrf_token=self.csrf, purpose='Deposit'))
+        row = Checkout.query.one()
+        self.assertIsNone(row.provider_id)
+        path = '/admin/payments?filter=finance_review'
+        page = self.admin.get(path)
+        self.assertIn(b'Creation unconfirmed', page.data)
+        self.assertIn(b'Check SumUp status', page.data)
+        refresh = f'/bookings/{self.booking.id}/online-payment/{row.id}/refresh'
+        with patch('sumup_checkout.provider_request', return_value=[]) as api:
+            self.assertEqual(self.admin.post(refresh, data={'csrf_token': 'admin-payment-token',
+                'return_to': 'finance_checks'}).location, path)
+            self.assertTrue(api.call_args.args[0].startswith('checkouts?'))
+        self.assertEqual(Checkout.query.count(), 1)
+        self.assertEqual(Entry.query.count(), 0)
+
+        paid = dict(self.provider_data(row), id='abc123')
+        disabled_tasks = {key: lambda: None for key in ('creates_payment_reconciliation',
+            'moodboard_payment_reconciliation', 'pos_verify_pending_cards')}
+        with patch.dict(main.app.extensions, disabled_tasks), patch('sumup_checkout.provider_request', side_effect=[[paid], paid]):
+            result = main.app.test_cli_runner().invoke(args=['reconcile-payments'])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(Entry.query.one().amount, Decimal('50'))
+        self.assertEqual(Checkout.query.one().provider_id, 'abc123')
+        completed = self.admin.get(path).data
+        self.assertIn(b'1 checked, 1 recorded', completed)
+        self.assertNotIn(b'Creation unconfirmed', completed)
+
     def test_widget_visible_only_while_awaiting_payment_and_verifies_banked_return(self):
         row=self.create()
         path=f'/client/bookings/{self.booking.id}/pay/{row.id}'

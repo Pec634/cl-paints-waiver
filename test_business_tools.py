@@ -140,6 +140,23 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertNotIn(marker, self.admin.get('/admin/bookings?filter=upcoming').data)
         self.assertEqual(self.admin.get('/admin/bookings?filter=invalid').status_code, 400)
 
+    def test_older_booking_has_a_direct_url_and_search_handles_a_malformed_schedule(self):
+        self.booking.event_schedule = '{'
+        self.booking.internal_notes = 'OLD-BOOKING-591'
+        self.booking.status = 'Under Review'
+        for index in range(26):
+            self.fixture.fixture.booking(f'newer-{index}@example.com', status='Under Review')
+        main.db.session.commit()
+        marker = f'id="booking-{self.booking.id}"'.encode()
+        self.assertNotIn(marker, self.admin.get('/admin/bookings?filter=all').data)
+        self.assertIn(marker, self.admin.get('/admin/bookings?filter=all&page=2').data)
+        result = self.admin.get('/admin/bookings', query_string={'q': 'OLD-BOOKING-591'})
+        self.assertIn(f'href="/admin/bookings/{self.booking.id}"'.encode(), result.data)
+        detail = self.admin.get(f'/admin/bookings/{self.booking.id}')
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn(b'OLD-BOOKING-591', detail.data)
+        self.assertIn(b'travel_miles_0', detail.data)
+
     def test_calendar_buffers_and_unavailability(self):
         self.booking.status='Accepted'
         other=self.fixture.fixture.booking('other@example.com',status='Accepted',start_time='12:30',finish_time='14:00')
@@ -202,7 +219,7 @@ class BusinessToolsTest(unittest.TestCase):
         for marker in [b'calendar-event--review', b'calendar-event--accepted',
                        b'calendar-event--unavailable', b'Calendar Client', b'Birthday', b'Dinosaurs',
                        b'10:00', b'11:00', b'School fair', b'14:00', b'16:00',
-                       b'First venue', b'Second venue', b'ADMIN ONLY CALENDAR NOTE',
+                       b'First venue', b'Second venue', b'Open full booking',
                        b'https://www.google.com/maps/search/?api=1&amp;query=First%20venue',
                        b'https://www.google.com/maps/search/?api=1&amp;query=Second%20venue',
                        b'Open in Google Maps', b'rel="noopener noreferrer"',
@@ -211,6 +228,10 @@ class BusinessToolsTest(unittest.TestCase):
             self.assertIn(marker, page.data)
         self.assertIn(b'&lt;script&gt;alert(1)&lt;/script&gt;', page.data)
         self.assertNotIn(b'<script>alert(1)</script>', page.data)
+        self.assertNotIn(b'ADMIN ONLY CALENDAR NOTE', page.data)
+        self.assertIn(b'ADMIN ONLY CALENDAR NOTE', self.admin.get(f'/admin/bookings/{self.booking.id}').data)
+        self.assertNotIn(b'data-calendar-booking-result', self.admin.get('/admin/calendar',
+            query_string={'month': '2099-01', 'q': 'ADMIN ONLY CALENDAR NOTE'}).data)
         self.assertNotIn(declined.public_reference.encode(), page.data)
         rows = [row for row in main.app.extensions['calendar_rows']() if row['booking'] == self.booking]
         self.assertEqual([row['event']['event_address'] for row in rows], ['First venue', 'Second venue'])
@@ -218,6 +239,146 @@ class BusinessToolsTest(unittest.TestCase):
             response = browser.get('/admin/calendar?month=2099-01')
             self.assertEqual(response.status_code, 302)
             self.assertNotIn(b'ADMIN ONLY CALENDAR NOTE', response.data)
+
+    def test_calendar_search_finds_booking_days_across_months(self):
+        booking = self.booking
+        booking.first_name, booking.last_name = 'Mina', 'Rook'
+        booking.email = 'calendar-rook@example.com'
+        booking.phone = '+44 7911 123456'
+        booking.status = 'Accepted'
+        booking.event_schedule = json.dumps({'events': [
+            dict(date='2099-01-10', start_time='10:00', finish_time='11:00',
+                 event_type='Birthday', theme='Woodland', event_address='January Hall'),
+            dict(date='2099-02-18', start_time='14:00', finish_time='16:00',
+                 event_type='Village Fair', theme='Wildlife', event_address='February Orchard'),
+        ]})
+        main.db.session.add(Block(starts_at=datetime(2099, 1, 12, 9),
+                                  ends_at=datetime(2099, 1, 12, 12), reason='January Travel Block'))
+        main.db.session.commit()
+
+        marker = b'data-calendar-booking-result'
+        january = {'month': '2099-01'}
+        target = f'calendar-booking-{booking.id}-2'.encode()
+        for month, venue, other_venue in (
+            ('2099-01', b'January Hall', b'February Orchard'),
+            ('2099-02', b'February Orchard', b'January Hall'),
+        ):
+            with self.subTest(month=month):
+                page = self.admin.get('/admin/calendar', query_string={'month': month, 'booking_view': 'dates'})
+                self.assertEqual(page.status_code, 200)
+                self.assertIn(b'class="calendar-workspace"', page.data)
+                self.assertIn(f'data-calendar-month="{month}"'.encode(), page.data)
+                self.assertEqual(page.data.count(marker), 1)
+                result = page.data.split(marker, 1)[1].split(b'</article>', 1)[0]
+                self.assertIn(venue, result)
+                self.assertNotIn(other_venue, result)
+
+        for term in ('February Orchard', '18/02/2099', '2099-02-18'):
+            with self.subTest(query=term):
+                page = self.admin.get('/admin/calendar', query_string={**january, 'q': term})
+                self.assertEqual(page.status_code, 200)
+                self.assertEqual(page.data.count(marker), 1)
+                result = page.data.split(marker, 1)[1].split(b'</article>', 1)[0]
+                self.assertIn(b'February Orchard', result)
+                self.assertIn(b'18 Feb 2099', result)
+                self.assertNotIn(b'January Hall', result)
+                self.assertIn(f'href="/admin/bookings/{booking.id}"'.encode(), result)
+                self.assertRegex(result, rb'href="/admin/calendar\?[^"]*month=2099-02[^"]*#' + target + rb'"')
+                self.assertIn(b'data-calendar-month="2099-01"', page.data)
+                self.assertIn(b'January Travel Block', page.data)
+
+        for term in ('mina rook', booking.email, '07911 123456', booking.public_reference):
+            with self.subTest(query=term):
+                page = self.admin.get('/admin/calendar', query_string={**january, 'q': term})
+                self.assertEqual(page.status_code, 200)
+                self.assertEqual(page.data.count(marker), 2)
+
+        destination = self.admin.get('/admin/calendar?month=2099-02')
+        self.assertRegex(destination.data, rb'id="' + target + rb'"[^>]*data-calendar-detail="calendar-detail-[^"]+"')
+
+    def test_calendar_search_excludes_non_bookings_and_requires_admin_access(self):
+        self.fixture.fixture.booking('declined-calendar-search@example.com', status='Declined')
+        draft_owner = main.ClientAccount(first_name='Draft-only', last_name='Visitor',
+                                         email='draft-calendar-search@example.com')
+        main.db.session.add(draft_owner)
+        main.db.session.flush()
+        main.db.session.add_all([
+            main.BookingDraft(key='d' * 32, client_id=draft_owner.id, payload=json.dumps({
+                'schedule': {'events': [dict(date='2099-01-15', start_time='12:00', finish_time='13:00')]},
+            })),
+            Block(starts_at=datetime(2099, 1, 16, 9), ends_at=datetime(2099, 1, 16, 12), reason='Holiday setup'),
+        ])
+        main.db.session.commit()
+
+        month = self.admin.get('/admin/calendar?month=2099-01&booking_view=dates')
+        self.assertEqual(month.data.count(b'data-calendar-booking-result'), 1)
+        self.assertIn(f'data-calendar-booking-result="{self.booking.id}"'.encode(), month.data)
+        self.assertIn(b'calendar-event--draft', month.data)
+        self.assertIn(b'calendar-event--unavailable', month.data)
+
+        for term in ('declined-calendar-search@example.com', 'Draft-only Visitor', 'Holiday setup'):
+            with self.subTest(query=term):
+                page = self.admin.get('/admin/calendar', query_string={'month': '2099-01', 'q': term})
+                self.assertEqual(page.status_code, 200)
+                self.assertNotIn(b'data-calendar-booking-result', page.data)
+                self.assertIn(b'calendar-event--draft', page.data)
+                self.assertIn(b'Holiday setup', page.data)
+
+        for browser in (self.client, main.app.test_client()):
+            page = browser.get('/admin/calendar', query_string={'month': '2099-01', 'q': 'Test Client'})
+            self.assertEqual(page.status_code, 302)
+            self.assertNotIn(b'data-calendar-booking-result', page.data)
+
+    def test_calendar_and_booking_list_link_to_a_single_detail_page(self):
+        calendar = self.admin.get('/admin/calendar?month=2099-01')
+        self.assertEqual(calendar.status_code, 200)
+        self.assertIn(b'data-calendar-month="2099-01"', calendar.data)
+        self.assertNotIn(b'<iframe', calendar.data)
+        self.assertIn(b'Bookings by date', calendar.data)
+        self.assertIn(f'href="/admin/bookings/{self.booking.id}"'.encode(), calendar.data)
+
+        bookings = self.admin.get('/admin/bookings')
+        self.assertEqual(bookings.status_code, 200)
+        for control in (
+            b'Booking actions', b'bookingStatusFilter', b'bookingSearch', b'Awaiting review',
+            b'All bookings', b'View booking details', b'Payments &amp; invoices',
+        ):
+            self.assertIn(control, bookings.data)
+        action = f'action="/admin/bookings/{self.booking.id}/manage"'.encode()
+        self.assertNotIn(action, bookings.data)
+        detail = self.admin.get(f'/admin/bookings/{self.booking.id}')
+        self.assertIn(action, detail.data)
+        self.assertIn('no-store', detail.headers['Cache-Control'])
+
+    def test_calendar_only_staff_can_find_dates_without_the_bookings_workspace(self):
+        staff = main.pos_staff_models[0](
+            username='calendar-office', name='Calendar office', password_hash='unused',
+            role='cashier', permissions_json=json.dumps(['calendar']),
+        )
+        main.db.session.add(staff)
+        main.db.session.commit()
+        browser = main.app.test_client()
+        now = datetime.utcnow().timestamp()
+        with browser.session_transaction() as state:
+            state.update(pos_staff_id=staff.id, pos_last_activity=now, pos_signed_in_at=now)
+
+        calendar = browser.get('/admin/calendar?month=2099-01')
+        self.assertEqual(calendar.status_code, 200)
+        self.assertNotIn(b'data-calendar-bookings-frame', calendar.data)
+        self.assertIn(f'data-calendar-booking-result="{self.booking.id}"'.encode(), calendar.data)
+        detail_url = f'/admin/bookings/{self.booking.id}'
+        self.assertNotIn(f'href="{detail_url}"'.encode(), calendar.data)
+        self.assertEqual(browser.get('/admin/bookings').status_code, 403)
+        self.assertEqual(browser.get(detail_url).status_code, 403)
+        self.assertEqual(browser.get(f'{detail_url}/event-pack').status_code, 403)
+
+        staff.permissions_json = json.dumps(['calendar', 'bookings'])
+        main.db.session.commit()
+        self.assertIn(f'href="{detail_url}"'.encode(), browser.get('/admin/calendar?month=2099-01').data)
+        self.assertEqual(browser.get('/admin/bookings').status_code, 200)
+        self.assertEqual(browser.get(detail_url).status_code, 200)
+        self.assertEqual(browser.get(f'{detail_url}/event-pack').status_code, 200)
+        self.assertEqual(browser.get('/admin/bookings/event-pack-library').status_code, 200)
 
     def test_payments_overview_due_filters_and_access(self):
         today = datetime.now().date()
@@ -280,7 +441,8 @@ class BusinessToolsTest(unittest.TestCase):
             self.assertEqual(page.count(link), 1)
             row = page.partition(link)[2].partition('</a>')[0]
             self.assertIn(booking.public_reference, row)
-            self.assertIn(f'&pound;{amount} overdue', row)
+            self.assertIn(f'£{amount}', row)
+            self.assertIn('Balance overdue', row)
             self.assertEqual(self.admin.get(path).status_code, 200)
         self.assertLess(page.index(f'/admin/bookings/{older.id}/payments'),
                         page.index(f'/admin/bookings/{self.booking.id}/payments'))
@@ -297,7 +459,7 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertTrue(response.location.endswith('/admin/payments?filter=follow_up'))
         queue = self.admin.get(response.location).get_data(as_text=True)
         self.assertIn(f'Last payment reminder &middot; {today:%d %b %Y}', queue)
-        self.assertIn('Agreed total', self.admin.get('/admin/bookings').get_data(as_text=True))
+        self.assertIn('Agreed total', self.admin.get(f'/admin/bookings/{self.booking.id}').get_data(as_text=True))
 
     def test_enquiry_status_reply_saved_and_emailed_once(self):
         self.client.post('/client/contact',data={'csrf_token':self.fixture.fixture.csrf(),'subject':'Access','message':'Where do we meet?'})
@@ -320,7 +482,7 @@ class BusinessToolsTest(unittest.TestCase):
         main.db.session.add(Entry(booking_id=self.booking.id, token='review-readiness-payment', amount=Decimal('10'),
                                   kind='payment', method='Cash', paid_date=today))
         main.db.session.commit()
-        details = self.admin.get('/admin/bookings?filter=upcoming').get_data(as_text=True)
+        details = self.admin.get(f'/admin/bookings/{self.booking.id}').get_data(as_text=True)
         for label in ('Event readiness', 'Venue details missing', 'Assignment needed', 'Review the booking price', 'Unpublished'):
             self.assertIn(label, details)
         queue = self.admin.get('/admin/payments?filter=finance_review').get_data(as_text=True)

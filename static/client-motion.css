@@ -34,20 +34,12 @@
 /* Client footer: aligned columns with a separate legal row. */
 .client-auth-layout { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:32px;align-items:center;max-width:1080px;margin:24px auto; }
 .client-auth-layout .client-auth { width:100%;max-width:none;box-sizing:border-box;margin:0; }
-.client-auth-tabs { display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;margin-bottom:24px;border:1px solid #eed8e4;background:#fff;border-radius:14px; }
-.client-auth-tabs a { min-height:44px;display:flex;align-items:center;justify-content:center;padding:8px;border-radius:10px;text-decoration:none;font-weight:700;color:var(--navy); }
-.client-auth-tabs a[aria-current="page"] { background:var(--pink);color:white; }
-.client-auth-tabs a:focus-visible,.client-signin-help summary:focus-visible { outline:3px solid #7c3aed;outline-offset:2px; }
-.client-verification-steps { display:flex;flex-wrap:wrap;gap:8px 24px;padding-left:22px;font-size:.85rem;color:var(--muted);line-height:1.7; }
-.client-signin-help { margin:18px 0;padding:12px;border:1px solid #eed8e4;border-radius:12px;background:#fff; }
-.client-signin-help summary { cursor:pointer;font-weight:600;min-height:24px; }
-.client-signin-help p { font-size:.9rem;line-height:1.6; }
 .client-signup-intro { padding:32px;border-radius:28px;background:linear-gradient(135deg,#ffe5f0,#fff1cf 55%,#eee4ff);color:var(--navy); }
 .client-signup-intro > small { color:#8a2458;font-weight:700;letter-spacing:.06em; }
 .client-signup-intro h2 { font-size:clamp(1.7rem,3vw,2.5rem);line-height:1.15;margin:16px 0; }
 .client-signup-benefits { list-style:none;padding:0;margin:24px 0;display:grid;gap:12px; }
 .client-signup-benefits li { padding:14px 16px;border:1px solid #ffffffb0;border-radius:14px;background:#ffffffb0;display:grid;gap:5px; }
-.client-signup-benefits span,.client-signup-reassurance { font-size:.9rem;line-height:1.5; }
+.client-signup-benefits span { font-size:.9rem;line-height:1.5; }
 .client-signup-intro .btn { min-height:48px; }
 .client-signup-review { margin:20px 0;padding:18px;background:#fff;border:1px solid #eed8e4;border-radius:16px; }
 .client-review-stars { color:#007f60;letter-spacing:3px;font-size:1.25rem; }

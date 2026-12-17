@@ -8,6 +8,7 @@ from io import BytesIO
 from client_email_change import waiver_owner_filter
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for, send_file
 from sqlalchemy.exc import IntegrityError
+from waiver_eligibility import uk_today as today, valid_signed_waiver
 
 
 def define_models(db):
@@ -56,10 +57,6 @@ def register_loyalty(app, db, models, Account, Waiver, Participant, Event, Booki
     bp = Blueprint('loyalty', __name__)
     def now():
         return datetime.utcnow()
-    def today():
-        # UK event dates, including daylight saving time.
-        from zoneinfo import ZoneInfo
-        return datetime.now(ZoneInfo('Europe/London')).date()
     def csrf():
         return session.setdefault('client_csrf', secrets.token_urlsafe(32))
     def check():
@@ -76,7 +73,7 @@ def register_loyalty(app, db, models, Account, Waiver, Participant, Event, Booki
             return view(account, *args, **kwargs)
         return wrapped
     def valid_waiver(waiver):
-        return waiver and not waiver.is_archived and waiver.status != 'Superseded' and waiver.expiry_date.date() >= today()
+        return valid_signed_waiver(waiver)
     def owns_waiver(account, waiver):
         if not waiver:
             return False

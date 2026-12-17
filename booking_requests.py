@@ -37,8 +37,11 @@ def register(app, db, Request, Booking, Enquiry, current_client, admin_required,
     @app.context_processor
     def context():
         from staff_permissions import admin_session
-        if request.endpoint == 'admin_bookings' and admin_session():
-            return dict(booking_requests=Request.query.filter_by(status='Pending').order_by(Request.created_at).all())
+        if request.endpoint in ('admin_bookings', 'admin_booking_detail') and admin_session():
+            pending = Request.query.filter_by(status='Pending').order_by(Request.created_at, Request.id)
+            if request.endpoint == 'admin_booking_detail':
+                pending = pending.filter_by(booking_id=request.view_args['booking_id'])
+            return dict(booking_requests=pending.limit(15).all())
         if request.endpoint == 'client.booking_detail':
             account = current_client()
             booking = db.session.get(Booking, request.view_args['booking_id'])

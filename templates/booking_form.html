@@ -5,7 +5,7 @@
 {% endblock %}
 
 {% block body %}
-<main class="booking-public">
+<main class="booking-public" id="portal-main" tabindex="-1">
 {% if not admin_edit %}{% with notice_booking=editing_booking %}{% include '_booking_unconfirmed_notice.html' %}{% endwith %}{% endif %}
 {% if on_behalf %}<p class="client-booking-banner"><a href="{{ url_for('admin_bookings') }}">Back to admin bookings</a> · <strong>Admin: book on behalf of a client</strong>. The client will review and sign in their portal. You are entering details, not signing their agreement.</p>{% endif %}
 {% if kiosk_item %}<a class="btn" href="{{ url_for('kiosk_menu') }}">Back to kiosk forms</a>{% endif %}
@@ -14,7 +14,7 @@
     <header class="booking-public-header">
         <a class="brand" href="/">{{ business_settings.business_name }}</a>
         {% if admin_edit %}
-        <a class="btn" href="{{ url_for('admin_bookings', filter='all', _anchor='booking-' ~ editing_booking.id) }}">Back to bookings</a>
+        <a class="btn" href="{{ url_for('admin_booking_detail', booking_id=editing_booking.id) }}">Back to booking</a>
         <h1>Edit booking {{ editing_booking.public_reference }}</h1>
         <p>Check the saved details below. Changes to client-visible details are sent to the client for acknowledgement.</p>
         {% if editing_booking.status == 'Accepted' %}<p>Use <a href="{{ url_for('admin_booking_activity', booking_id=editing_booking.id) }}">Activity &amp; date changes</a> to propose new dates or times.</p>{% endif %}
@@ -36,7 +36,7 @@
         {% else %}
         <p>Your request is saved, but we could not send the email copy. Please contact CL Paints to confirm receipt.</p>
         {% endif %}
-        <a class="btn primary" href="{{ url_for('booking_request') }}">Submit another request</a>
+        <a class="btn primary" href="{{ url_for('website_home') }}">Back to CL Paints</a>
     </section>
     {% else %}
     {% if error %}
@@ -171,30 +171,6 @@
                         <label><input type="radio" name="is_over_18" value="no" required {% if form_data.get('is_over_18') == 'no' %}checked{% endif %}> No</label>
                     </div>
                 </fieldset>
-                <label class="booking-field" {% if form_data.get('client_type') == 'business' %}hidden{% endif %}>
-                    <span>Ethnic group</span>
-                    <select name="ethnicity" id="ethnicityGroup" {% if form_data.get('client_type') == 'business' %}disabled{% else %}required{% endif %}>
-                        <option value="">Choose one</option>
-                        {% for choice in ['Asian or Asian British', 'Black, Black British, Caribbean or African', 'Mixed or multiple ethnic groups', 'White', 'Other ethnic group', 'Prefer not to say'] %}
-                        <option value="{{ choice }}" {% if form_data.get('ethnicity') == choice %}selected{% endif %}>{{ choice }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label class="booking-field" id="ethnicityDetailField" {% if form_data.get('client_type') == 'business' %}hidden{% endif %}>
-                    <span>Ethnic background</span>
-                    <select name="ethnicity_detail" id="ethnicityDetail" data-initial-value="{{ form_data.get('ethnicity_detail', '') }}" {% if form_data.get('client_type') == 'business' %}disabled{% else %}required{% endif %}>
-                        <option value="">Choose an ethnic group first</option>
-                    </select>
-                </label>
-                <label class="booking-field" {% if form_data.get('client_type') == 'business' %}hidden{% endif %}>
-                    <span>Religion</span>
-                    <select name="religion" {% if form_data.get('client_type') == 'business' %}disabled{% else %}required{% endif %}>
-                        <option value="">Choose one</option>
-                        {% for choice in ['Christian', 'Muslim', 'Hindu', 'Sikh', 'Buddhist', 'Jewish', 'Other', 'No Religion', 'Prefer not to say'] %}
-                        <option value="{{ choice }}" {% if form_data.get('religion') == choice %}selected{% endif %}>{{ choice }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
                 <div class="booking-field-wide">{% with booking_maps_loader=true %}{% include '_billing_address_fields.html' %}{% endwith %}</div>
                 <label class="booking-field">
                     <span>Phone</span>
@@ -462,10 +438,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const businessNameInput = form.querySelector('[name="business_name"]');
     const jobTitleField = document.getElementById("businessJobTitleField");
     const jobTitleInput = form.querySelector('[name="job_title"]');
-    const ethnicityGroup = document.getElementById("ethnicityGroup");
-    const ethnicityDetailField = document.getElementById("ethnicityDetailField");
-    const ethnicityDetail = document.getElementById("ethnicityDetail");
-    const religionInput = form.querySelector('[name="religion"]');
     const singleDateInputs = form.querySelectorAll('[name="single_date"]');
     const dateCountField = document.getElementById("dateCountField");
     const dateCountInput = document.getElementById("eventDateCount");
@@ -516,14 +488,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const rewardApplied = {{ (applied_reward is defined and applied_reward > 0)|tojson }};
     const hourlyRate = Number({{ (booking_form_hourly_rate|default(business_settings.hourly_rate))|tojson }});
 
-    const ethnicityBreakdowns = {
-        "Asian or Asian British": ["Bangladeshi", "Chinese", "Indian", "Pakistani", "Other Asian background"],
-        "Black, Black British, Caribbean or African": ["African", "Caribbean", "Other Black background"],
-        "Mixed or multiple ethnic groups": ["White and Asian", "White and Black African", "White and Black Caribbean", "Other mixed or multiple ethnic background"],
-        "White": ["English, Welsh, Scottish, Northern Irish or British", "Irish", "Gypsy or Irish Traveller", "Roma", "Other White background"],
-        "Other ethnic group": ["Arab", "Any other ethnic group"]
-    };
-
     function syncBusinessType() {
         const isBusiness = businessType.value === "business";
         businessNameField.hidden = !isBusiness;
@@ -532,51 +496,11 @@ document.addEventListener("DOMContentLoaded", () => {
         jobTitleField.hidden = !isBusiness;
         jobTitleInput.required = isBusiness;
         form.querySelector('[name="date_of_birth"]').required = !isBusiness;
-        ethnicityGroup.closest('label').hidden = isBusiness;
-        ethnicityGroup.disabled = isBusiness;
-        ethnicityGroup.required = !isBusiness;
-        ethnicityDetail.disabled = isBusiness;
-        ethnicityDetailField.hidden = isBusiness || ethnicityGroup.value === "Prefer not to say";
-        ethnicityDetail.required = !ethnicityDetailField.hidden;
-        religionInput.closest('label').hidden = isBusiness;
-        religionInput.disabled = isBusiness;
-        religionInput.required = !isBusiness;
-    }
-
-
-    function syncEthnicityDetail() {
-        const group = ethnicityGroup.value;
-        ethnicityDetail.replaceChildren();
-        const prompt = document.createElement("option");
-        prompt.value = "";
-        prompt.textContent = group ? "Choose a background" : "Choose an ethnic group first";
-        ethnicityDetail.append(prompt);
-
-        if (group === "Prefer not to say") {
-            const option = document.createElement("option");
-            option.value = option.textContent = "Prefer not to say";
-            ethnicityDetail.append(option);
-            ethnicityDetail.value = "Prefer not to say";
-            ethnicityDetailField.hidden = true;
-            ethnicityDetail.required = false;
-            return;
-        }
-
-        ethnicityDetailField.hidden = ethnicityGroup.disabled;
-        ethnicityDetail.required = !ethnicityGroup.disabled;
-        (ethnicityBreakdowns[group] || []).forEach((choice) => {
-            const option = document.createElement("option");
-            option.value = option.textContent = choice;
-            ethnicityDetail.append(option);
-        });
     }
 
     if (businessType) {
         businessType.addEventListener("change", syncBusinessType);
         syncBusinessType();
-        ethnicityGroup.addEventListener("change", syncEthnicityDetail);
-        syncEthnicityDetail();
-        if (ethnicityDetail.dataset.initialValue) ethnicityDetail.value = ethnicityDetail.dataset.initialValue;
     }
 
     function isSingleDate() {
@@ -831,10 +755,7 @@ document.addEventListener("DOMContentLoaded", () => {
             dayList.replaceChildren();
             renderEventDays();
         }
-        if (businessType) {
-            const restoredEthnicity = ethnicityDetail.value;
-            syncBusinessType(); syncEthnicityDetail(); ethnicityDetail.value = restoredEthnicity;
-        }
+        if (businessType) syncBusinessType();
         updatePricing();
     });
 
@@ -1068,9 +989,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 businessType.value === 'business' && value('business_name') ? `Business name: ${value('business_name')}` : '',
                 `${value('email')} · ${value('phone')}`,
                 value('client_address') || ['address_property','address_street','address_city','address_postcode','address_country'].map(value).join(', '),
-                `Date of birth: ${value('date_of_birth')}`,
-                ethnicityGroup.disabled ? '' : `Ethnicity: ${value('ethnicity')} · ${value('ethnicity_detail')}`,
-                religionInput.disabled ? '' : `Religion: ${value('religion')}`
+                `Date of birth: ${value('date_of_birth')}`
             ], businessType.closest('.booking-section'));
             reviewSection('Event details', readSchedule().map((day, index) =>
                 `Day ${index+1}: ${day.date}, ${day.start_time}–${day.finish_time} · ${day.event_type} · ${day.event_address} · ${day.publicity_type} · ${day.charge_type}${day.revenue_share_percent ? ' · '+day.revenue_share_percent+'% to organiser' : ''} · Theme: ${day.theme}${day.additional_info ? ' · '+day.additional_info : ''}`), dayList.closest('.booking-section'));

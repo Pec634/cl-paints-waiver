@@ -9,17 +9,18 @@ from urllib.parse import quote, urlsplit
 from urllib.error import URLError
 from zoneinfo import ZoneInfo
 from flask import abort, flash, jsonify, make_response, redirect, render_template, request, session, url_for
+from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sumup_invoices import validate_link
 from sumup_receipts import attach_receipt
 from payment_workflow import AWAITING_PAYMENT, payments_allowed
 
+CLOSED_CHECKOUT_STATUSES = ('FAILED', 'EXPIRED')
 
-def checkout_identity(data):
+def checkout_identity(data, *, hex_only=True):
     identity = data.get('id', '') if isinstance(data, dict) else ''
-    if not isinstance(identity, str) or not identity or len(identity) > 100 or any(
-        char not in '0123456789abcdefABCDEF-' for char in identity
-    ):
+    if (not isinstance(identity, str) or not identity or len(identity) > 100
+            or (hex_only and any(char not in '0123456789abcdefABCDEF-' for char in identity))):
         raise ValueError('SumUp did not return a valid checkout identity.')
     return identity
 
@@ -43,6 +44,39 @@ def payment_date(data, *, fallback=True):
     return datetime.now(london).date() if fallback else None
 
 
+def validate_checkout_response(data, *, provider_id, reference, merchant, amount, mismatch, hex_only=True):
+    try:
+        identity = checkout_identity(data, hex_only=hex_only)
+        valid = ((not provider_id or provider_id == identity) and data.get('checkout_reference') == reference
+                 and data.get('merchant_code') == merchant and data.get('currency') == 'GBP'
+                 and Decimal(str(data.get('amount'))) == amount)
+    except (InvalidOperation, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError(mismatch)
+    return data
+
+
+def verified_checkout(request_provider, *, provider_id, reference, merchant, amount, unresolved, mismatch,
+                      fetch_matched=False, hex_only=True):
+    """Retrieve a single checkout and validate its identity and monetary details."""
+    if provider_id:
+        data = request_provider('checkouts/' + quote(provider_id, safe=''))
+    else:
+        candidates = request_provider('checkouts?checkout_reference=' + quote(reference, safe=''))
+        if not isinstance(candidates, list) or len(candidates) != 1:
+            raise ValueError(unresolved)
+        data = candidates[0]
+        if fetch_matched:
+            provider_id = checkout_identity(data, hex_only=hex_only)
+            hosted_url = data.get('hosted_checkout_url')
+            data = request_provider('checkouts/' + quote(provider_id, safe=''))
+            if isinstance(data, dict) and hosted_url and not data.get('hosted_checkout_url'):
+                data = dict(data, hosted_checkout_url=hosted_url)
+    return validate_checkout_response(data, provider_id=provider_id, reference=reference,
+        merchant=merchant, amount=amount, mismatch=mismatch, hex_only=hex_only)
+
+
 def define_model(db):
     class SumupCheckout(db.Model):
         id=db.Column(db.Integer,primary_key=True)
@@ -55,8 +89,28 @@ def define_model(db):
         merchant=db.Column(db.String(100),nullable=False)
         payment_url=db.Column(db.String(1000))
         recorded=db.Column(db.Boolean,nullable=False,default=False)
+        provider_status = db.Column(db.String(20))
+        checked_at = db.Column(db.DateTime)
         created_at=db.Column(db.DateTime,nullable=False,default=datetime.utcnow)
     return SumupCheckout
+
+
+def ensure_schema(db):
+    with db.engine.begin() as connection:
+        existing = {column['name'] for column in inspect(connection).get_columns('sumup_checkout')}
+        if 'provider_status' not in existing:
+            connection.exec_driver_sql('ALTER TABLE sumup_checkout ADD COLUMN provider_status VARCHAR(20)')
+        if 'checked_at' not in existing:
+            connection.exec_driver_sql('ALTER TABLE sumup_checkout ADD COLUMN checked_at TIMESTAMP')
+
+
+def unresolved_booking_checkouts(db, Checkout, booking_id=None):
+    latest_ids = db.session.query(db.func.max(Checkout.id))
+    if booking_id is not None:
+        latest_ids = latest_ids.filter(Checkout.booking_id == booking_id)
+    latest_ids = latest_ids.group_by(Checkout.booking_id, Checkout.purpose)
+    return Checkout.query.filter(Checkout.id.in_(latest_ids), Checkout.recorded.is_(False),
+        db.or_(Checkout.provider_status.is_(None), Checkout.provider_status.not_in(CLOSED_CHECKOUT_STATUSES)))
 
 
 def provider_request(path,payload=None,method=None):
@@ -92,25 +146,20 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         return response
 
     def checkout_data(row):
+        data = verified_checkout(provider_request, provider_id=row.provider_id, reference=row.reference,
+            merchant=row.merchant, amount=row.amount, fetch_matched=True,
+            unresolved='Checkout creation is still unresolved. Check SumUp before retrying.',
+            mismatch='Payment details did not match this booking. Contact CL Paints to investigate.')
         if not row.provider_id:
-            candidates = provider_request('checkouts?checkout_reference=' + quote(row.reference, safe=''))
-            if not isinstance(candidates, list) or len(candidates) != 1:
-                raise ValueError('Checkout creation is still unresolved. Check SumUp before retrying.')
-            row.provider_id = checkout_identity(candidates[0])
-            if candidates[0].get('hosted_checkout_url'):
-                row.payment_url = validate_link(candidates[0]['hosted_checkout_url'])
-        data = provider_request('checkouts/' + row.provider_id)
-        if not isinstance(data, dict):
-            raise ValueError('Invalid checkout response.')
-        try:
-            matches = (data.get('id') == row.provider_id and data.get('checkout_reference') == row.reference
-                       and data.get('merchant_code') == row.merchant and data.get('currency') == 'GBP'
-                       and Decimal(str(data.get('amount'))) == row.amount)
-        except InvalidOperation:
-            matches = False
-        if not matches:
-            raise ValueError('Payment details did not match this booking. Contact CL Paints to investigate.')
+            row.provider_id = data['id']
+            if data.get('hosted_checkout_url'):
+                row.payment_url = validate_link(data['hosted_checkout_url'])
         return data
+
+    def note_check(row, data):
+        status = data.get('status')
+        row.provider_status = status if status in ('PAID', 'PENDING', *CLOSED_CHECKOUT_STATUSES) else 'UNKNOWN'
+        row.checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
     def save_checkout_receipt(row, data):
         transaction_id = data.get('transaction_id')
@@ -130,6 +179,7 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         return False
 
     def record_payment(row, data):
+        note_check(row, data)
         if data.get('status') != 'PAID':
             return False
         token = 'sumup-' + row.token
@@ -175,15 +225,12 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
             raise ValueError('This payment option is unavailable. Use the amount shown on the booking.')
         # Changing the amount must check both purposes. A replacement within
         # either purpose was only created after the previous checkout closed.
-        latest_ids = (db.session.query(db.func.max(Checkout.id))
-            .filter_by(booking_id=booking.id).group_by(Checkout.purpose))
-        existing = Checkout.query.filter(Checkout.id.in_(latest_ids), Checkout.recorded.is_(False))
         active = []
-        for attempt in existing:
+        for attempt in unresolved_booking_checkouts(db, Checkout, booking.id):
             data = checkout_data(attempt)
             if record_payment(attempt, data):
                 raise ValueError('A payment was verified and recorded. Refresh the booking before paying again.')
-            if data.get('status') not in ('EXPIRED', 'FAILED'):
+            if data.get('status') not in CLOSED_CHECKOUT_STATUSES:
                 active.append(attempt)
         if active:
             old = active[0]
@@ -214,6 +261,7 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         row.provider_id = checkout_identity(data)
         if not widget:
             row.payment_url = validate_link(data.get('hosted_checkout_url', ''))
+        note_check(row, {'status': 'PENDING'})
         db.session.commit()
         return row
 
@@ -224,9 +272,13 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         booking=db.session.get(Booking,request.view_args['booking_id'])
         if not booking:return {}
         if request.endpoint=='client.booking_detail' and not booking_owner(booking):return {}
+        checkouts = Checkout.query.filter_by(booking_id=booking.id).order_by(Checkout.id.desc()).all()
+        latest = {}
+        for checkout in checkouts:
+            latest.setdefault(checkout.purpose, checkout)
+        unconfirmed = [checkout for checkout in latest.values() if not checkout.recorded and not checkout.provider_id]
         return dict(base_context,sumup_online_ready=configured(),sumup_payment_allowed=payments_allowed(booking),
-                    sumup_amounts=payment_amounts(booking),
-                    sumup_checkouts=Checkout.query.filter_by(booking_id=booking.id).order_by(Checkout.id.desc()).all())
+                    sumup_amounts=payment_amounts(booking), sumup_checkouts=checkouts, unconfirmed_checkouts=unconfirmed)
 
     @app.post('/client/bookings/<int:booking_id>/pay')
     def client_booking_pay(booking_id):
@@ -327,7 +379,27 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
                 return redirect(url_for('client_booking_widget', booking_id=booking_id, checkout_id=checkout_id), code=303)
             flash('Payment verified and recorded.' if paid else 'Payment is not yet marked paid by SumUp.', 'success')
         except ValueError as error:db.session.rollback();flash(str(error),'error')
+        if admin and request.form.get('return_to') == 'finance_checks':
+            return redirect(url_for('payments_overview', filter='finance_review'))
         target = 'admin_payments' if admin and not from_widget else 'client.booking_detail'
         return redirect(url_for(target, booking_id=booking_id))
 
     app.extensions['sumup_verify_checkout']=verify
+
+    def reconcile():
+        from payment_reconciliation import reconcile_checkouts
+        if not configured():
+            return None
+        unresolved = unresolved_booking_checkouts(db, Checkout)
+
+        def note_failure(identity):
+            row = db.session.get(Checkout, identity)
+            if row and not row.recorded:
+                row.checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                db.session.commit()
+
+        priority = db.case((Checkout.checked_at.is_(None), 0), else_=1)
+        return reconcile_checkouts(db, unresolved.order_by(priority, Checkout.checked_at, Checkout.id).limit(50),
+                                   verify, lambda row: f'Booking checkout #{row.id}', note_failure)
+
+    app.extensions['booking_payment_reconciliation'] = reconcile

@@ -43,7 +43,7 @@ class EventFinancesTest(unittest.TestCase):
         self.assertEqual(events[0].status, 'Closed')
         self.create()
         self.assertEqual(main.Event.query.filter_by(booking_id=self.booking.id).count(), 2)
-        self.assertIn(f'/admin/bookings/{self.booking.id}/create-events'.encode(), self.admin.get('/admin/bookings').data)
+        self.assertIn(f'/admin/bookings/{self.booking.id}/create-events'.encode(), self.admin.get(f'/admin/bookings/{self.booking.id}').data)
         page = self.admin.get('/admin/events').data
         self.assertIn(b'Client payments for the whole booking', page)
         self.assertIn(b'50.00', page)

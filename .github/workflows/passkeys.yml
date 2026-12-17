@@ -1,19 +1,67 @@
-name: Passkey authentication checks
+name: Portal regression checks
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-    paths: ['portal_passkeys.py', 'android_passkey_certificates.json', 'static/portal-passkeys.js', 'templates/passkeys.html', 'test_portal_passkeys.py', '.github/workflows/passkeys.yml']
+    paths: ['*.py', '*.js', 'static/**', 'templates/**', 'requirements.txt', 'android_passkey_certificates.json', '.github/workflows/passkeys.yml']
   pull_request:
-    paths: ['portal_passkeys.py', 'android_passkey_certificates.json', 'static/portal-passkeys.js', 'templates/passkeys.html', 'test_portal_passkeys.py', '.github/workflows/passkeys.yml']
+    paths: ['*.py', '*.js', 'static/**', 'templates/**', 'requirements.txt', 'android_passkey_certificates.json', '.github/workflows/passkeys.yml']
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: 'sqlite:///:memory:'
+      PYTHON_DOTENV_DISABLED: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: python -m pip install -r requirements.txt
-      - run: python -m unittest test_portal_passkeys test_admin_security test_client_login_history -q
+      - run: >-
+          python -m unittest -q test_portal_passkeys test_admin_security test_client_login_history
+          test_admin_waiver_search test_staff_permissions test_booking_lifecycle test_business_tools
+          test_pos_waiver test_waiver_eligibility test_record_imports test_cash_journal test_cashup_invoice_payments
+          test_outgoing_email_import test_database_migrations test_email_delivery_queue
+          test_sumup_checkout.SumupCheckoutTest.test_unconfirmed_creation_is_visible_and_recovers_through_finance_checks
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node test_passkey_signin.js
+  postgres-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: cl_paints_test
+          POSTGRES_USER: cl_paints_test
+          POSTGRES_PASSWORD: test-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U cl_paints_test -d cl_paints_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://cl_paints_test:test-only@127.0.0.1:5432/cl_paints_test
+      PYTHON_DOTENV_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m flask --app app db-upgrade
+      - name: Rehearse an upgrade from the previous schema
+        run: |
+          python - <<'PY'
+          from app import app, db
+          with app.app_context(), db.engine.begin() as connection:
+              connection.exec_driver_sql('ALTER TABLE waiver DROP COLUMN event_id')
+              connection.exec_driver_sql('ALTER TABLE outgoing_email DROP COLUMN delivery_key')
+              connection.exec_driver_sql("DELETE FROM portal_schema_revision WHERE revision = '0002_operational_records'")
+          PY
+          python -m flask --app app db-upgrade
+      - run: python -m flask --app app db-check
+      - run: python -m flask --app app db-upgrade

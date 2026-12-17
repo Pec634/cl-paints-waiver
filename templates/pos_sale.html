@@ -32,7 +32,7 @@
         <p>The booked finish time remains {{ extension.original_finish.strftime('%H:%M') }}.</p>
         <p><a href="{{ url_for('pos_booking_extra_time', booking_day=sale.booking_id ~ ':' ~ sale.event_index) }}">Start a new extra-time checkout</a></p>
       {% else %}<p>The finish time will update after SumUp confirms the payment.</p>{% endif %}
-      {% if not staff_portal or staff_can('admin_bookings') %}<p><a href="{{ url_for('admin_bookings', _anchor='booking-' ~ sale.booking_id) }}">Open booking details</a></p>{% endif %}
+      {% if not staff_portal or staff_can('admin_bookings') %}<p><a href="{{ url_for('admin_booking_detail', booking_id=sale.booking_id) }}">Open booking details</a></p>{% endif %}
       <p><a href="{{ url_for('pos_booking_extra_time', booking_day=sale.booking_id ~ ':' ~ sale.event_index, _anchor='extra-time-help') }}">Extra-time till guide</a></p>
     </section>
   {% endif %}

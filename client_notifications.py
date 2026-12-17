@@ -97,8 +97,8 @@ def booking_snapshot(booking, schedule):
         result['30-minute referral reward'] = f'£{discount:.2f} off face painting'
     for field, label in [('client_type','Client type'), ('title','Title'), ('job_title','Job title'), ('business_name','Business name'),
                          ('first_name','First name'), ('last_name','Last name'), ('date_of_birth','Date of birth'),
-                         ('is_over_18','Age 18 or over'), ('ethnicity','Ethnicity'), ('ethnicity_detail','Ethnic background'),
-                         ('religion','Religion'), ('client_address','Client address'), ('phone','Phone'), ('email','Email')]:
+                         ('is_over_18','Age 18 or over'), ('client_address','Client address'),
+                         ('phone','Phone'), ('email','Email')]:
         value = getattr(booking, field)
         result[label] = value.isoformat() if hasattr(value, 'isoformat') else str(value) if value is not None else 'Not provided'
     if current_app.extensions.get('payment_fields'):

@@ -186,7 +186,12 @@ def register(app, db, models, Account, Booking, current_client, admin_required, 
         key = owner(); stamp = fingerprint(form)
         draft = Draft.query.filter_by(form_id=form.id, owner_key=key).first()
         if request.method == 'GET':
-            return jsonify(answers=json.loads(draft.answers_json) if draft and draft.fingerprint == stamp else {},
+            answers = json.loads(draft.answers_json) if draft and draft.fingerprint == stamp else {}
+            if form.kind == 'booking':
+                from client_addresses import LEGACY_PROFILE_FIELDS
+                for field in LEGACY_PROFILE_FIELDS:
+                    answers.pop(field, None)
+            return jsonify(answers=answers,
                 outdated=bool(draft and draft.fingerprint != stamp), csrf_token=csrf(), fingerprint=stamp,
                 updated_at=draft.updated_at.isoformat() if draft else None, cross_device=bool(current_client())),200,{'Cache-Control':'no-store'}
         if not secrets.compare_digest(csrf(), request.headers.get('X-CSRF-Token', '')): abort(400)
@@ -199,7 +204,7 @@ def register(app, db, models, Account, Booking, current_client, admin_required, 
         if not isinstance(data, dict) or len(data) > 250 or len(json.dumps(data)) > 150_000: return jsonify(error='The draft is too large.'),400
         fields = json.loads(form.fields_json)
         allowed_custom = {'custom_'+str(index) for index, field in enumerate(fields) if field['type'] not in ('signature', 'file', 'checkbox', 'calculation', 'content', 'heading', 'image', 'pagebreak')}
-        allowed_booking = {'title','first_name','last_name','phone','email','client_type','job_title','company_name','company_number','vat_number','date_of_birth','ethnicity','ethnicity_detail','religion','single_date','all_dates_same_details','event_schedule','payment_preference','promo_code','additional_info'}
+        allowed_booking = {'title','first_name','last_name','phone','email','client_type','job_title','company_name','company_number','vat_number','date_of_birth','single_date','all_dates_same_details','event_schedule','payment_preference','promo_code','additional_info'}
         allowed_booking.update({'address_'+part for part in ('property','street','city','postcode','country')})
         allowed_booking.update({'booking_package','booking_extras','travel_miles','design_captions'})
         clean = {}

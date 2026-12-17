@@ -72,8 +72,8 @@ class PortalPasskeysTest(unittest.TestCase):
         self.assertEqual(result.status_code,200,result.data)
         return result
 
-    def assertion(self, role='client', counter=1, uv=True, origin=ORIGIN):
-        start = self.post(role,'signin','start')
+    def assertion(self, role='client', counter=1, uv=True, origin=ORIGIN, signin_role=None):
+        start = self.post(signin_role or role,'signin','start')
         self.assertEqual(start.status_code,200,start.data)
         options=start.get_json()['options']
         client=json.dumps(dict(type='webauthn.get', challenge=options['challenge'], origin=origin)).encode()
@@ -143,7 +143,9 @@ class PortalPasskeysTest(unittest.TestCase):
 
     def test_passkeys_are_only_on_client_and_admin_portals(self):
         for path in ('/client/login','/admin/login','/admin/owner-login'):
-            self.assertIn(b'data-passkey-action', self.client.get(path,base_url=ORIGIN).data)
+            page = self.client.get(path, base_url=ORIGIN).data
+            self.assertLess(page.index(b'data-passkey-action'), page.index(b'data-passkey-alternative'))
+            self.assertNotIn(b'data-passkey-auto', page)
         self.assertNotIn(b'data-passkey-action',self.client.get('/admin/pos/staff/login',base_url=ORIGIN).data)
         associations=self.client.get('/.well-known/assetlinks.json',base_url=ORIGIN).get_json()
         self.assertEqual([row['target']['package_name'] for row in associations],['com.clpaints.client.preview'])
@@ -212,7 +214,7 @@ class PortalPasskeysTest(unittest.TestCase):
         self.assertIn('/account/passkeys/owner?return_to_app=1',result.get_json()['next'])
         self.assertEqual(self.client.get(result.get_json()['next'],base_url=ORIGIN).status_code,200)
 
-    def begin_browser_login(self, role):
+    def begin_browser_login(self, role, credential_role=None):
         self.session()
         response=self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':role},headers={'Origin':ORIGIN,'X-Passkey-CSRF':'test-token'})
         self.assertEqual(response.status_code,200,response.data)
@@ -223,13 +225,63 @@ class PortalPasskeysTest(unittest.TestCase):
         app_client=self.client
         self.client=browser
         try:
-            response=self.post(role,'signin','finish',self.assertion(role))
+            response=self.post(role,'signin','finish',self.assertion(credential_role or role, signin_role=role))
             self.assertEqual(response.status_code,200,response.data)
             self.assertIn('/auth/app/redirect?',response.get_json()['next'])
         finally: self.client=app_client
         with browser.session_transaction(base_url=ORIGIN) as state: code=state['app_auth_return_code']
         ticket=main.PortalPasskey.AppLogin.query.one()
         return browser,ticket,code
+
+    def test_common_admin_signin_accepts_staff_and_owner_passkeys(self):
+        self.assertIn(b'data-role="work"', self.client.get('/admin/login', base_url=ORIGIN).data)
+        for role, destination in (('staff', '/admin/staff'), ('owner', '/admin/dashboard')):
+            with self.subTest(role=role):
+                self.credential_id = f'work-{role}'.encode()
+                self.register(role)
+                self.session()
+                response = self.post('work', 'signin', 'finish', self.assertion(role, signin_role='work'))
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(response.json['next'], destination)
+                with self.client.session_transaction(base_url=ORIGIN) as state:
+                    self.assertEqual(state.get('pos_staff_id'), self.staff.id if role == 'staff' else None)
+                    self.assertEqual(bool(state.get('admin_authenticated')), role == 'owner')
+
+    def test_common_admin_signin_preserves_role_and_enrolment_boundaries(self):
+        self.session('owner')
+        self.assertEqual(self.post('work', 'enrol', 'start').status_code, 404)
+        self.assertEqual(self.client.get('/account/passkeys/work', base_url=ORIGIN).status_code, 404)
+        for role in ('client', 'staff'):
+            with self.subTest(role=role):
+                self.credential_id = f'excluded-work-{role}'.encode()
+                self.register(role)
+                if role == 'staff':
+                    self.staff.permissions_json = json.dumps(['pos'])
+                    main.db.session.commit()
+                self.session()
+                response = self.post('work', 'signin', 'finish', self.assertion(role, signin_role='work'))
+                self.assertEqual(response.status_code, 400)
+                with self.client.session_transaction(base_url=ORIGIN) as state:
+                    self.assertNotIn('pos_staff_id', state)
+                    self.assertNotIn('admin_authenticated', state)
+
+    def test_common_admin_browser_handoff_commits_the_verified_role(self):
+        for role, destination in (('staff', '/admin/staff'), ('owner', '/admin/dashboard')):
+            with self.subTest(role=role):
+                main.PortalPasskey.AppLogin.query.delete()
+                main.db.session.commit()
+                self.credential_id = f'work-app-{role}'.encode()
+                self.register(role)
+                _, ticket, code = self.begin_browser_login('work', credential_role=role)
+                self.assertEqual(ticket.role, role)
+                complete = f'/auth/app/complete?ticket={ticket.id}&code={code}'
+                result = self.client.get(complete, base_url=ORIGIN)
+                self.assertEqual(result.status_code, 302)
+                self.assertEqual(result.location, destination)
+                with self.client.session_transaction(base_url=ORIGIN) as state:
+                    self.assertEqual(state.get('pos_staff_id'), self.staff.id if role == 'staff' else None)
+                    self.assertEqual(bool(state.get('admin_authenticated')), role == 'owner')
+                self.assertEqual(self.client.get(complete, base_url=ORIGIN).status_code, 400)
 
     def test_browser_handoff_is_bound_to_original_app_session_and_one_use(self):
         for role in ('client','staff','owner'):
