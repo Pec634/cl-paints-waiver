@@ -8,6 +8,9 @@
             <img class="admin-signin-logo" src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="CL Paints" width="72" height="72">
             <h1 id="staff-signin-title">{{ 'Admin sign-in' if request.endpoint == 'admin_login' else 'Till sign-in' }}</h1>
         </header>
+        {% if passkey_continue %}
+        {% include '_passkey_signed_in.html' %}
+        {% else %}
         {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
         {% if use_passkey %}
             {% from '_passkey_button.html' import passkey_button with context %}
@@ -23,6 +26,7 @@
         </form>
         {% if use_passkey %}</details>{% endif %}
         {% if owner_login_url %}<a class="admin-signin-switch" href="{{ owner_login_url }}">Owner sign-in</a>{% endif %}
+        {% endif %}
     </section>
 </main>
 {% endblock %}

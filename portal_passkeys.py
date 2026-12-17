@@ -13,6 +13,25 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
 DEFAULT_PASSKEY_ORIGIN = 'https://cl-paints-waiver.onrender.com'
+SIGNIN_SCREENS = {
+    'client': ('client.login',),
+    'staff': ('admin_login',),
+    'owner': ('admin_login', 'admin_owner_login'),
+    'work': ('admin_login',),
+}
+
+
+def signed_in_screen(screen, role, destination):
+    if screen not in SIGNIN_SCREENS[role]:
+        return destination
+    session['passkey_signed_in_screen'] = {'screen': screen, 'destination': destination}
+    return url_for(screen)
+
+
+def passkey_signin_confirmation():
+    confirmation = session.get('passkey_signed_in_screen')
+    if request.method == 'GET' and confirmation and confirmation['screen'] == request.endpoint:
+        return session.pop('passkey_signed_in_screen')['destination']
 
 
 def remember_passkey_return(area):
@@ -184,7 +203,9 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         db.session.add(ticket); db.session.commit()
         # The callback carries only the ticket ID. Redemption also requires this
         # original WebView's signed, HTTP-only session and private random verifier.
-        session.update(app_auth_ticket=ticket.id, app_auth_verifier=verifier)
+        screen = body.get('screen')
+        session.update(app_auth_ticket=ticket.id, app_auth_verifier=verifier,
+                       app_auth_screen=screen if screen in SIGNIN_SCREENS[role] else None)
         return jsonify(next=url_for('passkey_app_browser', ticket=ticket.id))
 
     @app.get('/auth/app/browser')
@@ -247,6 +268,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         form_id = session.get('native_return_form')
         photo_id = session.get('client_pending_participant_photo')
         destination = passkey_return_destination(role)
+        screen = session.get('app_auth_screen')
         session.clear()
         if account:
             session.update(client_id=account.id,client_signed_in=datetime.now().timestamp(),client_remember=False,client_csrf=secrets.token_urlsafe(32))
@@ -254,13 +276,13 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             if scan: destination = url_for('loyalty.scan',token=scan)
             elif form_id: destination = url_for('native_form_open',form_id=form_id)
             elif type(photo_id) is int and photo_id > 0: destination = url_for('client_photos',participant_photo=photo_id)
-            return redirect(destination)
+            return redirect(signed_in_screen(screen, role, destination))
         now = datetime.utcnow().timestamp()
         if role == 'staff':
             session.update(pos_staff_id=staff.id,pos_signed_in_at=now,pos_last_activity=now,client_csrf=secrets.token_urlsafe(32))
-            return redirect(destination)
+            return redirect(signed_in_screen(screen, role, destination))
         session.update(admin_authenticated=True,admin_signed_in_at=now,admin_last_activity=now)
-        return redirect(destination)
+        return redirect(signed_in_screen(screen, role, destination))
 
     def guard(view):
         @wraps(view)
@@ -458,6 +480,8 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         elif isinstance(pending_setup,dict) and pending_setup.get('role') == verified_role and pending_setup.get('expires',0) > datetime.utcnow().timestamp():
             session['passkey_setup_request'] = pending_setup
             destination = url_for('portal_passkeys',role=verified_role,return_to_app='1',app_package=pending_setup['package'])
+        else:
+            destination = signed_in_screen(body.get('screen'), verified_role, destination)
         return jsonify(next=destination)
 
     @app.context_processor

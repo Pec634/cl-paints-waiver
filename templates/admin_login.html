@@ -7,6 +7,9 @@
             <img class="admin-signin-logo" src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="CL Paints" width="72" height="72">
             <h1 id="owner-signin-title">Owner sign-in</h1>
         </header>
+        {% if passkey_continue %}
+        {% include '_passkey_signed_in.html' %}
+        {% else %}
         {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
         {% if reset_success %}<p class="login-notice" role="status">Your password was reset. Sign in with your new password.</p>{% endif %}
         {% if retry_seconds %}<p class="login-notice" data-login-countdown="{{ retry_seconds }}">Try again in <span data-login-time>{{ '%02d:%02d'|format(retry_seconds // 60, retry_seconds % 60) }}</span>.</p><p data-login-ready role="status"></p><script src="{{ url_for('static', filename='admin-login-timer.js') }}" defer></script>{% endif %}
@@ -28,7 +31,8 @@
         <a class="login-recovery-link" href="{{ url_for('admin_password_reset_request') }}">Forgot password?</a>
         {% if passkeys_enabled %}</details>{% endif %}
         <a class="admin-signin-switch" href="{{ url_for('admin_login') }}">Staff sign-in</a>
+        {% endif %}
     </section>
 </main>
-<script src="{{ url_for('static', filename='admin-login.js') }}" defer></script>
+{% if not passkey_continue %}<script src="{{ url_for('static', filename='admin-login.js') }}" defer></script>{% endif %}
 {% endblock %}

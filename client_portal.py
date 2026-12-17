@@ -13,7 +13,7 @@ from flask import Blueprint, render_template, request, session, redirect, url_fo
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from email_validator import validate_email, EmailNotValidError
-from portal_passkeys import remember_passkey_return
+from portal_passkeys import passkey_signin_confirmation, remember_passkey_return
 
 
 def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, settings, send_email,
@@ -146,6 +146,8 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
     def login():
         signup = request.path.endswith('/signup')
         if current_account():
+            if destination := passkey_signin_confirmation():
+                return render_template('client/login.html', signup=signup, passkey_continue=destination)
             return redirect(url_for('client.dashboard'))
         error = 'Your sign-in has expired. Enter your email to sign in again.' if request.args.get('expired') == '1' else None
         if request.method == 'POST':

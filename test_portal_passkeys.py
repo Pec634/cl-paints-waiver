@@ -214,11 +214,11 @@ class PortalPasskeysTest(unittest.TestCase):
         self.assertIn('/account/passkeys/owner?return_to_app=1',result.get_json()['next'])
         self.assertEqual(self.client.get(result.get_json()['next'],base_url=ORIGIN).status_code,200)
 
-    def begin_browser_login(self, role, credential_role=None, previous_screen=None, counter=1):
+    def begin_browser_login(self, role, credential_role=None, previous_screen=None, counter=1, signin_screen=None):
         self.session()
         if previous_screen:
             self.assertEqual(self.client.get(previous_screen, base_url=ORIGIN).status_code, 302)
-        response=self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':role},headers={'Origin':ORIGIN,'X-Passkey-CSRF':'test-token'})
+        response=self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':role, 'screen':signin_screen},headers={'Origin':ORIGIN,'X-Passkey-CSRF':'test-token'})
         self.assertEqual(response.status_code,200,response.data)
         next_url=response.get_json()['next']
         browser=main.app.test_client()
@@ -249,23 +249,35 @@ class PortalPasskeysTest(unittest.TestCase):
                     self.assertEqual(state.get('pos_staff_id'), self.staff.id if role == 'staff' else None)
                     self.assertEqual(bool(state.get('admin_authenticated')), role == 'owner')
 
-    def test_passkey_returns_to_protected_screen_for_all_roles(self):
-        for role, path in (('client', '/client/bookings?tab=upcoming'),
-                           ('staff', '/admin/bookings?status=Accepted'),
-                           ('owner', '/admin/pos?history_event=unallocated')):
+    def test_passkey_returns_to_signin_screen_for_all_roles(self):
+        for role, endpoint, signin_path, destination in (
+            ('client', 'client.login', '/client/login', '/client/bookings?tab=upcoming'),
+            ('staff', 'admin_login', '/admin/login', '/admin/bookings?status=Accepted'),
+            ('owner', 'admin_owner_login', '/admin/owner-login', '/admin/pos?history_event=unallocated'),
+        ):
             with self.subTest(role=role):
                 self.credential_id = f'resume-{role}'.encode()
                 self.register(role)
                 self.session()
-                self.assertEqual(self.client.get(path, base_url=ORIGIN).status_code, 302)
-                signin_role = 'client' if role == 'client' else 'work'
-                result = self.post(signin_role, 'signin', 'finish', self.assertion(role, signin_role=signin_role))
-                self.assertEqual(result.json['next'], path)
+                self.assertEqual(self.client.get(destination, base_url=ORIGIN).status_code, 302)
+                signin_role = 'work' if role == 'staff' else role
+                payload = self.assertion(role, signin_role=signin_role)
+                payload['screen'] = endpoint
+                result = self.post(signin_role, 'signin', 'finish', payload)
+                self.assertEqual(result.json['next'], signin_path)
+                confirmation = self.client.get(signin_path, base_url=ORIGIN)
+                self.assertIn(b'Signed in with your passkey.', confirmation.data)
+                self.assertIn(f'href="{destination}"'.encode(), confirmation.data)
                 main.PortalPasskey.AppLogin.query.delete()
                 main.db.session.commit()
-                _, ticket, code = self.begin_browser_login(signin_role, credential_role=role, previous_screen=path, counter=2)
+                _, ticket, code = self.begin_browser_login(
+                    signin_role, credential_role=role, previous_screen=destination, counter=2, signin_screen=endpoint,
+                )
                 complete = self.client.get(f'/auth/app/complete?ticket={ticket.id}&code={code}', base_url=ORIGIN)
-                self.assertEqual(complete.location, path)
+                self.assertEqual(complete.location, signin_path)
+                confirmation = self.client.get(signin_path, base_url=ORIGIN)
+                self.assertIn(b'Signed in with your passkey.', confirmation.data)
+                self.assertIn(f'href="{destination}"'.encode(), confirmation.data)
 
     def test_common_admin_signin_preserves_role_and_enrolment_boundaries(self):
         self.session('owner')

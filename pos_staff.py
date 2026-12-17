@@ -8,7 +8,7 @@ import secrets
 from flask import abort, flash, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
-from portal_passkeys import remember_passkey_return
+from portal_passkeys import passkey_signin_confirmation, remember_passkey_return
 from staff_permissions import AREAS, KEYS, SHARED_PRIVATE, permissions, required_area
 
 
@@ -151,6 +151,8 @@ class PosAccess:
 
         @app.route('/admin/pos/staff/login', methods=['GET','POST'])
         def pos_staff_login():
+            if destination := passkey_signin_confirmation():
+                return render_template('pos_staff_login.html', passkey_continue=destination)
             token = session.setdefault('pos_login_csrf', secrets.token_urlsafe(32))
             error = None
             owner_login_url = url_for('admin_owner_login') if 'admin_owner_login' in app.view_functions else None

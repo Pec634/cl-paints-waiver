@@ -28,15 +28,16 @@ class PasskeyBrowserTest(unittest.TestCase):
     def test_app_uses_browser_handoff_without_calling_webview_credentials(self):
         from test_native_form_browser import NativeFormBrowserTest
         markup=b'''<!doctype html><html><head></head><body><div data-passkey-controls>
-        <button hidden data-passkey-action data-operation="signin" data-role="owner" data-browser-start="/auth/app/begin" data-csrf="test">Sign in with a passkey</button><p data-passkey-status></p></div>
+        <button hidden data-passkey-action data-operation="signin" data-role="owner" data-passkey-screen="admin_owner_login" data-browser-start="/auth/app/begin" data-csrf="test">Sign in with a passkey</button><p data-passkey-status></p></div>
         <script src="/static/portal-passkeys.js" defer></script></body></html>'''
         NativeFormBrowserTest.browser(self,markup, '''
             document.querySelector('[data-passkey-action]').click();
             await new Promise(resolve=>setTimeout(resolve,0));
             assert(location.hash==='#secure-browser','App did not request secure browser sign-in');
-            assert(window.handoffRole==='owner','Wrong role sent to browser sign-in');
+            assert(window.handoff.role==='owner','Wrong role sent to browser sign-in');
+            assert(window.handoff.screen==='admin_owner_login','App handoff must carry the original screen');
             assert(window.handoffCalls===1,'App must initiate one browser sign-in');
-        ''',setup="Object.defineProperty(navigator,'userAgent',{get:()=> 'CLPaintsAndroid/0.3 CLPaintsBrowserAuth/1'});Object.defineProperty(navigator,'credentials',{value:undefined});window.PublicKeyCredential=undefined;window.handoffCalls=0;window.fetch=async(url,options)=>{window.handoffCalls++;window.handoffRole=JSON.parse(options.body).role;if(url!=='/auth/app/begin')throw Error('Wrong endpoint');return {ok:true,json:async()=>({next:'#secure-browser'})};};")
+        ''',setup="Object.defineProperty(navigator,'userAgent',{get:()=> 'CLPaintsAndroid/0.3 CLPaintsBrowserAuth/1'});Object.defineProperty(navigator,'credentials',{value:undefined});window.PublicKeyCredential=undefined;window.handoffCalls=0;window.fetch=async(url,options)=>{window.handoffCalls++;window.handoff=JSON.parse(options.body);if(url!=='/auth/app/begin')throw Error('Wrong endpoint');return {ok:true,json:async()=>({next:'#secure-browser'})};};")
 
     def test_credential_manager_failure_has_safe_actionable_details(self):
         from test_native_form_browser import NativeFormBrowserTest

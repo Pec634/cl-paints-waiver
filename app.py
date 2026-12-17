@@ -621,7 +621,7 @@ PosRefund = define_refund_model(db)
 from pos_staff import define_models as define_pos_staff_models
 pos_staff_models = define_pos_staff_models(db)
 from portal_passkeys import define_models as define_passkey_models
-from portal_passkeys import remember_passkey_return
+from portal_passkeys import passkey_signin_confirmation, remember_passkey_return
 PortalPasskey, PasskeyChallenge = define_passkey_models(db)
 from pos_operations import define_models as define_pos_operation_models
 pos_operation_models = define_pos_operation_models(db)
@@ -1443,6 +1443,8 @@ def admin_login():
 
 @app.route("/admin/owner-login", methods=["GET", "POST"])
 def admin_owner_login():
+    if destination := passkey_signin_confirmation():
+        return render_template('admin_login.html', passkey_continue=destination)
     error = 'Your admin session expired after 30 minutes without activity. Please sign in again.' if request.args.get('expired') else None
     token = session.setdefault('admin_login_csrf', secrets.token_urlsafe(32))
     credential = AdminCredential.query.order_by(AdminCredential.id.asc()).first()

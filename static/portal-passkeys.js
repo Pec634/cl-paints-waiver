@@ -43,7 +43,7 @@
           if (button.dataset.operation === 'enrol') location.assign(button.dataset.browserSetup);
           else {
             const packageName = navigator.userAgent.match(/CLPaintsPackage\/([a-zA-Z0-9.]+)/)?.[1] || 'com.clpaints.client.preview';
-            const {next} = await post(button.dataset.browserStart, {role:button.dataset.role, package:packageName});
+            const {next} = await post(button.dataset.browserStart, {role:button.dataset.role, package:packageName, screen:button.dataset.passkeyScreen});
             status.textContent = '';
             location.assign(next);
           }
@@ -66,7 +66,7 @@
         };
         if (enrol && response.getTransports) data.response.transports = response.getTransports();
         stage = 'verifying with portal';
-        const {next} = await post(button.dataset.finish, {credential: data, name: container.querySelector('[name="passkey_name"]')?.value});
+        const {next} = await post(button.dataset.finish, {credential: data, name: container.querySelector('[name="passkey_name"]')?.value, screen:button.dataset.passkeyScreen});
         if (!enrol) location.replace(next);
         else location.assign(next);
       } catch (error) {

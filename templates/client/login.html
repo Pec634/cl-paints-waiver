@@ -17,6 +17,9 @@
     <section class="panel client-auth">
         <img class="client-auth-logo" src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="CL Paints" width="120" height="120">
         <h1>{{ 'Create your account' if signup else 'Welcome back' }}</h1>
+        {% if passkey_continue %}
+        {% include '_passkey_signed_in.html' %}
+        {% else %}
         {% if signup %}<p>Enter your name and email to verify your account.</p>{% endif %}
         {% if use_passkey %}
             {% from '_passkey_button.html' import passkey_button with context %}
@@ -45,6 +48,7 @@
                 <button class="btn" type="submit">Preview portal locally</button>
                 <p>Uses a separate test account. Available only on this computer in debug mode.</p>
             </form>
+        {% endif %}
         {% endif %}
     </section>
 </div>
