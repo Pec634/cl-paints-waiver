@@ -152,7 +152,7 @@ class PosAccess:
         @app.route('/admin/pos/staff/login', methods=['GET','POST'])
         def pos_staff_login():
             if destination := passkey_signin_confirmation():
-                return render_template('pos_staff_login.html', passkey_continue=destination)
+                return redirect(destination)
             token = session.setdefault('pos_login_csrf', secrets.token_urlsafe(32))
             error = None
             owner_login_url = url_for('admin_owner_login') if 'admin_owner_login' in app.view_functions else None

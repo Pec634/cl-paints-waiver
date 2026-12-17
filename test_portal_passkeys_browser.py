@@ -126,8 +126,8 @@ class PasskeyBrowserTest(unittest.TestCase):
                         command('Network.clearBrowserCookies')
                         command('Page.navigate',dict(url=origin+begin.get_json()['next']))
                         # The app already prompted the user to start. This secure tab must not need a second click.
-                        wait_for("location.pathname === '/auth/app/redirect' && !!document.querySelector('a[href^=\"intent:\"]')")
-                        callback=evaluate("document.querySelector('a[href^=\"intent:\"]').href")
+                        wait_for("location.pathname === '/auth/app/redirect' && !!document.querySelector('[data-passkey-app-return]')")
+                        callback=evaluate("document.querySelector('[data-passkey-app-return]').dataset.passkeyAppReturn")
                         self.assertTrue(callback.startswith('intent://passkey?'))
                         self.assertIn('package=com.clpaints.client.preview;end',callback)
                         callback=callback.split('#Intent;',1)[0]

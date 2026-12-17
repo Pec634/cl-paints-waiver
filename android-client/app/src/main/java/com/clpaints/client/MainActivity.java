@@ -195,13 +195,19 @@ public class MainActivity extends ComponentActivity {
     }
     private void launchBrowserAuth(String url) {
         Uri uri = Uri.parse(url);
-        if (uri.getPath() != null && uri.getPath().startsWith("/account/passkeys/")) {
+        boolean signIn = "/auth/app/browser".equals(uri.getPath());
+        if (signIn) {
+            uri = uri.buildUpon().appendQueryParameter("callback", "scheme").build();
+        } else if (uri.getPath() != null && uri.getPath().startsWith("/account/passkeys/")) {
             uri = uri.buildUpon().appendQueryParameter("return_to_app", "1").appendQueryParameter("app_package", BuildConfig.APPLICATION_ID).build();
         }
         lastBrowserAuthUrl = uri.toString();
         androidx.browser.auth.AuthTabIntent tab = new androidx.browser.auth.AuthTabIntent.Builder().build();
         preferChrome(tab.intent);
-        try { tab.launch(authLauncher, uri, "cl-paints-waiver.onrender.com", "/auth/app/redirect"); }
+        try {
+            if (signIn) tab.launch(authLauncher, uri, "clpaintsportal");
+            else tab.launch(authLauncher, uri, "cl-paints-waiver.onrender.com", "/auth/app/redirect");
+        }
         catch (ActivityNotFoundException error) { openBrowserFallback(lastBrowserAuthUrl); }
     }
     private void preferChrome(Intent intent) {

@@ -1444,7 +1444,7 @@ def admin_login():
 @app.route("/admin/owner-login", methods=["GET", "POST"])
 def admin_owner_login():
     if destination := passkey_signin_confirmation():
-        return render_template('admin_login.html', passkey_continue=destination)
+        return redirect(destination)
     error = 'Your admin session expired after 30 minutes without activity. Please sign in again.' if request.args.get('expired') else None
     token = session.setdefault('admin_login_csrf', secrets.token_urlsafe(32))
     credential = AdminCredential.query.order_by(AdminCredential.id.asc()).first()

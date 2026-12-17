@@ -214,13 +214,15 @@ class PortalPasskeysTest(unittest.TestCase):
         self.assertIn('/account/passkeys/owner?return_to_app=1',result.get_json()['next'])
         self.assertEqual(self.client.get(result.get_json()['next'],base_url=ORIGIN).status_code,200)
 
-    def begin_browser_login(self, role, credential_role=None, previous_screen=None, counter=1, signin_screen=None):
+    def begin_browser_login(self, role, credential_role=None, previous_screen=None, counter=1, signin_screen=None, scheme_callback=False):
         self.session()
         if previous_screen:
             self.assertEqual(self.client.get(previous_screen, base_url=ORIGIN).status_code, 302)
         response=self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':role, 'screen':signin_screen},headers={'Origin':ORIGIN,'X-Passkey-CSRF':'test-token'})
         self.assertEqual(response.status_code,200,response.data)
         next_url=response.get_json()['next']
+        if scheme_callback:
+            next_url += '&callback=scheme'
         browser=main.app.test_client()
         self.assertEqual(browser.get(next_url,base_url=ORIGIN).status_code,200)
         with browser.session_transaction(base_url=ORIGIN) as state: state['passkey_csrf']='test-token'
@@ -229,7 +231,14 @@ class PortalPasskeysTest(unittest.TestCase):
         try:
             response=self.post(role,'signin','finish',self.assertion(credential_role or role, counter=counter, signin_role=role))
             self.assertEqual(response.status_code,200,response.data)
-            self.assertIn('/auth/app/redirect?',response.get_json()['next'])
+            if scheme_callback:
+                self.assertTrue(response.json['next'].startswith('clpaintsportal://passkey?ticket='))
+            else:
+                self.assertIn('/auth/app/redirect?',response.get_json()['next'])
+                fallback = browser.get(response.json['next'], base_url=ORIGIN)
+                self.assertIn(b'data-passkey-app-return="intent://passkey?', fallback.data)
+                self.assertNotIn(b'<h1>Signed in</h1>', fallback.data)
+                self.assertNotIn(b'>Return to CL Paints</a>', fallback.data)
         finally: self.client=app_client
         with browser.session_transaction(base_url=ORIGIN) as state: code=state['app_auth_return_code']
         ticket=main.PortalPasskey.AppLogin.query.one()
@@ -266,18 +275,19 @@ class PortalPasskeysTest(unittest.TestCase):
                 result = self.post(signin_role, 'signin', 'finish', payload)
                 self.assertEqual(result.json['next'], signin_path)
                 confirmation = self.client.get(signin_path, base_url=ORIGIN)
-                self.assertIn(b'Signed in with your passkey.', confirmation.data)
-                self.assertIn(f'href="{destination}"'.encode(), confirmation.data)
+                self.assertEqual(confirmation.status_code, 302)
+                self.assertEqual(confirmation.location, destination)
                 main.PortalPasskey.AppLogin.query.delete()
                 main.db.session.commit()
                 _, ticket, code = self.begin_browser_login(
                     signin_role, credential_role=role, previous_screen=destination, counter=2, signin_screen=endpoint,
+                    scheme_callback=True,
                 )
                 complete = self.client.get(f'/auth/app/complete?ticket={ticket.id}&code={code}', base_url=ORIGIN)
                 self.assertEqual(complete.location, signin_path)
                 confirmation = self.client.get(signin_path, base_url=ORIGIN)
-                self.assertIn(b'Signed in with your passkey.', confirmation.data)
-                self.assertIn(f'href="{destination}"'.encode(), confirmation.data)
+                self.assertEqual(confirmation.status_code, 302)
+                self.assertEqual(confirmation.location, destination)
 
     def test_common_admin_signin_preserves_role_and_enrolment_boundaries(self):
         self.session('owner')

@@ -147,7 +147,7 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
         signup = request.path.endswith('/signup')
         if current_account():
             if destination := passkey_signin_confirmation():
-                return render_template('client/login.html', signup=signup, passkey_continue=destination)
+                return redirect(destination)
             return redirect(url_for('client.dashboard'))
         error = 'Your sign-in has expired. Enter your email to sign in again.' if request.args.get('expired') == '1' else None
         if request.method == 'POST':

@@ -3,8 +3,12 @@
 {% block title %}Secure app sign-in | CL Paints{% endblock %}
 {% block body %}<main id="portal-main" tabindex="-1" class="home"><section class="panel" style="width:min(480px,100%);box-sizing:border-box">
 {% if complete %}
-<h1>{{ 'Passkey saved' if setup else 'Signed in' }}</h1>
-<a class="btn primary" href="{{ callback }}" data-passkey-app-return>Return to CL Paints</a>
+{% if setup %}
+<h1>Passkey saved</h1>
+<a class="btn primary" href="{{ callback }}" data-passkey-app-return="{{ callback }}">Return to CL Paints</a>
+{% else %}
+<p role="status" data-passkey-app-return="{{ callback }}">Returning to CL Paints…</p>
+{% endif %}
 <script src="{{ url_for('static', filename='portal-passkeys.js') }}" defer></script>
 {% else %}
 <h1>Sign in with your passkey</h1>

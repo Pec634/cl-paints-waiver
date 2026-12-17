@@ -217,6 +217,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         if ticket.principal_id:
             return redirect(url_for('passkey_app_return',ticket=ticket.id))
         session['app_auth_browser_ticket'] = ticket.id
+        session['app_auth_scheme_callback'] = request.args.get('callback') == 'scheme'
         session.pop('passkey_setup_request',None)
         return render_template('passkey_app_login.html', role=ticket.role, complete=False)
 
@@ -442,6 +443,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             return jsonify(error='The passkey could not be verified. Try again or use your usual sign-in.'), 400
 
         app_ticket_id = session.pop('app_auth_browser_ticket', None)
+        scheme_callback = session.pop('app_auth_scheme_callback', False)
         pending_setup = session.pop('passkey_setup_request',None)
         destination = passkey_return_destination(verified_role)
         if account:
@@ -476,7 +478,10 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
                 db.session.commit()
                 if approved:
                     session['app_auth_return_code'] = code
-                    destination = url_for('passkey_app_redirect', ticket=ticket.id,code=code)
+                    if scheme_callback:
+                        destination = f'clpaintsportal://passkey?ticket={ticket.id}&code={code}'
+                    else:
+                        destination = url_for('passkey_app_redirect', ticket=ticket.id,code=code)
         elif isinstance(pending_setup,dict) and pending_setup.get('role') == verified_role and pending_setup.get('expires',0) > datetime.utcnow().timestamp():
             session['passkey_setup_request'] = pending_setup
             destination = url_for('portal_passkeys',role=verified_role,return_to_app='1',app_package=pending_setup['package'])

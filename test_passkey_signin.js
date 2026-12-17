@@ -63,7 +63,7 @@ async function runPasskeySignInTests(source, decode = atob, encode = btoa) {
     const web = setup();
     assert(!web.button.hidden && web.calls.length === 0, 'Regular web sign-in waits for one click');
     await web.button.click();
-    assert(web.calls.join(' ') === '/start device /finish navigate:/signed-in', 'One click prompts and signs in');
+    assert(web.calls.join(' ') === '/start device /finish replace:/signed-in', 'One click prompts and signs in');
 
     const app = setup({browserHandoff: true});
     await app.button.click();
@@ -87,7 +87,7 @@ async function runPasskeySignInTests(source, decode = atob, encode = btoa) {
     const unsupported = setup({secure: false});
     assert(unsupported.button.hidden && unsupported.alternative.open, 'Unsupported browsers open the alternative sign-in');
 
-    const appReturn = setup({returnLink: {href: 'intent://passkey'}});
+    const appReturn = setup({returnLink: {dataset: {passkeyAppReturn: 'intent://passkey'}}});
     assert(appReturn.calls.join(' ') === 'replace:intent://passkey', 'Android Custom Tab attempts to return automatically');
 }
 

@@ -4,7 +4,7 @@
   const appReturn = document.querySelector('[data-passkey-app-return]');
   if (appReturn && /\bAndroid\b/.test(navigator.userAgent)) {
     // Auth Tab returns before rendering this page. Attempt the return in older Custom Tabs too.
-    location.replace(appReturn.href);
+    location.replace(appReturn.dataset.passkeyAppReturn || appReturn.href);
   }
 
   document.querySelectorAll('[data-passkey-action]').forEach(button => {
