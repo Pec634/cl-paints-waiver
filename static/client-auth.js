@@ -169,20 +169,15 @@
         status.before(mailScene);
     }
     let sending = false;
-    let completing = false;
-    let submitTimer;
     form.addEventListener('submit', (event) => {
-        if (completing) return;
+        if (event.defaultPrevented) return;
         if (sending) { event.preventDefault(); return; }
-        // Keep native validation, CSRF fields and the normal server redirect.
-        // The short pause lets the paint animation finish before navigation.
-        event.preventDefault();
-        const submitter = event.submitter;
+        // Let the browser send the request while the animation plays.
         sending = true;
         panel.classList.add('client-auth-sending');
         form.setAttribute('aria-busy', 'true');
         button.disabled = true;
-        status.textContent = form.querySelector('[name="code"]')
+        status.textContent = codeInput
             ? 'Checking your code…' : 'Sending your verification code…';
         if (!reducedMotion.matches) {
             const panelBounds = panel.getBoundingClientRect();
@@ -197,23 +192,8 @@
                 drop.addEventListener('animationend', () => drop.remove(), {once: true});
             }
         }
-        submitTimer = window.setTimeout(() => {
-            completing = true;
-            button.disabled = false;
-            try {
-                form.requestSubmit(submitter || button);
-            } finally {
-                completing = false;
-                sending = false;
-                panel.classList.remove('client-auth-sending');
-                form.removeAttribute('aria-busy');
-                status.textContent = '';
-            }
-        }, reducedMotion.matches ? 0 : codeInput ? 1600 : 4000);
     });
     window.addEventListener('pageshow', () => {
-        window.clearTimeout(submitTimer);
-        completing = false;
         sending = false;
         panel.classList.remove('client-auth-sending');
         form.removeAttribute('aria-busy');

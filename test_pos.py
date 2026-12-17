@@ -240,13 +240,17 @@ class PosTest(unittest.TestCase):
         card.status='Paid';card.transaction_code='HISTORY-CARD';main.db.session.commit()
         self.create('Card',sale_token='c'*24)
         pending=main.PosSale.query.filter_by(status='Ready').one()
+        event = main.Event(name='Past fair', event_date=datetime.now(ZoneInfo('Europe/London')).date() - timedelta(days=7), status='Archived')
+        main.db.session.add(event)
+        main.db.session.flush()
+        card.trading_event_id = pending.trading_event_id = event.id
         pending.status='Awaiting verification';main.db.session.commit()
         page=self.admin.get('/admin/pos').get_data(as_text=True)
         self.assertIn('data-payment-method="Cash"',page)
         self.assertIn('data-payment-method="Card"',page)
         self.assertIn('All payments (cash and card)',page)
-        self.assertIn('Card payments waiting for confirmation',page)
-        self.assertIn(f'Sale #{pending.id} &middot;',page)
+        self.assertIn('1 card payment awaiting confirmation',page)
+        self.assertIn(f'/admin/pos/sales/{pending.id}?review=1',page)
         paid_list=page.split('aria-label="Sale history records">',1)[1].split('</ul>',1)[0]
         self.assertIn(f'Sale #{cash.id}',paid_list)
         self.assertIn(f'Sale #{card.id}',paid_list)
@@ -254,11 +258,22 @@ class PosTest(unittest.TestCase):
         cash_only=self.admin.get('/admin/pos?history_method=Cash').data
         self.assertIn(b'data-payment-method="Cash"',cash_only)
         self.assertNotIn(b'data-payment-method="Card"',cash_only)
-        self.assertNotIn(b'Card payments waiting for confirmation',cash_only)
+        self.assertIn(b'1 card payment awaiting confirmation',cash_only)
         card_only=self.admin.get('/admin/pos?history_method=Card').data
         self.assertIn(b'data-payment-method="Card"',card_only)
         self.assertNotIn(b'data-payment-method="Cash"',card_only)
-        self.assertIn(b'Card payments waiting for confirmation',card_only)
+        by_event = self.admin.get(f'/admin/pos?history_event={event.id}').get_data(as_text=True)
+        event_list = by_event.split('aria-label="Sale history records">', 1)[1].split('</ul>', 1)[0]
+        self.assertIn('Past fair', event_list)
+        self.assertIn(f'Sale #{card.id}', event_list)
+        self.assertNotIn(f'Sale #{cash.id}', event_list)
+        unallocated = self.admin.get('/admin/pos?history_event=unallocated').get_data(as_text=True)
+        daily_list = unallocated.split('aria-label="Sale history records">', 1)[1].split('</ul>', 1)[0]
+        self.assertIn(f'Sale #{cash.id}', daily_list)
+        self.assertNotIn(f'Sale #{card.id}', daily_list)
+        review_check = self.admin.post(f'/admin/pos/sales/{card.id}/verify?review=1',
+            data={'csrf_token': 'admin-token'}, headers={'Accept': 'application/json'})
+        self.assertEqual(review_check.json, {'status': 'Paid', 'next_url': f'/admin/pos/sales/{card.id}'})
 
     def test_missing_configuration_does_not_create_card_sale(self):
         with patch.dict(os.environ, SUMUP_POS_AFFILIATE_KEY=''):

@@ -9,6 +9,25 @@
   <p><a class="btn primary" href="{{ url_for('pos_booking_extra_time') }}">Add booking time</a></p>
         {% if trading_events %}<div class="pos-trading-event"><label for="pos-trading-event">Till event</label><select id="pos-trading-event" name="pos_event_id" form="pos-checkout" data-save-url="{{ url_for('pos_till_event') }}"><option value="" {% if not till_event_id %}selected{% endif %}>Unallocated / daily till</option>{% for event in trading_events %}<option value="{{ event.id }}" data-loyalty-eligible="{{ 'true' if event.id in loyalty_events|map(attribute='id')|list else 'false' }}" {% if till_event_id == event.id|string %}selected{% endif %}>{{ event.name }}</option>{% endfor %}</select><small>Linked to this till for all new sales. Loyalty is included for eligible public events.</small><p id="pos-till-event-status" role="status"></p></div>{% endif %}
   {% if timed_out_sale %}<p class="pos-notice" role="status">Card checkout timed out. If the customer paid on the reader, <a href="{{ url_for('pos_sale', sale_id=timed_out_sale.id) }}">check the payment with SumUp</a> before charging again.</p>{% endif %}
+  {% if pending_page.total %}
+  <details class="pos-notice" id="pos-pending-cards"{% if pending_page.page > 1 or request.args.get('pending_page') %} open{% endif %}>
+    <summary>{{ pending_page.total }} card payment{{ 's' if pending_page.total != 1 else '' }} awaiting confirmation</summary>
+    {% if automatic_card_checks %}
+    <p>The till checks pending payments with SumUp automatically.</p>
+    <form method="post" action="{{ url_for('pos_check_pending_cards') }}">
+      <input type="hidden" name="csrf_token" value="{{ session.client_csrf }}">
+      <button type="submit">Check all pending payments</button>
+      <a href="{{ url_for('pos_home', pending_page=pending_page.page, _anchor='pos-pending-cards') }}">Refresh results</a>
+    </form>
+    {% endif %}
+    <p>Open a sale to check it individually. If the customer already tapped, confirm the outcome before charging again.</p>
+    <ul>{% for sale in pending_page.items %}
+      <li><a href="{{ url_for('pos_sale', sale_id=sale.id, review=1) }}">Check sale #{{ sale.id }} &middot; &pound;{{ '%.2f'|format(sale.amount) }}</a> &middot; {{ event_names.get(sale.trading_event_id, 'Unallocated') }} &middot; {{ sale.created_at|pos_timestamp }}</li>
+    {% else %}<li>No pending payments on this page.</li>{% endfor %}</ul>
+    {% if pending_page.page > 1 %}<a href="{{ url_for('pos_home', pending_page=1, _anchor='pos-pending-cards') }}">Most recent</a>{% endif %}
+    {% if pending_page.has_next %}<a href="{{ url_for('pos_home', pending_page=pending_page.next_num, _anchor='pos-pending-cards') }}">Older payments</a>{% endif %}
+  </details>
+  {% endif %}
   {% set messages = get_flashed_messages() %}
   {% if not (pos_manager and library_open) %}{% for message in messages %}<p role="alert" class="pos-notice">{{ message }}</p>{% endfor %}{% endif %}
   <div class="pos-till-layout"><div class="pos-browse">
@@ -136,17 +155,20 @@
       </dialog>{% endif %}
     </section>
   </div>
-  <details class="panel pos-history-folder" id="pos-history" {% if sale_q or history_waiver or history_method or sales_page.page > 1 %}open{% endif %}>
+  <details class="panel pos-history-folder" id="pos-history" {% if sale_q or history_waiver or history_method or history_event or sales_page.page > 1 %}open{% endif %}>
     <summary><h2>Sale history</h2><span>{{ sales_page.total }} sales &middot; Open to search and view{% if pos_manager and pending_loyalty_reviews %} &middot; {{ pending_loyalty_reviews|length }} loyalty reviews{% endif %}</span></summary>
     {% if pos_manager and pending_loyalty_reviews %}<div class="pos-review-queue"><strong>Refund loyalty reviews awaiting a manager</strong>{% for refund in pending_loyalty_reviews %}<p><a href="{{ url_for('pos_sale',sale_id=refund.sale_id,_anchor='refund-' ~ refund.id) }}">Refund #{{ refund.id }} &middot; Sale #{{ refund.sale_id }} &middot; &pound;{{ '%.2f'|format(refund.amount) }}</a></p>{% endfor %}</div>{% endif %}
     <div class="pos-history-content"><p>Cash sales and verified card payments appear together, including refunds. Card sales enter this list after SumUp confirms payment. Search sale number, transaction reference, waiver reference, account email, adult or participant name.</p>
     {% if pos_manager %}<p><a class="btn" href="{{ url_for('pos_cash_accounting') }}">Cash accounting export</a> <a href="{{ url_for('pos_cash_export') }}">Raw cash sales CSV</a></p>{% endif %}
-    <form method="get" action="{{ url_for('pos_home', _anchor='pos-history') }}" class="pos-history-search"><label for="pos-history-method">Payment type</label><select id="pos-history-method" name="history_method">{% for value,label in [('','All payments (cash and card)'),('Cash','Cash'),('Card','Card'),('Loyalty','Loyalty')] %}<option value="{{ value }}" {% if history_method == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><label for="pos-sale-query">Find a sale</label><div class="pos-search-row"><input id="pos-sale-query" name="sale_q" type="search" value="{{ sale_q }}" maxlength="150"><button>Search sales</button></div>{% if history_waiver %}<input type="hidden" name="history_waiver" value="{{ history_waiver }}"><p>Showing sales for waiver #{{ history_waiver }}.</p>{% endif %}<a href="{{ url_for('pos_home', _anchor='pos-history') }}">Show all sales</a></form>
-    {% if pending_cards %}<section class="pos-notice" aria-labelledby="pos-pending-card-heading"><h3 id="pos-pending-card-heading">Card payments waiting for confirmation</h3><p>The till checks these payments with SumUp automatically. The sales totals include only confirmed payments.</p><ul>{% for sale in pending_cards %}<li><a href="{{ url_for('pos_sale', sale_id=sale.id) }}">Sale #{{ sale.id }} &middot; &pound;{{ '%.2f'|format(sale.amount) }} &middot; Check card payment</a> <span class="pos-method-badge" data-payment-method="Pending">Pending confirmation</span></li>{% endfor %}</ul></section>{% endif %}
+    <form method="get" action="{{ url_for('pos_home', _anchor='pos-history') }}" class="pos-history-search"><label for="pos-history-method">Payment type</label><select id="pos-history-method" name="history_method">{% for value,label in [('','All payments (cash and card)'),('Cash','Cash'),('Card','Card'),('Loyalty','Loyalty')] %}<option value="{{ value }}" {% if history_method == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><label for="pos-history-event">Event</label><select id="pos-history-event" name="history_event">
+      <option value="">All events</option>
+      <option value="unallocated" {% if history_event == 'unallocated' %}selected{% endif %}>Unallocated / daily till</option>
+      {% for event in history_events %}<option value="{{ event.id }}" {% if history_event == event.id|string %}selected{% endif %}>{{ event.name }}{% if event.event_date %} &middot; {{ event.event_date.strftime('%d %b %Y') }}{% endif %}</option>{% endfor %}
+    </select><label for="pos-sale-query">Find a sale</label><div class="pos-search-row"><input id="pos-sale-query" name="sale_q" type="search" value="{{ sale_q }}" maxlength="150"><button>Search sales</button></div>{% if history_waiver %}<input type="hidden" name="history_waiver" value="{{ history_waiver }}"><p>Showing sales for waiver #{{ history_waiver }}.</p>{% endif %}<a href="{{ url_for('pos_home', _anchor='pos-history') }}">Show all sales</a></form>
     <ul class="pos-history-list" tabindex="0" aria-label="Sale history records">
       {% for sale in sales %}<li>
         <div class="pos-history-row"><a href="{{ url_for('pos_sale', sale_id=sale.id) }}">Sale #{{ sale.id }}</a><strong>&pound;{{ '%.2f'|format(sale.amount) }}</strong></div>
-        <p><span class="pos-method-badge" data-payment-method="{{ sale.method }}">{{ sale.method }}{{ ' · SumUp verified' if sale.method == 'Card' else '' }}</span></p><p>{{ sale.staff_name or 'Older sale' }} &middot; {{ sale.created_at|pos_timestamp }} &middot; {{ sale.method }} &middot; {{ sale.status }}</p>
+        <p><span class="pos-method-badge" data-payment-method="{{ sale.method }}">{{ sale.method }}{{ ' · SumUp verified' if sale.method == 'Card' else '' }}</span></p><p><a href="{{ url_for('pos_home', history_event=sale.trading_event_id or 'unallocated', _anchor='pos-history') }}">{{ event_names.get(sale.trading_event_id, 'Unallocated / daily till') }}</a> &middot; {{ sale.staff_name or 'Older sale' }} &middot; {{ sale.created_at|pos_timestamp }} &middot; {{ sale.method }} &middot; {{ sale.status }}</p>
         <p>{% if sale.waiver_id %}<a href="{{ url_for('pos_waiver_detail' if session.get('pos_staff_id') else 'admin_waiver_detail', waiver_id=sale.waiver_id) }}">{{ sale.customer_label or ('Waiver #' ~ sale.waiver_id) }}</a>{% else %}Unlinked sale{% endif %}{% if sale.participant_name %} &middot; {{ sale.participant_name }}{% endif %}</p>
         {% if sale.selected_participants %}<p>Being painted: {% for person in sale.selected_participants %}{{ person.name }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}{% if sale.cash_tender is not none %}<p>Cash received &pound;{{ '%.2f'|format(sale.cash_tender) }} &middot; Change &pound;{{ '%.2f'|format(sale.change_due) }}</p>{% endif %}
         {% if sale.refunded_total %}<p><span class="pos-method-badge" data-payment-method="Refund">Refunded</span> &pound;{{ '%.2f'|format(sale.refunded_total) }} &middot; Net &pound;{{ '%.2f'|format(sale.amount-sale.refunded_total) }}</p>{% endif %}{% if sale.paid_at %}<p>Paid: {{ sale.paid_at|pos_timestamp }}</p>{% endif %}
@@ -155,7 +177,7 @@
         {% if sale.receipt_email %}<p>Receipt: {{ sale.receipt_status }}</p>{% endif %}
       </li>{% else %}<li>No sales found.</li>{% endfor %}
     </ul>
-    <div class="pos-history-pagination"><span>{{ sales_page.total }} sales · Page {{ sales_page.page }} of {{ sales_page.pages or 1 }}</span>{% if sales_page.has_prev %}<a class="btn" href="{{ url_for('pos_home', sale_q=sale_q, history_waiver=history_waiver, history_method=history_method, sales_page=sales_page.prev_num, _anchor='pos-history') }}">Previous</a>{% endif %}{% if sales_page.has_next %}<a class="btn" href="{{ url_for('pos_home', sale_q=sale_q, history_waiver=history_waiver, history_method=history_method, sales_page=sales_page.next_num, _anchor='pos-history') }}">Next</a>{% endif %}</div></div>
+    <div class="pos-history-pagination"><span>{{ sales_page.total }} sales · Page {{ sales_page.page }} of {{ sales_page.pages or 1 }}</span>{% if sales_page.has_prev %}<a class="btn" href="{{ url_for('pos_home', sale_q=sale_q, history_waiver=history_waiver, history_method=history_method, history_event=history_event, sales_page=sales_page.prev_num, _anchor='pos-history') }}">Previous</a>{% endif %}{% if sales_page.has_next %}<a class="btn" href="{{ url_for('pos_home', sale_q=sale_q, history_waiver=history_waiver, history_method=history_method, history_event=history_event, sales_page=sales_page.next_num, _anchor='pos-history') }}">Next</a>{% endif %}</div></div>
   </details>
   </div>
     <section class="panel pos-sale-panel" id="pos-basket-panel" aria-labelledby="pos-basket-title"><p id="pos-connection" role="status" data-check-url="{{ url_for('pos_connection') }}">Connection not checked yet</p><div class="pos-basket-heading"><h2 id="pos-basket-title" tabindex="-1">Basket</h2>

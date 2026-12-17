@@ -556,6 +556,21 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         search_context = waiver_search_context()
         sale_query = request.args.get('sale_q', '').strip()[:150]
         history = Sale.query
+        event_model = ledger.Event if ledger else loyalty.Event if loyalty else None
+        history_events = []
+        if event_model is not None:
+            history_events = event_model.query.filter(event_model.id.in_(
+                db.session.query(Sale.trading_event_id).filter(Sale.trading_event_id.is_not(None))
+            )).order_by(event_model.event_date.desc(), event_model.name, event_model.id).all()
+        event_names = {event.id: event.name for event in history_events}
+        history_event = request.args.get('history_event', '')
+        if history_event == 'unallocated':
+            history = history.filter(Sale.trading_event_id.is_(None))
+        else:
+            event_id = request.args.get('history_event', type=int)
+            history_event = str(event_id) if event_id in event_names else ''
+            if history_event:
+                history = history.filter_by(trading_event_id=event_id)
         history_method = request.args.get('history_method', '')
         if history_method not in ('Cash', 'Card', 'Loyalty'):
             history_method = ''
@@ -573,7 +588,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         history_waiver = request.args.get('history_waiver', type=int)
         if history_waiver:
             history = history.filter_by(waiver_id=history_waiver)
-        pending_cards = history.filter_by(method='Card', status='Awaiting verification').order_by(Sale.id.desc()).limit(25).all()
+        pending_page = Sale.query.filter_by(method='Card', status='Awaiting verification').order_by(
+            Sale.id.desc()).paginate(page=max(1, request.args.get('pending_page', 1, type=int)), per_page=25, error_out=False)
         sales_page = history.filter_by(status='Paid').order_by(Sale.id.desc()).paginate(page=max(1, request.args.get('sales_page', 1, type=int)), per_page=25, error_out=False)
         completed = db.session.get(Sale, request.args.get('completed', type=int)) if request.args.get('completed', type=int) else None
         if completed and (completed.method not in ('Cash', 'Loyalty') or completed.status != 'Paid'):
@@ -600,7 +616,10 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             configured=configured(),card_settings=card_settings(),
             library_open=request.args.get('manage') == '1', sale_token=secrets.token_urlsafe(24),
             sales=sales_page.items, sales_page=sales_page, sale_q=sale_query,
-            history_waiver=history_waiver, history_method=history_method, pending_cards=pending_cards, completed_sale=completed, timed_out_sale=timed_out)
+            history_waiver=history_waiver, history_method=history_method, history_event=history_event,
+            history_events=history_events, event_names=event_names, pending_page=pending_page,
+            completed_sale=completed, timed_out_sale=timed_out,
+            automatic_card_checks=background_verification_enabled())
 
     @app.post('/admin/pos/till-event')
     @admin_required
@@ -993,8 +1012,10 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if time_left == 0 and sale.status == 'Ready':
             return redirect(url_for('pos_home'))
         from pos_finances import refund_lines
+        event_model = ledger.Event if ledger else loyalty.Event if loyalty else None
+        sale_event = db.session.get(event_model, sale.trading_event_id) if event_model is not None and sale.trading_event_id else None
         return render_template('pos_sale.html', sale=sale, items=json.loads(sale.items_json),
-            payment_time_left=time_left,
+            sale_event=sale_event, payment_time_left=None if request.args.get('review') == '1' else time_left,
             refund_items=refund_lines(sale), refund_token=secrets.token_urlsafe(24),
             refund_blocked=any(row.status in ('Processing','Awaiting verification') for row in sale.refunds),
             waiver=db.session.get(Waiver, sale.waiver_id) if sale.waiver_id else None, payment_uri=None)
@@ -1059,9 +1080,10 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         sale = db.get_or_404(Sale, sale_id)
         automatic = request.accept_mimetypes.best == 'application/json'
         def result():
+            confirmed = 1 if sale.status == 'Paid' and request.args.get('review') != '1' else None
             if automatic:
-                return jsonify(status=sale.status, next_url=url_for('pos_sale', sale_id=sale.id, confirmed=1) if sale.status == 'Paid' else None)
-            return redirect(url_for('pos_sale', sale_id=sale.id, confirmed=1 if sale.status == 'Paid' else None))
+                return jsonify(status=sale.status, next_url=url_for('pos_sale', sale_id=sale.id, confirmed=confirmed) if sale.status == 'Paid' else None)
+            return redirect(url_for('pos_sale', sale_id=sale.id, confirmed=confirmed))
         if sale.method != 'Card' or sale.status == 'Ready':
             abort(409)
         if sale.status == 'Awaiting verification':
@@ -1079,12 +1101,35 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         send_receipt(sale)
         return result()
 
+    def background_verification_enabled():
+        return bool(os.getenv('SUMUP_API_KEY')) and os.getenv(
+            'POS_BACKGROUND_VERIFICATION', 'true').lower() not in ('false', '0')
+
+    def pending_reader_payments():
+        return Sale.query.filter_by(method='Card', status='Awaiting verification').filter(Sale.merchant != '')
+
+    @app.post('/admin/pos/check-pending-cards')
+    @admin_required
+    def pos_check_pending_cards():
+        check()
+        if background_verification_enabled():
+            pending = pending_reader_payments()
+            # Leave time for any lookup already claimed by a worker to finish.
+            retry_by = datetime.utcnow() + timedelta(seconds=15)
+            pending.filter(Sale.next_verification_at > retry_by).update(
+                {'next_verification_at': retry_by}, synchronize_session=False)
+            db.session.commit()
+            flash('SumUp checks are queued for all pending card payments. Refresh to see the latest results.')
+        else:
+            flash('Automatic SumUp checks are unavailable. Open a pending sale to check it individually.')
+        return redirect(url_for('pos_home', pending_page=1, _anchor='pos-pending-cards'))
+
     def verify_pending_cards():
         if not os.getenv('SUMUP_API_KEY'):
             return None
         report = dict(checked=0, recorded=0, errors=[])
         now = datetime.utcnow()
-        pending = Sale.query.filter_by(method='Card', status='Awaiting verification').filter(Sale.merchant != '')
+        pending = pending_reader_payments()
         due = pending.filter(or_(Sale.next_verification_at.is_(None), Sale.next_verification_at <= now))
         batch = due.order_by(func.coalesce(Sale.next_verification_at, Sale.created_at), Sale.id).with_entities(Sale.id, Sale.created_at).limit(5).all()
         for sale_id, created_at in batch:
@@ -1137,8 +1182,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     @app.before_request
     def start_pos_verification_worker():
         nonlocal worker_started
-        if (worker_started or app.testing or not os.getenv('SUMUP_API_KEY')
-                or os.getenv('POS_BACKGROUND_VERIFICATION', 'true').lower() in ('false', '0')
+        if (worker_started or app.testing or not background_verification_enabled()
                 or db.engine.url.database in (None, '', ':memory:')):
             return
         with worker_lock:

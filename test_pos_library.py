@@ -1494,6 +1494,23 @@ class PosLibraryTest(unittest.TestCase):
         self.assertEqual(unresolved.status, 'Awaiting verification')
         self.assertGreater(unresolved.next_verification_at, datetime.utcnow())
 
+    def test_bulk_card_check_brings_forward_pending_reader_payments(self):
+        later = datetime.utcnow() + timedelta(hours=1)
+        pending = self.Sale(reference='POS-pending', method='Card', status='Awaiting verification',
+            amount=Decimal('7.50'), items_json='[]', merchant='MERCHANT', next_verification_at=later)
+        paid = self.Sale(reference='POS-paid', method='Card', status='Paid',
+            amount=Decimal('7.50'), items_json='[]', merchant='MERCHANT', next_verification_at=later)
+        self.db.session.add_all([pending, paid])
+        self.db.session.commit()
+        path = '/admin/pos/check-pending-cards'
+        with patch.dict(os.environ, SUMUP_API_KEY='test', POS_BACKGROUND_VERIFICATION='true'):
+            self.assertEqual(self.client.post(path).status_code, 400)
+            response = self.client.post(path, data={'csrf_token': 'token'})
+        self.assertEqual(response.status_code, 302)
+        self.assertLess(pending.next_verification_at, later)
+        self.assertEqual(pending.status, 'Awaiting verification')
+        self.assertEqual(paid.next_verification_at, later)
+
     def test_waiver_participant_history_and_snapshot(self):
         waiver = self.Waiver(waiver_reference='WAIVER-123', responsible_first_name='Taylor', responsible_last_name='Green',
             responsible_email='taylor@example.com', expiry_date=datetime.utcnow()+timedelta(days=30))

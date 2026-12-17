@@ -2,23 +2,27 @@
 {% block title %}Admin sign-in | CL Paints{% endblock %}
 {% block body %}
 {% set use_passkey = passkeys_enabled and request.endpoint == 'admin_login' %}
-<main id="portal-main" tabindex="-1" class="home">
-    <section class="panel" style="width:min(420px,100%)">
-        <h1>Admin sign-in</h1>
-        {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<main id="portal-main" tabindex="-1" class="login-screen admin-signin">
+    <section class="login-panel" aria-labelledby="staff-signin-title">
+        <header class="login-heading">
+            <img class="admin-signin-logo" src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="CL Paints" width="72" height="72">
+            <h1 id="staff-signin-title">{{ 'Admin sign-in' if request.endpoint == 'admin_login' else 'Till sign-in' }}</h1>
+        </header>
+        {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
         {% if use_passkey %}
             {% from '_passkey_button.html' import passkey_button with context %}
             {{ passkey_button('work') }}
             <details data-passkey-alternative{% if error %} open{% endif %}>
                 <summary>Use staff PIN</summary>
         {% endif %}
-        <form method="post" class="client-form">
+        <form method="post" class="login-form">
             <input type="hidden" name="csrf_token" value="{{ csrf }}">
-            <label>Staff PIN<input type="password" name="pin" inputmode="numeric" pattern="[0-9]+" maxlength="256" autocomplete="off" required{% if not use_passkey %} autofocus{% endif %}></label>
-            <button class="btn primary">Sign in</button>
+            <label for="staff-pin">Staff PIN</label>
+            <input type="password" id="staff-pin" name="pin" inputmode="numeric" pattern="[0-9]+" maxlength="256" autocomplete="off" required>
+            <button type="submit" class="btn login-submit">Sign in</button>
         </form>
         {% if use_passkey %}</details>{% endif %}
-        {% if owner_login_url %}<p><a href="{{ owner_login_url }}">Use owner password</a></p>{% endif %}
+        {% if owner_login_url %}<a class="admin-signin-switch" href="{{ owner_login_url }}">Owner sign-in</a>{% endif %}
     </section>
 </main>
 {% endblock %}

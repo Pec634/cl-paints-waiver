@@ -17,6 +17,7 @@
     {% elif sale.status == 'Ready' %}<strong>Open the CL Paints POS Android app</strong><p>Use the Android app to take card payments with your Solo Lite.</p>
     {% else %}<strong>Checking card payment</strong><p>The till checks SumUp automatically. Confirm the outcome before attempting another payment.</p>{% endif %}
   </section>
+  {% if sale_event %}<p>Event <a href="{{ url_for('pos_home', history_event=sale_event.id, _anchor='pos-history') }}">{{ sale_event.name }}</a></p>{% endif %}
   {% if sale.booking_extension %}
     {% set extension = sale.booking_extension %}
     {% set booking = extension_booking(sale) %}
@@ -39,7 +40,7 @@
   {% for category, message in get_flashed_messages(with_categories=true) %}<p role="alert" class="pos-notice">{{ message }}</p>{% endfor %}
   {% if payment_time_left == 0 %}
   <section class="panel"><h2>Checkout timed out</h2><p>If the payment went through on the reader, check it with SumUp to record the completed sale.</p>
-    <form data-payment-verify method="post" action="{{ url_for('pos_verify_payment', sale_id=sale.id) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Check payment with SumUp</button></form>
+    <form data-payment-verify method="post" action="{{ url_for('pos_verify_payment', sale_id=sale.id, review=request.args.get('review')) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Check payment with SumUp</button></form>
   </section>
   {% else %}
   <section class="panel"><h2>{{ sale.status }}</h2><p>{{ sale.method }}</p><p>Sale recorded: {{ sale.created_at|pos_timestamp }}</p>{% if sale.paid_at %}<p>Payment recorded: {{ sale.paid_at|pos_timestamp }}</p>{% endif %}
@@ -58,7 +59,7 @@
       {% if payment_uri %}<p><a class="pos-pay-link" data-reader-launch{% if native_reader_auto %} data-native-auto="true"{% endif %} href="{{ payment_uri }}">Open card reader · &pound;{{ '%.2f'|format(sale.amount) }}</a></p>{% endif %}
       {% if payment_uri and 'SumUpNative/' in request.user_agent.string %}<p>On first use, sign in to SumUp and allow nearby-device permissions to connect your Solo Lite. Reader settings are under More &gt; SumUp card reader.</p>{% endif %}
       <p>The till checks SumUp as soon as the reader returns. The server keeps checking pending payments in the background.</p>
-      <form data-payment-verify method="post" action="{{ url_for('pos_verify_payment', sale_id=sale.id) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Check payment with SumUp</button></form>
+      <form data-payment-verify method="post" action="{{ url_for('pos_verify_payment', sale_id=sale.id, review=request.args.get('review')) }}"><input type="hidden" name="csrf_token" value="{{ session.client_csrf }}"><button>Check payment with SumUp</button></form>
     {% endif %}
   {% if sale.status == 'Awaiting verification' %}<p id="pos-verification-status" role="status"></p>{% endif %}</section>{% include '_pos_refunds.html' %}
   {% endif %}<p><a href="{{ url_for('pos_home') }}">Back to till / new sale</a></p>
