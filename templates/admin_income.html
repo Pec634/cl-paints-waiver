@@ -129,8 +129,9 @@
                         <tr>
                             <td>{% if row.date %}<time datetime="{{ row.date.isoformat() }}">{{ row.date.strftime('%d %b %Y') }}</time>{% else %}Undated{% endif %}</td>
                             <td>
-                                {% if row.url %}<a href="{{ row.url }}"><strong><u>{{ row.reference }}</u></strong></a>{% else %}<strong>{{ row.reference }}</strong>{% endif %}
+                                {% if row.url %}<a href="{{ row.url }}" data-income-detail="Transaction details"><strong><u>{{ row.reference }}</u></strong></a>{% else %}<strong>{{ row.reference }}</strong>{% endif %}
                                 {% if row.description %}<br><small class="muted">{{ row.description }}</small>{% endif %}
+                                {% if row.booking_id %}<br><a class="client-text-link" href="{{ url_for('admin_booking_detail', booking_id=row.booking_id) }}" data-income-detail="Booking details">View booking{% if row.client_name %} for {{ row.client_name }}{% endif %}</a>{% endif %}
                                 {% if row.reconcile_url %}<br><a class="btn" href="{{ row.reconcile_url }}">Add payment date</a>{% endif %}
                             </td>
                             <td>{{ row.source }}</td>
@@ -154,6 +155,16 @@
             {% endif %}
             <p class="report-note">Totals use recorded transaction dates and include expenditure imported into the portal.</p>
         </section>
+        {% if rows %}
+        <dialog class="income-detail-dialog" aria-labelledby="income-detail-title">
+            <header>
+                <h2 id="income-detail-title">Income record details</h2>
+                <form method="dialog"><button class="btn" autofocus>Close</button></form>
+            </header>
+            <iframe title="Income record details" sandbox="allow-same-origin allow-scripts" data-income-detail-frame></iframe>
+        </dialog>
+        <script src="{{ url_for('static', filename='income-details.js') }}" defer></script>
+        {% endif %}
         {% endif %}
     </main>
 </div>

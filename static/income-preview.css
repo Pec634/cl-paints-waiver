@@ -1,0 +1,35 @@
+html.income-detail-embedded {
+    color-scheme: light;
+    background: #fff;
+    color: #222;
+    font: 15px/1.45 system-ui, sans-serif;
+}
+.income-detail-embedded body { margin: 0; overflow-wrap: anywhere; }
+.income-detail-embedded main { padding: 16px; }
+.income-detail-embedded h1,
+.income-detail-embedded h2,
+.income-detail-embedded h3 { margin: 0 0 8px; line-height: 1.3; }
+.income-detail-embedded h1 { font-size: 1.3rem; }
+.income-detail-embedded h2 { font-size: 1.1rem; }
+.income-detail-embedded h3 { font-size: 1rem; }
+.income-detail-embedded p { margin: 0 0 8px; }
+.income-detail-embedded :is(.panel, .client-record, .pos-refund-record) + :is(.panel, .client-record, .pos-refund-record) {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #ddd;
+}
+.income-detail-embedded .pos-total { font-weight: 700; }
+.income-booking-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 16px 24px;
+    margin-top: 16px;
+}
+.income-booking-payment { margin-top: 16px; padding-top: 12px; border-top: 1px solid #ddd; }
+.income-preview-address { white-space: pre-line; }
+.income-detail-embedded img { max-width: 100%; height: auto; }
+.income-detail-embedded pre { white-space: pre-wrap; }
+.income-detail-embedded table { width: 100%; border-collapse: collapse; }
+.income-detail-embedded :is(th, td) { padding: 6px; text-align: left; border-bottom: 1px solid #ddd; }
+.income-detail-embedded .admin > aside,
+.income-detail-embedded :is(nav, form, button, a.btn, [data-income-detail-hide]) { display: none !important; }

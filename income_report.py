@@ -362,7 +362,14 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
                     voided_by=app.config.get('ADMIN_EMAIL') or 'CL Paints admin', void_reason=reason))
                 db.session.commit()
                 return redirect(url_for('admin_income_receipt', receipt_id=receipt_id))
+        source_url = None
+        if record.order_id and record.source in retail_models:
+            order = db.session.get(retail_models[record.source], record.order_id)
+            if order and record.source == 'creates':
+                source_url = url_for('creates_order', order_id=order.id)
+            elif order:
+                source_url = url_for('admin_moodboard_orders', event_id=order.event_id, _anchor=f'order-{order.id}')
         response = make_response(render_template('admin_income_receipt.html', csrf=csrf, error=error, record=record,
-            source=SOURCES[record.source], kind=KINDS[record.kind]), 400 if error else 200)
+            source=SOURCES[record.source], kind=KINDS[record.kind], source_url=source_url), 400 if error else 200)
         response.cache_control.no_store = True
         return response

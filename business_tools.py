@@ -255,6 +255,17 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
     @app.route('/admin/bookings/<int:booking_id>/payments', methods=['GET','POST'])
     @admin_required
     def admin_payments(booking_id):
+        if request.method == 'GET' and request.args.get('income_detail') == '1':
+            booking = db.get_or_404(Booking, booking_id)
+            entries = Entry.query.filter_by(booking_id=booking.id)
+            if 'payment_entry' in request.args:
+                entries = [entries.filter_by(id=request.args.get('payment_entry', type=int)).first_or_404()]
+            else:
+                entries = entries.order_by(Entry.paid_date.desc(), Entry.id.desc()).all()
+            response = app.make_response(render_template('admin_income_booking_payment.html',
+                booking=booking, entries=entries, events=schedule(booking)))
+            response.cache_control.no_store = True
+            return response
         booking = Booking.query.filter_by(id=booking_id).with_for_update().first_or_404()
         if request.method == 'POST':
             check()

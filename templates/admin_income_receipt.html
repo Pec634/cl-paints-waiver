@@ -16,8 +16,9 @@
             <p>{{ record.paid_date.strftime('%d %b %Y') }} · {{ record.method }}</p>
             <p>{{ record.description }}</p>
             <p>Recorded by {{ record.recorded_by }} on {{ record.recorded_at.strftime('%d %b %Y') }}.</p>
+            {% if source_url %}<a class="btn" href="{{ source_url }}">View source order</a>{% endif %}
         </section>
-        <section class="panel">
+        <section class="panel"{% if not record.voided_at %} data-income-detail-hide{% endif %}>
             {% if record.voided_at %}
             <h2>Voided record</h2>
             <p>{{ record.void_reason }}</p>

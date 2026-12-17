@@ -66,7 +66,9 @@ def _booking_rows(db, Booking, Entry, start, end):
             label = 'Booking'
         reference = f'{booking.public_reference} / {entry.id}'
         yield _row(entry.paid_date, 'booking', entry.kind, entry.method, reference,
-                   f'{label} {entry.kind}', entry.amount, url_for('admin_payments', booking_id=booking.id))
+                   f'{label} {entry.kind}', entry.amount,
+                   url_for('admin_payments', booking_id=booking.id, payment_entry=entry.id, _anchor=f'payment-{entry.id}'),
+                   booking_id=booking.id, client_name=f'{booking.first_name} {booking.last_name}')
 
 
 def _pos_rows(db, Booking, Sale, Refund, start, end):
@@ -76,15 +78,18 @@ def _pos_rows(db, Booking, Sale, Refund, start, end):
         description = f'SumUp transaction {sale.transaction_code}' if sale.transaction_code else 'Till sale'
         if sale.booking_extension:
             booking = db.session.get(Booking, sale.booking_id)
-            description = f'Extra time · {booking.public_reference} · {description}'
+            if booking:
+                description = f'Extra time · {booking.public_reference} · {description}'
         yield _row(_uk_date(sale.paid_at or sale.created_at), 'pos', 'payment', sale.method,
-                   sale.reference, description, sale.amount, url_for('pos_sale', sale_id=sale.id))
+                   sale.reference, description, sale.amount, url_for('pos_sale', sale_id=sale.id),
+                   booking_id=sale.booking_id)
 
     refunds = db.session.query(Refund, Sale).join(Sale, Sale.id == Refund.sale_id).filter(
         Refund.status == 'Refunded', Refund.amount > 0)
     for refund, sale in _datetime_range(refunds, Refund.completed_at, start, end, include_undated=True):
         yield _row(_uk_date(refund.completed_at), 'pos', 'refund', refund.method, f'REF-{refund.id}',
-                   f'Till refund for {sale.reference}', refund.amount, url_for('pos_sale', sale_id=sale.id))
+                   f'Till refund for {sale.reference}', refund.amount,
+                   url_for('pos_sale', sale_id=sale.id, _anchor=f'refund-{refund.id}'), booking_id=sale.booking_id)
 
 
 def _cashup_rows(db, Booking, Cashup, start, end):
@@ -107,7 +112,8 @@ def _cashup_rows(db, Booking, Cashup, start, end):
         for field, kind, method, description in CASHUP_FIELDS:
             amount = money(values.get(field, '0'))
             if amount:
-                yield _row(day, 'cashup', kind, method, reference, description, amount, url)
+                yield _row(day, 'cashup', kind, method, reference, description, amount, url,
+                           booking_id=booking.id, client_name=f'{booking.first_name} {booking.last_name}')
 
 
 def _creates_rows(Creates, start, end):
@@ -124,7 +130,8 @@ def _moodboard_rows(Moodboard, start, end):
     for order in _date_range(orders, Moodboard.paid_date, start, end, include_undated=True):
         yield _row(order.paid_date, 'moodboard', 'payment', 'Card', f'MB-{order.id}',
                    'Moodboard order receipt', order.amount,
-                   url_for('admin_moodboard_orders', event_id=order.event_id), entity_id=order.id)
+                   url_for('admin_moodboard_orders', event_id=order.event_id, _anchor=f'order-{order.id}'),
+                   entity_id=order.id)
 
 
 def load_sources(db, Booking, Entry, Sale, Refund, Cashup, Creates, Moodboard, start, end, source):

@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}Booking payment | CL Paints{% endblock %}
+{% block body %}
+<main id="portal-main">
+    <h1>Booking {{ booking.public_reference }}</h1>
+    <div class="income-booking-details">
+        <section aria-labelledby="income-client-heading">
+            <h2 id="income-client-heading">Client details</h2>
+            <p><strong>{{ booking.first_name }} {{ booking.last_name }}</strong></p>
+            {% if booking.business_name %}<p>{{ booking.business_name }}</p>{% endif %}
+            {% if booking.email %}<p>{{ booking.email }}</p>{% endif %}
+            {% if booking.phone %}<p>{{ booking.phone }}</p>{% endif %}
+            {% if booking.client_address %}<p class="income-preview-address">{{ booking.client_address }}</p>{% endif %}
+        </section>
+        <section aria-labelledby="income-booking-heading">
+            <h2 id="income-booking-heading">Booking details</h2>
+            <p>{{ booking.event_type }} &middot; {{ booking.status }}</p>
+            {% for event in events %}
+            <p>{{ event.date }}{% if event.start_time and event.finish_time %} &middot; {{ event.start_time }}&ndash;{{ event.finish_time }}{% endif %}</p>
+            {% if event.event_address %}<p class="income-preview-address">{{ event.event_address }}</p>{% endif %}
+            {% endfor %}
+        </section>
+    </div>
+    <section class="income-booking-payment" aria-labelledby="income-payment-heading">
+        <h2 id="income-payment-heading">Payment details</h2>
+        {% for entry in entries %}
+        <article class="client-record">
+            <p><strong>{{ entry.kind|capitalize }} &middot; &pound;{{ '{:,.2f}'.format(entry.amount) }}</strong></p>
+            <p>{{ entry.paid_date.strftime('%d %b %Y') }} &middot; {{ entry.method }}</p>
+            {% if entry.note %}<p>{{ entry.note }}</p>{% endif %}
+        </article>
+        {% else %}<p>No payments recorded.</p>{% endfor %}
+    </section>
+</main>
+{% endblock %}

@@ -4,7 +4,7 @@
 <section class="panel"><h2>Event payments</h2>
 <p>New moodboard payments have been removed. These records are retained for existing payments.</p><p>Already issued SumUp payment links may still be paid until they expire. Existing payments can still be verified.</p>
 </section>
-{% for order in orders %}<article class="panel"><h2>MB-{{ order.id }} &middot; {{ 'Paid' if order.paid else 'Unconfirmed' }}</h2>
+{% for order in orders %}<article class="panel" id="order-{{ order.id }}"><h2>MB-{{ order.id }} &middot; {{ 'Paid' if order.paid else 'Unconfirmed' }}</h2>
 <p>£{{ '%.2f'|format(order.amount) }} &middot; {{ order.created_at.strftime('%d/%m/%Y %H:%M') }} UTC</p>
 {% for item in order.items %}<p>{{ item.label }} &times; {{ item.quantity }} at £{{ item.price }} each</p>{% endfor %}
 <a class="btn" href="{{ url_for('moodboard_payment', token=order.token) }}">Check payment / view confirmation</a>

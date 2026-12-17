@@ -6,7 +6,7 @@
 <div class="admin">
     {% include '_admin_sidebar.html' %}
     <main id="portal-main" tabindex="-1">
-        <p><a class="client-text-link" href="{{ url_for('admin_bookings') }}">Back to bookings</a></p>
+        <p data-income-detail-hide><a class="client-text-link" href="{{ url_for('admin_bookings') }}">Back to bookings</a></p>
         {% include '_admin_booking_notices.html' %}
         {% if booking_requests %}<section class="panel" aria-labelledby="pending-requests-title">
             <h2 id="pending-requests-title">Client requests awaiting review</h2>
