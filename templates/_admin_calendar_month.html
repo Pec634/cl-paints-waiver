@@ -6,7 +6,7 @@
       {% for label in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<strong>{{ label }}</strong>{% endfor %}
       {% for week in weeks %}{% for cell in week %}
       <div class="availability-day{{ ' outside' if not cell.in_month else '' }}{{ ' past' if cell.date < today else ' today' if cell.date == today else '' }}"{% if cell.in_month and cell.date == today %} id="calendar-today" tabindex="-1"{% endif %}>
-        <time class="calendar-day-number" datetime="{{ cell.date.isoformat() }}"{% if cell.date == today %} aria-current="date"{% endif %}>{{ cell.date.day }}</time>
+        <time class="calendar-day-number" datetime="{{ cell.date.isoformat() }}" {% if cell.date == today %}aria-current="date" {% endif %}aria-label="{{ cell.date.strftime('%A %d %B %Y') }}"><span class="calendar-grid-date">{{ cell.date.day }}</span><span class="calendar-agenda-date">{{ cell.date.strftime('%A %d %B') }}</span></time>
         {% for item in (cell["items"] if cell.in_month else []) %}
         <a class="calendar-event calendar-event--{{ status_class(item) }}"{% if item.booking and cell.date == item.start.date() %} id="calendar-booking-{{ item.booking.id }}-{{ item.day }}"{% endif %} href="#calendar-detail-{{ detail_prefix }}{{ rows.index(item) }}" data-calendar-detail="calendar-detail-{{ detail_prefix }}{{ rows.index(item) }}" aria-haspopup="dialog">
           <span class="calendar-event-time">{{ item.start.strftime('%H:%M') }}–{{ item.end.strftime('%H:%M') }}</span>
@@ -17,6 +17,7 @@
       </div>
       {% endfor %}{% endfor %}
     </div>
+  <p class="calendar-agenda-empty">No bookings or availability blocks this month.</p>
   {% if fragment %}
   {% for row in rows %}
   <details id="calendar-detail-{{ detail_prefix }}{{ loop.index0 }}" hidden>

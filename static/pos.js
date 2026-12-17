@@ -866,7 +866,9 @@
     const category=get('pos-product-category')?.value || '';
     const shortcuts=get('pos-shortcuts-only')?.checked;
     products.forEach(button => {
-      button.hidden = !button.dataset.productName.toLowerCase().includes(query) ||
+      const matches = button.dataset.productName.toLowerCase().includes(query) ||
+        (query && JSON.parse(button.dataset.variations || '[]').some(name => name.toLowerCase().includes(query)));
+      button.hidden = !matches ||
         (category && button.dataset.productCategory!==category) || (shortcuts && button.dataset.productShortcut!=='true');
       button.closest('.pos-product-entry').hidden = button.hidden;
     });
@@ -874,6 +876,43 @@
   }
   get('pos-library-search')?.addEventListener('input',filterProducts);
   get('pos-product-category')?.addEventListener('change',filterProducts);
+  const eventMenuButton = get('pos-save-event-menu');
+  const eventMenuKey = () => {
+    const eventId = get('pos-trading-event')?.value;
+    return eventId ? `clpaints-pos-menu-${eventId}` : null;
+  };
+  function loadEventMenu() {
+    const key = eventMenuKey();
+    if (eventMenuButton) eventMenuButton.hidden = !key;
+    let menu;
+    try { if (key) menu = JSON.parse(localStorage.getItem(key)); } catch (_) {}
+    const category = get('pos-product-category');
+    category.value = [...category.options].some(option => option.value === menu?.category) ? menu.category : '';
+    get('pos-shortcuts-only').checked = menu?.quickOnly === true;
+    get('pos-library-search').value = '';
+    filterProducts();
+  }
+  get('pos-trading-event')?.addEventListener('change', loadEventMenu);
+  eventMenuButton?.addEventListener('click', () => {
+    const key = eventMenuKey();
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify({
+        category: get('pos-product-category').value,
+        quickOnly: get('pos-shortcuts-only').checked,
+      }));
+      get('pos-library-status').textContent = 'Item filters saved for this event on this device.';
+    } catch (_) {
+      get('pos-library-status').textContent = 'This browser could not save the event filters.';
+    }
+  });
+  get('pos-show-all-items').addEventListener('click', () => {
+    get('pos-library-search').value = '';
+    get('pos-product-category').value = '';
+    get('pos-shortcuts-only').checked = false;
+    filterProducts();
+  });
+  loadEventMenu();
   let refreshingStock = false;
   setInterval(async () => {
     if (document.hidden || refreshingStock || !products.length) return;
@@ -1301,7 +1340,7 @@
     if (get('pos-sale-options').contains(event.target)) get('pos-sale-options').open = true;
   }, true);
   get('pos-checkout').addEventListener('submit', event => {
-    if (connectionLost || !navigator.onLine) { event.preventDefault(); get('pos-error').textContent = 'Reconnect to the till server before taking payment. Checking connection again…'; checkConnection(); return; }
+    if (connectionLost || !navigator.onLine) { event.preventDefault(); get('pos-error').textContent = 'Reconnect to the till server before taking payment. If a customer already tapped their card, check pending payments before charging again.'; checkConnection(); return; }
     if(savingTillEvent){event.preventDefault();get('pos-error').textContent='Please wait while the till event is saved, then try payment again.';return;}
     const eventField = get('pos-trading-event');
     if (eventField) {

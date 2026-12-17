@@ -24,6 +24,48 @@ import pos_operations
 
 
 class PosLibraryTest(unittest.TestCase):
+    @unittest.skipUnless(EDGE.is_file(), 'Microsoft Edge is not installed')
+    def test_saved_event_filters_and_variation_search(self):
+        from zoneinfo import ZoneInfo
+        from test_native_form_browser import NativeFormBrowserTest
+
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        self.db.session.add_all([
+            self.Event(name='Fair', event_date=today, status='Open'),
+            self.Event(name='Party', event_date=today, status='Open'),
+        ])
+        self.db.session.commit()
+        self.client.post('/admin/pos/library', data=dict(
+            csrf_token='token', name='Face paint', price='7.50', variations='Tiger', shortcut='1',
+        ))
+        page = self.client.get('/admin/pos')
+        NativeFormBrowserTest.browser(self, page.data, '''
+            const get = id => document.getElementById(id);
+            const event = get('pos-trading-event');
+            const quick = get('pos-shortcuts-only');
+            event.selectedIndex = 1;
+            change(event);
+            quick.checked = true;
+            change(quick);
+            get('pos-save-event-menu').click();
+            event.selectedIndex = 2;
+            change(event);
+            assert(!quick.checked, 'Other event should start with all items');
+            event.selectedIndex = 1;
+            change(event);
+            assert(quick.checked, 'Saved event filters should be restored');
+            get('pos-show-all-items').click();
+            assert(!quick.checked, 'Show all should clear filters');
+            const search = get('pos-library-search');
+            const tile = document.querySelector('.pos-product');
+            search.value = 'Tiger';
+            input(search);
+            assert(!tile.hidden, 'Variation should match search');
+            search.value = 'missing';
+            input(search);
+            assert(tile.hidden, 'Unmatched item should be hidden');
+        ''', viewport=(390, 844))
+
     def setUp(self):
         self.app = Flask(__name__)
         self.app.config.update(SECRET_KEY='test', TESTING=True, SQLALCHEMY_DATABASE_URI='sqlite://')

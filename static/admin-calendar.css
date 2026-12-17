@@ -67,3 +67,17 @@
 .booking-row:focus-visible { outline: 3px solid #325cb0; outline-offset: -3px; }
 .calendar-event-dialog { width: min(900px, 94vw); max-height: 85vh; overflow: auto; }
 .calendar-event-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.calendar-day-number > span { display: inline; margin: 0; padding: 0; background: transparent; color: inherit; font-size: inherit; }
+.calendar-day-number > .calendar-agenda-date, .calendar-agenda-empty { display: none; }
+
+@media (max-width: 600px) {
+  .calendar-scroll .availability-month { grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; margin-block: 8px; }
+  .availability-month > strong, .calendar-workspace .availability-day:not(.today, :has(.calendar-event)),
+  .calendar-day-number > .calendar-grid-date { display: none; }
+  .calendar-day-number > .calendar-agenda-date { display: inline; }
+  .calendar-month-panel:not(:has(.calendar-event)) > .calendar-agenda-empty { display: block; }
+  .calendar-workspace .availability-day { min-height: 0; padding: 10px; }
+  .availability-day a.calendar-event { min-height: 44px; padding: 8px 10px; font-size: .875rem; }
+  .calendar-page-tools > .btn { flex: 1 1 auto; }
+  .calendar-event-dialog { max-height: 85dvh; }
+}

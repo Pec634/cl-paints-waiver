@@ -78,6 +78,19 @@ body { font-size: 1rem; }
 [data-passkey-alternative] > summary { cursor: pointer; }
 [data-passkey-alternative] > summary:focus-visible { outline: 3px solid #7c3aed; outline-offset: 2px; }
 [data-passkey-alternative] > form { margin-block-start: .8rem; }
+
+@media (max-width: 600px) {
+    .login-art-screen .login-panel { padding: 20px clamp(14px, 5vw, 24px); }
+    .login-art-screen .login-logo-wrap, .login-art-screen .login-logo { width: clamp(88px, 26vw, 124px); height: clamp(88px, 26vw, 124px); }
+    [data-passkey-controls] [data-passkey-action], [data-passkey-alternative] > summary { min-height: 44px; }
+    [data-passkey-controls] [data-passkey-action] { width: 100%; white-space: normal; }
+    [data-passkey-alternative] > summary { align-content: center; }
+}
+
+@media (max-width: 420px) {
+    .client-shell > .portal-mobile-shortcuts { gap: 2px; padding-inline: 4px; }
+    .client-shell > .portal-mobile-shortcuts a { display: grid; place-items: center; padding: 6px 0; font-size: .75rem; }
+}
 .login-review-editor { border:1px solid #eed8e4;border-radius:10px;padding:12px; }
 .login-review-editor summary { cursor:pointer;font-weight:700;min-height:32px; }
 .login-review-editor label { margin-top:12px; }
