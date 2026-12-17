@@ -106,10 +106,38 @@ class IncomeReportTest(unittest.TestCase):
         report = self.report(tax_year='2025', sort='highest')
         self.assertEqual(report['totals'], dict(received=Decimal(110), refunds=Decimal(9), net=Decimal(101),
             expenses=Decimal(0), after_expenses=Decimal(101), count=5))
+        self.assertEqual(report['payment_breakdown'], {
+            'Cash': {'received': 80, 'refunds': 4},
+            'Card': {'received': 30, 'refunds': 5},
+            'Other methods': {'received': 0, 'refunds': 0},
+        })
         self.assertEqual([item['amount'] for item in report['rows']], [60, 30, 20, 5, 4])
         self.assertEqual(self.report(tax_year='2024')['totals']['received'], 34)
         self.assertEqual(self.report(tax_year='custom', start='2025-04-06', end='2025-04-06', source='pos',
                                      method='Card', kind='refund')['totals']['net'], -5)
+
+    def test_entered_dates_override_tax_year_for_rows_totals_and_csv(self):
+        for reference, day, amount, kind in (
+            ('BEFORE', '2025-04-04', '900.00', 'payment'),
+            ('FIRST-DAY', '2025-04-05', '30.00', 'payment'),
+            ('LAST-DAY', '2025-04-06', '5.00', 'refund'),
+            ('AFTER', '2025-04-07', '800.00', 'payment'),
+        ):
+            response, _, _ = self.add_manual(reference=reference, paid_date=day, amount=amount, kind=kind)
+            self.assertEqual(response.status_code, 302)
+
+        filters = dict(tax_year='2025', start='2025-04-05', end='2025-04-06', source='other')
+        report = self.report(**filters)
+        self.assertEqual(report['filters']['tax_year'], 'custom')
+        self.assertEqual([row['reference'] for row in report['rows']], ['LAST-DAY', 'FIRST-DAY'])
+        self.assertEqual(report['totals'], dict(received=30, refunds=5, net=25, expenses=0, after_expenses=25, count=2))
+        self.assertEqual(report['payment_breakdown']['Other methods'], {'received': 30, 'refunds': 5})
+        self.assertEqual(report['payment_breakdown']['Cash'], {'received': 0, 'refunds': 0})
+        self.assertEqual(report['payment_breakdown']['Card'], {'received': 0, 'refunds': 0})
+        exported = self.admin.get('/admin/income/export.csv', query_string=filters)
+        self.assertEqual(exported.status_code, 200)
+        rows = csv.DictReader(StringIO(exported.data.decode('utf-8-sig')))
+        self.assertEqual([row['Reference'] for row in rows], ['LAST-DAY', 'FIRST-DAY'])
 
     def test_undated_order_instalments_and_void_preserve_totals(self):
         order = main.creates_models[0](first_name='Test', last_name='Buyer', email='test@example.com', address='',

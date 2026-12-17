@@ -232,7 +232,12 @@ class PortalPasskeysTest(unittest.TestCase):
             response=self.post(role,'signin','finish',self.assertion(credential_role or role, counter=counter, signin_role=role))
             self.assertEqual(response.status_code,200,response.data)
             if scheme_callback:
-                self.assertTrue(response.json['next'].startswith('clpaintsportal://passkey?ticket='))
+                callback = response.json['next']
+                self.assertTrue(callback.startswith('/auth/app/return?ticket='))
+                self.assertEqual(main.app.test_client().get(callback, base_url=ORIGIN).status_code, 400)
+                handoff = browser.get(callback, base_url=ORIGIN)
+                self.assertEqual(handoff.status_code, 303)
+                self.assertTrue(handoff.location.startswith('clpaintsportal://passkey?ticket='))
             else:
                 self.assertIn('/auth/app/redirect?',response.get_json()['next'])
                 fallback = browser.get(response.json['next'], base_url=ORIGIN)

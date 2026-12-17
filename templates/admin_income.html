@@ -38,7 +38,7 @@
             <div class="panel-heading">
                 <div>
                     <h2 id="income-filters-heading">Filter and sort</h2>
-                    <p>UK personal tax years run from 6 April to 5 April. Use Custom dates for a company accounting period or other date range.</p>
+                    <p>Enter dates to filter the transactions and totals. Both dates are included.</p>
                 </div>
             </div>
             <form method="get" action="{{ url_for('admin_income') }}" class="reports-filters">
@@ -52,12 +52,12 @@
                 {{ filter_select('sort', 'Sort by', sorts) }}
                 <div class="client-action-row">
                     <button type="submit" class="btn primary">Apply filters</button>
-                    <a class="btn" href="{{ url_for('admin_income') }}">Reset</a>
+                    <a class="btn" href="{{ url_for('admin_income') }}" data-reset-report-preferences>Reset</a>
                 </div>
             </form>
         </section>
 
-        {% if undated_count and filters.tax_year != 'undated' %}
+        {% if undated_count and filters.tax_year != 'undated' and not (filters.tax_year == 'custom' and (filters.start or filters.end)) %}
         <section class="panel" aria-labelledby="income-undated-heading">
             <h2 id="income-undated-heading">Receipts missing a payment date</h2>
             <p>{{ undated_count }} receipt{{ '' if undated_count == 1 else 's' }} totalling {{ money(undated_total) }} need a payment date before they can appear in a tax year.</p>
@@ -76,6 +76,23 @@
             {% endif %}
             <article><span>Transactions</span><strong>{{ '{:,}'.format(totals.count) }}</strong></article>
         </section>
+
+        {% if filters.tax_year != 'undated' %}
+        <section class="panel" aria-labelledby="income-payment-breakdown-heading">
+            <h2 id="income-payment-breakdown-heading">Payment breakdown</h2>
+            <div class="admin-table-scroll" role="region" tabindex="0" aria-labelledby="income-payment-breakdown-heading">
+                <table>
+                    <thead><tr><th scope="col">Method</th><th scope="col">Received</th><th scope="col">Refunds</th><th scope="col">Net</th></tr></thead>
+                    <tbody>
+                    {% for method, amounts in payment_breakdown.items() %}
+                    <tr><th scope="row">{{ method }}</th><td>{{ money(amounts.received) }}</td><td>{{ money(amounts.refunds) }}</td><td>{{ money(amounts.received - amounts.refunds) }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                    <tfoot><tr><th scope="row">Total</th><td>{{ money(totals.received) }}</td><td>{{ money(totals.refunds) }}</td><td>{{ money(totals.net) }}</td></tr></tfoot>
+                </table>
+            </div>
+        </section>
+        {% endif %}
 
         <section class="panel" aria-labelledby="income-transactions-heading">
             <div class="panel-heading">

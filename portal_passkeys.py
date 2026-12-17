@@ -215,7 +215,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         if not configured or request.host != urlsplit(configured[0]).netloc or not ticket or ticket.consumed or ticket.expires <= datetime.utcnow():
             abort(400, 'This app sign-in request expired. Return to the app and try again.')
         if ticket.principal_id:
-            return redirect(url_for('passkey_app_return',ticket=ticket.id))
+            return redirect(url_for('passkey_app_return', ticket=ticket.id, callback=request.args.get('callback')))
         session['app_auth_browser_ticket'] = ticket.id
         session['app_auth_scheme_callback'] = request.args.get('callback') == 'scheme'
         session.pop('passkey_setup_request',None)
@@ -241,6 +241,8 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             abort(400, 'This app sign-in request expired. Return to the app and try again.')
         package = ticket.package_name or 'com.clpaints.client.preview'
         if package not in ('com.clpaints.client','com.clpaints.client.preview'): abort(400)
+        if request.args.get('callback') == 'scheme':
+            return redirect(f'clpaintsportal://passkey?ticket={ticket.id}&code={code}', code=303)
         # An explicit Android package prevents a different app claiming the same
         # custom scheme from receiving the fresh authorization code.
         callback = 'intent://passkey?ticket='+ticket.id+'&code='+code+'#Intent;scheme=clpaintsportal;package='+package+';end'
@@ -478,10 +480,10 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
                 db.session.commit()
                 if approved:
                     session['app_auth_return_code'] = code
-                    if scheme_callback:
-                        destination = f'clpaintsportal://passkey?ticket={ticket.id}&code={code}'
-                    else:
-                        destination = url_for('passkey_app_redirect', ticket=ticket.id,code=code)
+                    # A server redirect lets Android Auth Tab handle the callback
+                    # without relying on JavaScript to open a custom scheme.
+                    destination = (url_for('passkey_app_return', ticket=ticket.id, callback='scheme') if scheme_callback
+                                   else url_for('passkey_app_redirect', ticket=ticket.id, code=code))
         elif isinstance(pending_setup,dict) and pending_setup.get('role') == verified_role and pending_setup.get('expires',0) > datetime.utcnow().timestamp():
             session['passkey_setup_request'] = pending_setup
             destination = url_for('portal_passkeys',role=verified_role,return_to_app='1',app_package=pending_setup['package'])

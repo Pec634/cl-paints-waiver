@@ -19,6 +19,17 @@
   document.querySelectorAll('.reports-filters, form[data-report-preferences]').forEach(form => {
     const key = 'cl-paints-report-preferences:' + location.pathname;
     const allowed = ['period', 'start', 'end', 'setting', 'location', 'view', 'state'];
+    const taxYear = form.elements.namedItem('tax_year');
+    if (taxYear) {
+      allowed.push('tax_year');
+      const dates = form.querySelectorAll('input[type="date"]');
+      dates.forEach(input => input.addEventListener('input', () => {
+        if (input.value) taxYear.value = 'custom';
+      }));
+      taxYear.addEventListener('change', () => {
+        if (taxYear.value !== 'custom') dates.forEach(input => { input.value = ''; });
+      });
+    }
     const saved = read(key);
     if (!location.search && saved) {
       const params = new URLSearchParams();
@@ -36,6 +47,11 @@
     };
     form.addEventListener('submit', remember);
     window.addEventListener('report-view-change', remember);
+    const resetLink = form.querySelector('[data-reset-report-preferences]');
+    if (resetLink) {
+      resetLink.addEventListener('click', () => { try { localStorage.removeItem(key); } catch (_) {} });
+      return;
+    }
     const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'btn'; reset.textContent = 'Reset saved view';
     reset.addEventListener('click', () => { try { localStorage.removeItem(key); } catch (_) {} location.href = location.pathname + '?view=overview'; });
     form.append(reset);

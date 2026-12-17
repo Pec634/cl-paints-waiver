@@ -163,6 +163,8 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
         filters = dict(tax_year=request.args.get('tax_year', str(current)),
                        **{key: request.args.get(key, '').strip() for key in ('start', 'end', 'source', 'method', 'kind', 'q')},
                        sort=request.args.get('sort', 'newest'))
+        if filters['start'] or filters['end']:
+            filters['tax_year'] = 'custom'
         filters['q'] = filters['q'][:120]
         rows, undated, error = [], [], ''
         try:
@@ -212,10 +214,20 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
         received = sum((row['amount'] for row in rows if row['kind'] == 'Payment'), ZERO)
         refunds = sum((row['amount'] for row in rows if row['kind'] == 'Refund'), ZERO)
         expenses = sum((row['amount'] for row in rows if row['kind'] == 'Expenditure'), ZERO)
+        payment_breakdown = {
+            method: {'received': ZERO, 'refunds': ZERO} for method in ('Cash', 'Card', 'Other methods')
+        }
+        for row in rows:
+            if row['kind'] not in ('Payment', 'Refund'):
+                continue
+            method = row['method'] if row['method'] in ('Cash', 'Card') else 'Other methods'
+            field = 'received' if row['kind'] == 'Payment' else 'refunds'
+            payment_breakdown[method][field] += row['amount']
         return dict(filters=filters, tax_years=tax_years, sources=[('', 'All sources'), *SOURCES.items()],
                     methods=[('', 'All methods'), *((method, method) for method in METHODS)],
                     kinds=[('', 'All transaction types'), *KINDS.items()], sorts=SORTS.items(),
-                    rows=rows, totals=dict(received=received, refunds=refunds, net=received-refunds, expenses=expenses,
+                    rows=rows, payment_breakdown=payment_breakdown,
+                    totals=dict(received=received, refunds=refunds, net=received-refunds, expenses=expenses,
                                           after_expenses=received-refunds-expenses, count=len(rows)),
                     undated_count=len(undated), undated_total=sum((row['amount'] for row in undated), ZERO), error=error)
 
