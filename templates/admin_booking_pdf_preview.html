@@ -26,7 +26,10 @@
             {% for heading, fields in sections %}
                 {% if heading %}<h3>{{ heading }}</h3>{% endif %}
                 <dl class="calendar-details">
-                    {% for label, value in fields %}<dt>{{ label }}</dt><dd style="white-space: pre-line">{{ value }}</dd>{% endfor %}
+                    {% for label, value in fields %}
+                    <dt>{{ label }}</dt>
+                    <dd style="white-space: pre-line">{% if value is boolean %}<span aria-hidden="true">{{ '☑' if value else '☐' }}</span> {{ 'Yes' if value else 'No acceptance recorded' }}{% else %}{{ value }}{% endif %}</dd>
+                    {% endfor %}
                 </dl>
             {% endfor %}
         </article>

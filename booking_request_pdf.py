@@ -1,6 +1,5 @@
 """Generate a printable copy of a booking request."""
 from datetime import date
-from html.parser import HTMLParser
 from io import BytesIO
 import json
 from pathlib import Path
@@ -13,22 +12,6 @@ BOOKING_CONTACT_LABELS = {
     'website': 'Website',
     'registered_office': 'Registered office',
 }
-
-
-class BookingTermsText(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.parts = []
-
-    def handle_data(self, data):
-        self.parts.append(data)
-
-    def handle_endtag(self, tag):
-        if tag in ('p', 'li', 'h2', 'h3', 'h4', 'summary'):
-            self.parts.append('\n')
-
-    def text(self):
-        return '\n'.join(' '.join(line.split()) for line in ''.join(self.parts).splitlines() if line.strip())
 
 
 def booking_request_sections(booking, schedule, saved, design_files=()):
@@ -106,8 +89,8 @@ def booking_request_sections(booking, schedule, saved, design_files=()):
     accepted = (booking.liability_acknowledged and accepted_at and accepted_at.date() != date.min
                 and booking.terms_version and booking.terms_version not in ('pending-client', 'import-unverified'))
     agreement = [
-        ('Agreed to terms and conditions', 'Yes' if accepted else 'No acceptance recorded'),
-        ('Liability statement acknowledged', 'Yes' if booking.liability_acknowledged else 'No acknowledgement recorded'),
+        ('Agreed to terms and conditions', bool(accepted)),
+        ('Liability statement acknowledged', bool(booking.liability_acknowledged)),
         ('Client signature', booking.signature or None),
     ]
     if accepted:
@@ -122,16 +105,12 @@ def booking_request_sections(booking, schedule, saved, design_files=()):
                    for label, value in (seasonal.get('answers') or {}).items()]
         sections.append((seasonal.get('title') or 'Seasonal booking form',
                          answers + [('Seasonal booking information', seasonal.get('terms'))]))
-    legal = saved.get('booking_legal') or {}
-    if accepted and legal.get('html'):
-        parser = BookingTermsText()
-        parser.feed(legal['html'])
-        sections.append(('Saved terms and liability statement', [('Text', parser.text())]))
     return [(heading, [(label, value) for label, value in pairs if value is not None and value != ''])
             for heading, pairs in sections]
 
 
 def booking_request_pdf(booking, sections, business):
+    from reportlab.graphics.shapes import Drawing, PolyLine, Rect
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table
@@ -158,6 +137,17 @@ def booking_request_pdf(booking, sections, business):
         if heading:
             paragraph(heading, 'Heading2')
         for label, value in details:
+            if isinstance(value, bool):
+                checkbox = Drawing(12, 12)
+                checkbox.add(Rect(1, 1, 10, 10, fillColor=None))
+                if value:
+                    checkbox.add(PolyLine([3, 6, 5, 4, 9, 9]))
+                status = 'Yes' if value else 'No acceptance recorded'
+                text = Paragraph(f'{escape(label)}: {status}', styles['BodyText'])
+                story.append(Table([[checkbox, text]], colWidths=[17, 425], hAlign='LEFT',
+                                   style=[('LEFTPADDING', (0, 0), (-1, -1), 0),
+                                          ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')]))
+                continue
             paragraph(f'{label}: {value}')
 
     SimpleDocTemplate(output, pagesize=A4, title='CL Paints booking requests').build(story)

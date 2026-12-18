@@ -136,8 +136,12 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertIn(f"Email: {main.get_business_settings()['contact_email']}", single_page.extract_text())
         self.assertIn('NW10 7TR', single_page.extract_text())
         self.assertIn('Agreed to terms and conditions: Yes', single_text)
+        self.assertNotIn('Saved liability wording.', single_text)
+        self.assertEqual(preview.data.count('☑'.encode()), 2)
+        self.assertEqual(preview.data.count('☐'.encode()), 2)
+        self.assertIn('Liability statement acknowledged: Yes', single_text)
         for saved_answer in ('£35.00', '10%', 'Glitter extras', 'Colour preference: Blue',
-                             'Second-day access instructions', 'Sample Client Signature', 'Saved liability wording.'):
+                             'Second-day access instructions', 'Sample Client Signature'):
             self.assertIn(saved_answer, single_text)
         self.assertEqual(len(single_page.images), 1)
         bulk = self.admin.post(path, data=data | {'action': 'download'})
