@@ -244,6 +244,9 @@ class PortalPasskeysTest(unittest.TestCase):
                 self.assertIn(b'data-passkey-app-return="intent://passkey?', fallback.data)
                 self.assertNotIn(b'<h1>Signed in</h1>', fallback.data)
                 self.assertNotIn(b'>Return to CL Paints</a>', fallback.data)
+                android = browser.get(response.json['next'], base_url=ORIGIN, headers={'User-Agent': 'Mozilla/5.0 (Linux; Android 16)'})
+                self.assertEqual(android.status_code, 303)
+                self.assertIn('package=com.clpaints.client.preview;end', android.location)
         finally: self.client=app_client
         with browser.session_transaction(base_url=ORIGIN) as state: code=state['app_auth_return_code']
         ticket=main.PortalPasskey.AppLogin.query.one()

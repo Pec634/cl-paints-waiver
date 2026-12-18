@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}Booking PDF preview | CL Paints{% endblock %}
+{% block body %}
+<div class="admin">
+    {% include '_admin_sidebar.html' %}
+    <main id="portal-main">
+        <h1>Booking PDF preview</h1>
+        <form method="post" action="{{ url_for('admin_booking_requests_pdf') }}" class="client-action-row">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            {% for booking, sections in previews %}<input type="hidden" name="booking_id" value="{{ booking.id }}">{% endfor %}
+            <button class="btn primary" name="action" value="download">{{ 'Download PDF' if previews|length == 1 else 'Download PDFs as ZIP' }}</button>
+            <a class="btn" href="{{ url_for('admin_bookings', **list_filters) }}">Back to bookings</a>
+        </form>
+        {% for booking, sections in previews %}
+        <article class="panel">
+            <header class="actions">
+                <div>
+                    <strong>{{ business.legal_company_name }}</strong>
+                    {% for key, label in contact_labels.items() %}
+                    {% if business[key] %}<div>{{ label }}: {{ business[key] }}</div>{% endif %}
+                    {% endfor %}
+                </div>
+                <img src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" width="72" height="72" alt="CL Paints logo">
+            </header>
+            <h2>Booking request {{ booking.public_reference }}</h2>
+            {% for heading, fields in sections %}
+                {% if heading %}<h3>{{ heading }}</h3>{% endif %}
+                <dl class="calendar-details">
+                    {% for label, value in fields %}<dt>{{ label }}</dt><dd style="white-space: pre-line">{{ value }}</dd>{% endfor %}
+                </dl>
+            {% endfor %}
+        </article>
+        {% endfor %}
+    </main>
+</div>
+{% endblock %}

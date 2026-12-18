@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import secrets
 from urllib.parse import urlsplit
 
@@ -246,6 +247,8 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         # An explicit Android package prevents a different app claiming the same
         # custom scheme from receiving the fresh authorization code.
         callback = 'intent://passkey?ticket='+ticket.id+'&code='+code+'#Intent;scheme=clpaintsportal;package='+package+';end'
+        if re.search(r'\bAndroid\b', request.user_agent.string):
+            return redirect(callback, code=303)
         return render_template('passkey_app_login.html', complete=True, callback=callback)
 
     @app.get('/auth/app/complete')

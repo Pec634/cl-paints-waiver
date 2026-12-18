@@ -50,6 +50,16 @@ Bookings | CL Paints
                 {% if booking_query %}<a class="btn" href="{{ url_for('admin_bookings', filter=active_booking_filter) }}">Clear search</a>{% endif %}
             </form>
             {% if booking_matches %}<p role="status">{{ booking_matches }} matching {{ 'booking' if booking_matches == 1 else 'bookings' }}</p>{% endif %}
+            {% if request.args.get('pdf_empty') %}<p role="alert">Select at least one booking request to preview.</p>{% endif %}
+            {% if visible_bookings %}
+            <form id="booking-pdf-form" method="post" action="{{ url_for('admin_booking_requests_pdf') }}" class="client-action-row">
+                <input type="hidden" name="csrf_token" value="{{ booking_pdf_csrf }}">
+                <input type="hidden" name="filter" value="{{ active_booking_filter }}">
+                <input type="hidden" name="q" value="{{ booking_query }}">
+                <input type="hidden" name="page" value="{{ booking_page }}">
+                <button class="btn" type="submit">Preview selected PDFs</button>
+            </form>
+            {% endif %}
             <div class="booking-table booking-request-list">
                 {% for booking in visible_bookings %}
                 <article class="booking-row booking-request-card" id="booking-{{ booking.id }}" aria-labelledby="booking-title-{{ booking.id }}">
@@ -65,6 +75,8 @@ Bookings | CL Paints
                         </div>
                     </header>
                     <div class="booking-card-actions">
+                        <label class="booking-pdf-select"><input type="checkbox" name="booking_id" value="{{ booking.id }}" form="booking-pdf-form" aria-label="Select {{ booking.public_reference }} for PDF"> Select for PDF</label>
+                        <button class="btn small" type="submit" name="single" value="{{ booking.id }}" form="booking-pdf-form">Preview PDF</button>
                         <a class="btn small primary" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">View booking details</a>
                         {% if not staff_portal or staff_can('admin_payments') %}<a class="btn small" href="{{ url_for('admin_payments', booking_id=booking.id) }}">Payments &amp; invoices</a>{% endif %}
                         {% if not staff_portal or staff_can('admin_booking_pack') %}<a class="btn small" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Edit event pack</a>{% endif %}

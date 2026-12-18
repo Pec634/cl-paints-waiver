@@ -35,6 +35,8 @@
 .booking-card-invoices > .panel :is(h2, p) { margin: 4px 0; }
 .admin .booking-card-invoices > .panel h2 { font-size: .9rem; }
 .booking-card-actions { display: flex; flex-wrap: wrap; align-items: start; gap: 6px; margin-top: 8px; }
+.booking-pdf-select { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding-inline: 4px; font-size: .875rem; cursor: pointer; }
+.booking-pdf-select input { width: 18px; height: 18px; margin: 0; }
 .booking-card-actions > .booking-detail { min-width: 0; margin: 0; padding: 0; border: 0; }
 .booking-card-actions > .booking-detail[open] { flex-basis: 100%; }
 .admin .booking-card-actions :is(.btn, .booking-detail > summary) { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 36px; padding: 6px 10px; font-size: .875rem; line-height: 1.35; }

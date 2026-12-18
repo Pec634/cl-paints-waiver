@@ -85,6 +85,77 @@ class BusinessToolsTest(unittest.TestCase):
         with self.admin.session_transaction() as session:
             return dict(csrf_token=session['client_csrf'],entry_token=session[f'payment_entry_{self.booking.id}'])
 
+    def test_booking_request_pdf_downloads_single_and_selected_bookings(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+        from zipfile import ZipFile
+
+        second = self.fixture.fixture.booking('second-download@example.com')
+        second.liability_acknowledged = False
+        second.terms_version = 'pending-client'
+        self.booking.signature = 'Sample Client Signature'
+        self.booking.event_schedule = json.dumps({
+            'events': [
+                {'date': '2027-01-02', 'pitch_fee_required': True, 'pitch_fee_amount': '35.00',
+                 'additional_info': 'First-day access instructions'},
+                {'date': '2027-01-03', 'revenue_share_percent': 10, 'additional_info': 'Second-day access instructions'},
+            ],
+            'intake_options': {'extras': [{'name': 'Glitter extras', 'price': '12.00'}]},
+            'seasonal_form': {'title': 'Winter booking', 'answers': {'Colour preference': 'Blue'}},
+            'booking_legal': {'html': '<p>Saved liability wording.</p>'},
+        })
+        main.db.session.commit()
+        path = '/admin/bookings/requests.pdf'
+        page = self.admin.get('/admin/bookings')
+        self.assertIn(b'Preview selected PDFs', page.data)
+        self.assertEqual(main.app.test_client().post(path).status_code, 302)
+        self.assertEqual(self.admin.post(path, data={'single': self.booking.id}).status_code, 400)
+        with self.admin.session_transaction() as state:
+            data = {'csrf_token': state['client_csrf'], 'booking_id': [self.booking.id, second.id]}
+        preview = self.admin.post(path, data=data)
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn(b'Booking PDF preview', preview.data)
+        self.assertIn(b'CL Paints Limited', preview.data)
+        self.assertIn(b'Registered office: Suite 53C', preview.data)
+        self.assertIn(b'Download PDFs as ZIP', preview.data)
+        self.assertIn(self.booking.email.encode(), preview.data)
+        self.assertIn(second.email.encode(), preview.data)
+        self.assertIn(b'No acceptance recorded', preview.data)
+        self.assertIn(b'Colour preference', preview.data)
+        self.assertIn(b'Second-day access instructions', preview.data)
+        single_preview = self.admin.post(path, data=data | {'single': self.booking.id})
+        self.assertIn(self.booking.email.encode(), single_preview.data)
+        self.assertNotIn(second.email.encode(), single_preview.data)
+        single = self.admin.post(path, data=data | {'single': self.booking.id, 'action': 'download'})
+        self.assertEqual(single.status_code, 200)
+        self.assertEqual(single.mimetype, 'application/pdf')
+        single_pages = PdfReader(BytesIO(single.data)).pages
+        single_page = single_pages[0]
+        single_text = '\n'.join(pdf_page.extract_text() for pdf_page in single_pages)
+        self.assertIn(self.booking.email, single_page.extract_text())
+        self.assertIn(f"Email: {main.get_business_settings()['contact_email']}", single_page.extract_text())
+        self.assertIn('NW10 7TR', single_page.extract_text())
+        self.assertIn('Agreed to terms and conditions: Yes', single_text)
+        for saved_answer in ('£35.00', '10%', 'Glitter extras', 'Colour preference: Blue',
+                             'Second-day access instructions', 'Sample Client Signature', 'Saved liability wording.'):
+            self.assertIn(saved_answer, single_text)
+        self.assertEqual(len(single_page.images), 1)
+        bulk = self.admin.post(path, data=data | {'action': 'download'})
+        self.assertEqual(bulk.status_code, 200)
+        self.assertEqual(bulk.mimetype, 'application/zip')
+        self.assertIn('booking-requests.zip', bulk.headers['Content-Disposition'])
+        with ZipFile(BytesIO(bulk.data)) as archive:
+            self.assertEqual(archive.namelist(), [f'booking-request-{booking.id}.pdf' for booking in (self.booking, second)])
+            for booking, other in ((self.booking, second), (second, self.booking)):
+                pdf = archive.read(f'booking-request-{booking.id}.pdf')
+                pdf_page = PdfReader(BytesIO(pdf)).pages[0]
+                content = pdf_page.extract_text()
+                self.assertIn('CL Paints Limited', content)
+                self.assertEqual(len(pdf_page.images), 1)
+                self.assertIn(booking.public_reference, content)
+                self.assertIn(booking.email, content)
+                self.assertNotIn(other.email, content)
+
     def test_confirm_zero_total_booking_without_payment(self):
         self.booking.status = 'Under Review'
         self.booking.total_event_cost = Decimal('0')

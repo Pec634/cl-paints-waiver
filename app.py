@@ -2506,7 +2506,59 @@ def admin_bookings():
         pending_acknowledgements=pending_acknowledgements,
         booking_filters=filters, active_booking_filter=active_filter, booking_filter_counts=filter_counts,
         booking_query=query, booking_page=page, booking_pages=pages, booking_matches=len(matching),
+        booking_pdf_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
     )
+
+
+@app.post('/admin/bookings/requests.pdf')
+@admin_required
+def admin_booking_requests_pdf():
+    from booking_request_pdf import BOOKING_CONTACT_LABELS, booking_request_pdf, booking_request_sections
+
+    csrf = session.get('client_csrf', '')
+    if not csrf or not secrets.compare_digest(csrf.encode(), request.form.get('csrf_token', '').encode()):
+        abort(400)
+    list_filters = dict(filter=request.form.get('filter', 'all'), q=request.form.get('q', ''),
+                        page=request.form.get('page', 1, type=int))
+    individual = request.form.get('single')
+    selected = [individual] if individual else request.form.getlist('booking_id')
+    if not selected:
+        return redirect(url_for('admin_bookings', **list_filters, pdf_empty=1))
+    if len(selected) > 25 or any(not value.isascii() or not value.isdecimal() or len(value) > 10 for value in selected):
+        abort(400)
+    ids = list(dict.fromkeys(int(value) for value in selected))
+    bookings = {booking.id: booking for booking in Booking.query.filter(Booking.id.in_(ids)).all()}
+    if len(bookings) != len(ids):
+        abort(404)
+    business = get_business_settings()
+    media = app.extensions['native_booking_media']
+    design_files = {}
+    for booking_id, filename in db.session.query(media.booking_id, media.filename).filter(
+            media.booking_id.in_(ids)).order_by(media.id):
+        design_files.setdefault(booking_id, []).append(filename)
+    sections = {booking_id: booking_request_sections(booking, booking_original_schedule,
+                booking_schedule_data(booking), design_files.get(booking_id, ())) for booking_id, booking in bookings.items()}
+    if request.form.get('action') != 'download':
+        previews = [(bookings[booking_id], sections[booking_id]) for booking_id in ids]
+        response = app.make_response(render_template('admin_booking_pdf_preview.html', previews=previews,
+            business=business, contact_labels=BOOKING_CONTACT_LABELS, csrf=csrf, list_filters=list_filters))
+    elif len(ids) == 1:
+        booking_id = ids[0]
+        response = send_file(booking_request_pdf(bookings[booking_id], sections[booking_id], business),
+                             mimetype='application/pdf', as_attachment=True, download_name=f'booking-request-{booking_id}.pdf')
+    else:
+        from io import BytesIO
+        from zipfile import ZipFile
+
+        output = BytesIO()
+        with ZipFile(output, 'w') as archive:
+            for booking_id in ids:
+                pdf = booking_request_pdf(bookings[booking_id], sections[booking_id], business)
+                archive.writestr(f'booking-request-{booking_id}.pdf', pdf.getvalue())
+        output.seek(0)
+        response = send_file(output, mimetype='application/zip', as_attachment=True, download_name='booking-requests.zip')
+    response.cache_control.no_store = True
+    return response
 
 
 def admin_upcoming_booking_days(events, today):

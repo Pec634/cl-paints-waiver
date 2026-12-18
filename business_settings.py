@@ -7,6 +7,8 @@ import json
 from login_reviews import DEFAULT_REVIEWS, read_reviews, validate_reviews
 
 DEFAULTS = dict(business_name='CL Paints', contact_email='info@clpaints.com', phone='',
+                legal_company_name='CL Paints Limited',
+                registered_office='Suite 53C, Abbey Road, London, NW10 7TR',
                 website='https://my.clpaints.com/', hourly_rate='45.00', extra_time_rate='', minimum_hours='2',
                 max_event_dates='10', free_miles='10', mile_rate='1.00', travel_cap='50.00',
                 recovery_email='')
