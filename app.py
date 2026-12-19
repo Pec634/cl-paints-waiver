@@ -1619,6 +1619,18 @@ def admin_logout():
     session.clear()
     return redirect(url_for("admin_login"))
 
+def booking_local_now():
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo('Europe/London')).replace(tzinfo=None)
+
+
+def latest_adult_birth_date(today):
+    try:
+        return today.replace(year=today.year - 18)
+    except ValueError:  # The cutoff year may not have a 29 February.
+        return today.replace(year=today.year - 18, day=28)
+
+
 @app.post("/api/bookings/availability-check")
 def booking_availability_check():
     data = request.get_json(silent=True) or {}
@@ -1631,8 +1643,7 @@ def booking_availability_check():
     except (TypeError, ValueError):
         return jsonify(success=False, error="Enter a valid event date and time."), 400
 
-    from zoneinfo import ZoneInfo
-    now = datetime.now(ZoneInfo('Europe/London')).replace(tzinfo=None)
+    now = booking_local_now()
     if event_date < now.date():
         return jsonify(success=False, error="Choose a future event date."), 400
     if requested_finish <= requested_start:
@@ -1640,6 +1651,8 @@ def booking_availability_check():
 
     start = datetime.combine(event_date, requested_start)
     finish = datetime.combine(event_date, requested_finish)
+    if start <= now:
+        return jsonify(success=False, error="That start time has already passed. Choose a later time."), 400
     account = get_current_client()
     intervals = [(row['occupied_start'], row['occupied_end']) for row in app.extensions['calendar_rows']()
                  if row['booking'] and row['booking'].status == 'Accepted']
@@ -2013,11 +2026,8 @@ def booking_request():
 
             if not on_behalf and request.form.get("is_over_18") != "yes":
                 raise ValueError("The person making the booking must confirm they are 18 or over.")
-            today = datetime.now().date()
-            age = today.year - date_of_birth.year - (
-                (today.month, today.day) < (date_of_birth.month, date_of_birth.day)
-            ) if date_of_birth else None
-            if age is not None and age < 18:
+            now = booking_local_now()
+            if date_of_birth and date_of_birth > latest_adult_birth_date(now.date()):
                 raise ValueError("The person making the booking must be aged 18 or over.")
 
             try:
@@ -2061,12 +2071,15 @@ def booking_request():
                     finish_time = datetime.strptime(event_item.get("finish_time", ""), "%H:%M")
                 except (TypeError, ValueError):
                     raise ValueError(f"Enter a valid date and start and finish times for event day {day_number}.")
-                if event_date < today:
+                if event_date < now.date():
                     raise ValueError(f"Choose a future date for event day {day_number}.")
                 if finish_time <= start_time:
                     raise ValueError(f"Finish time must be after start time for event day {day_number}.")
+                event_start = datetime.combine(event_date, start_time.time())
+                if event_start <= now:
+                    raise ValueError(f"The start time for event day {day_number} has already passed. Choose a later time.")
                 calendar_client = booking_account if on_behalf else reward_client
-                if app.extensions['blocked_booking_time'](datetime.combine(event_date, start_time.time()),
+                if app.extensions['blocked_booking_time'](event_start,
                         datetime.combine(event_date, finish_time.time()), calendar_client.id if calendar_client else None):
                     raise ValueError(f'Event day {day_number} is unavailable. Choose another date or time.')
                 duration_hours = Decimal(str((finish_time - start_time).total_seconds())) / Decimal("3600")
@@ -2329,6 +2342,7 @@ def booking_request():
         "booking_form.html",
         error=error,
         form_data=form_data,
+        latest_adult_birth_date=latest_adult_birth_date(booking_local_now().date()).isoformat(),
         seasonal_form=seasonal_form,
         workflow_options=workflow_options,
         seasonal_confirmation=session.get('native_booking_confirmation', {}).get('message', '') if session.get('native_booking_confirmation', {}).get('reference') == request.args.get('submitted') else '',

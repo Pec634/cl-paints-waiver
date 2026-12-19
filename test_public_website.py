@@ -28,6 +28,42 @@ class PublicWebsiteTest(unittest.TestCase):
             'date': '2099-01-01', 'start_time': '12:00', 'finish_time': '10:00'})
         self.assertEqual(response.status_code, 400)
 
+    def test_availability_rejects_start_times_that_have_already_passed(self):
+        with patch.object(fixtures.main, 'booking_local_now', return_value=datetime(2040, 7, 20, 11, 15)):
+            for start in ('11:00', '11:15'):
+                response = self.client.post('/api/bookings/availability-check', json={
+                    'date': '2040-07-20', 'start_time': start, 'finish_time': '13:30'})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('already passed', response.json['error'])
+                self.assertNotIn('available', response.json)
+            response = self.client.post('/api/bookings/availability-check', json={
+                'date': '2040-07-20', 'start_time': '11:30', 'finish_time': '13:30'})
+            self.assertTrue(response.json['available'])
+
+    @unittest.skipUnless(browsers.EDGE.is_file(), 'Microsoft Edge is not installed')
+    def test_booking_form_shows_age_error_before_review(self):
+        with patch.object(fixtures.main, 'booking_local_now', return_value=datetime(2040, 7, 20, 11, 15)):
+            markup = self.client.get('/booking').data
+        browsers.NativeFormBrowserTest().browser(markup, '''
+            const form = document.querySelector('.booking-form');
+            const dob = form.elements.date_of_birth;
+            const error = document.getElementById('bookingBirthDateError');
+            assert(dob.max === '2022-07-20', 'Incorrect 18th birthday cutoff');
+            dob.value = '2022-07-21';
+            input(dob);
+            assert(!dob.checkValidity(), 'Under-18 date must be rejected by the form');
+            assert(error.textContent.includes('18 or over'), 'Age message missing beside the field');
+            assert(!document.getElementById('bookingReviewDialog').open, 'Review should not open');
+            dob.value = '2022-07-20';
+            input(dob);
+            assert(dob.checkValidity() && !error.textContent, '18th birthday should clear the field error');
+            form.elements.client_type.value = 'business';
+            change(form.elements.client_type);
+            dob.value = '';
+            input(dob);
+            assert(dob.checkValidity(), 'Business booking should still allow a blank birth date');
+        ''', width=390)
+
     def test_availability_reports_overlapping_confirmed_booking(self):
         booking = fixtures.main.Booking(status='Accepted')
         calendar_row = dict(booking=booking, occupied_start=datetime(2099, 1, 1, 10),

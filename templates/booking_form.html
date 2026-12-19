@@ -310,8 +310,9 @@
                 </label>
                 <label class="booking-field">
                     <span>Date of birth</span>
-                    <input type="date" name="date_of_birth" {% if form_data.get('client_type') != 'business' %}required{% endif %} value="{{ form_data.get('date_of_birth', '') }}">
-                    <small>Optional when booking on behalf of a business.</small>
+                    <input type="date" name="date_of_birth" max="{{ latest_adult_birth_date }}" aria-describedby="bookingBirthDateHint bookingBirthDateError" {% if form_data.get('client_type') != 'business' %}required{% endif %} value="{{ form_data.get('date_of_birth', '') }}">
+                    <small id="bookingBirthDateHint">Optional when booking on behalf of a business.</small>
+                    <small id="bookingBirthDateError" class="booking-field-error" aria-live="polite"></small>
                 </label>
                 <fieldset class="booking-fieldset booking-field" {% if on_behalf %}hidden disabled{% endif %}>
                     <legend>I confirm I am aged 18 or over.</legend>
@@ -1000,6 +1001,22 @@ document.addEventListener("DOMContentLoaded", () => {
         });
         section.append(edit); reviewContent.append(section);
     };
+    const birthDateInput = form.elements.namedItem('date_of_birth');
+    const birthDateError = document.getElementById('bookingBirthDateError');
+    if (birthDateInput && birthDateError) {
+        const showBirthDateError = () => {
+            const isUnderage = birthDateInput.validity.rangeOverflow;
+            const message = isUnderage ? 'The person making the booking must be aged 18 or over.' : '';
+            birthDateInput.setCustomValidity(message);
+            if (isUnderage) birthDateInput.setAttribute('aria-invalid', 'true');
+            else birthDateInput.removeAttribute('aria-invalid');
+            if (birthDateError.textContent !== message) birthDateError.textContent = message;
+        };
+        birthDateInput.addEventListener('input', showBirthDateError);
+        birthDateInput.addEventListener('change', showBirthDateError);
+        birthDateInput.addEventListener('invalid', showBirthDateError);
+        showBirthDateError();
+    }
     let validationQueued = false;
     form.addEventListener('invalid', () => {
         if (validationQueued) return;

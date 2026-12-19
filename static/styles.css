@@ -1149,6 +1149,14 @@ a.participant-folder {
     color: #8b2525;
 }
 
+.booking-field .booking-field-error {
+    color: #8b2525;
+}
+
+.booking-field-error:empty {
+    position: absolute;
+}
+
 .booking-success h2 {
     margin: 0 0 8px;
     color: var(--navy);

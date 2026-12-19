@@ -354,6 +354,34 @@ class ClientPortalTest(unittest.TestCase):
         self.assertEqual(booking.religion, 'Not provided')
         self.assertEqual(booking.business_name, 'Example Events Ltd')
 
+    def test_booking_submission_checks_start_time_and_adult_birthday(self):
+        self.signup()
+        today = '2040-07-20'
+        later = dict(date=today, start_time='11:30', finish_time='13:30', event_address='Test venue',
+            event_type='Birthday', theme='N/A', pitch_fee_required='no', publicity_type='Private',
+            location_type='Indoors', charge_type='Client')
+        data = dict(csrf_token=self.csrf(), request_type='booking', client_type='individual',
+            first_name='Test', last_name='Client', phone='+447911123456', address_property='10',
+            address_street='Abbey Road', address_city='London', address_postcode='NW10 7TR',
+            address_country='United Kingdom', signature='Test Client', is_over_18='yes',
+            payment_preference='Full payment', liability_acknowledged='yes', terms_accepted='yes')
+
+        def submit(days, dob):
+            return self.client.post('/booking', data=dict(data, date_of_birth=dob,
+                single_date='yes' if len(days) == 1 else 'no', event_schedule=json.dumps({'events': days})))
+
+        with patch.object(main, 'booking_local_now', return_value=datetime(2040, 7, 20, 11, 15)), \
+                patch.object(main, 'send_booking_request_confirmation', return_value=True):
+            past = dict(later, start_time='10:30', finish_time='12:30')
+            other_day = dict(later, date='2040-07-21')
+            response = submit([other_day, past], '2022-07-20')
+            self.assertIn(b'start time for event day 2 has already passed', response.data)
+            response = submit([later], '2022-07-21')
+            self.assertIn(b'The person making the booking must be aged 18 or over.', response.data)
+            self.assertEqual(main.Booking.query.count(), 0)
+            self.assertEqual(submit([later], '2022-07-20').status_code, 302)
+        self.assertEqual(main.Booking.query.one().date_of_birth, date(2022, 7, 20))
+
     def test_profile_and_contact_and_csrf(self):
         self.signup()
         self.assertEqual(self.client.post('/client/account', data={}).status_code, 400)
