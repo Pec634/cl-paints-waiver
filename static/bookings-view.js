@@ -27,9 +27,6 @@
         });
     }
 
-    const sharedStatuses = {review: 'review', payment: 'payment', cancelled: 'cancelled', completed: 'completed'};
-    const calendarStatus = {...sharedStatuses, confirmed: 'accepted'};
-    const bookingStatus = {...sharedStatuses, accepted: 'confirmed'};
     document.querySelectorAll('[data-bookings-switch]:not([aria-current])').forEach(link => {
         const destination = new URL(link.href);
         const explicit = new URLSearchParams(destination.search);
@@ -41,15 +38,9 @@
         if (paths.includes(current.pathname)) {
             const calendar = destination.pathname === '/admin/calendar';
             const query = current.searchParams.get('q') || '';
-            const status = calendar ? calendarStatus[current.searchParams.get('filter')] : bookingStatus[current.searchParams.get('status')];
-            const statusKey = calendar ? 'status' : 'filter';
             const oldQuery = destination.searchParams.get('q') || '';
-            const oldStatus = destination.searchParams.get(statusKey) || '';
-            const queryChanged = query && query !== oldQuery;
-            const statusChanged = typeof status === 'string' && status !== oldStatus;
-            if (queryChanged) destination.searchParams.set('q', query);
-            if (statusChanged) destination.searchParams.set(statusKey, status);
-            if (queryChanged || statusChanged) {
+            if (query && query !== oldQuery) {
+                destination.searchParams.set('q', query);
                 destination.searchParams.delete(calendar ? 'search_page' : 'page');
             }
         }

@@ -5,23 +5,25 @@
   <div class="calendar-bookings-heading">
     <h2 id="calendar-booking-search-title">Bookings by date</h2>
   </div>
+  <div class="nav" role="group" aria-label="Booking date range">
+    <a class="btn{% if calendar_filters.period %} primary{% endif %}"{% if calendar_filters.period %} aria-current="true"{% endif %}
+       href="{{ url_for('admin_calendar', month=selected_month, scope=calendar_filters.scope, q=search, period='past', _anchor='calendar-booking-search') }}">Past</a>
+    <a class="btn{% if not calendar_filters.period %} primary{% endif %}"{% if not calendar_filters.period %} aria-current="true"{% endif %}
+       href="{{ url_for('admin_calendar', month=selected_month, scope=calendar_filters.scope, q=search, _anchor='calendar-booking-search') }}">Future</a>
+  </div>
   <form class="portal-filter" method="get" action="{{ url_for('admin_calendar') }}">
     <input type="hidden" name="month" value="{{ selected_month }}">
+    {% if calendar_filters.period %}<input type="hidden" name="period" value="{{ calendar_filters.period }}">{% endif %}
     <label>Dates
       <select name="scope"><option value="">All dates</option><option value="month"{% if calendar_filters.scope %} selected{% endif %}>This month</option></select>
-    </label>
-    <label>Status
-      <select name="status"><option value="">All statuses</option>{% for key, label in calendar_statuses.items() %}
-      <option value="{{ key }}"{% if calendar_filters.status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
     <label>Search bookings
       <input type="search" name="q" value="{{ search or '' }}" placeholder="Name, email, reference, event, venue or date" maxlength="150">
     </label>
     <button class="btn primary" type="submit">Apply filters</button>
-    {% if search or calendar_filters.scope or calendar_filters.status %}<a class="btn" href="{{ url_for('admin_calendar', month=selected_month, _anchor='calendar-booking-search') }}">Clear filters</a>{% endif %}
+    {% if search or calendar_filters.scope %}<a class="btn" href="{{ url_for('admin_calendar', month=selected_month, period=calendar_filters.period, _anchor='calendar-booking-search') }}">Clear filters</a>{% endif %}
   </form>
   {% if calendar_matches %}
-  <p>Upcoming dates first, then past dates with the most recent first.</p>
   <p role="status">
     {{ calendar_search_total }}{% if search %} matching{% endif %} booking {{ 'date' if calendar_search_total == 1 else 'dates' }}
   </p>

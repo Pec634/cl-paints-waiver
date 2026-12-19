@@ -377,6 +377,24 @@ class BusinessToolsTest(unittest.TestCase):
         destination = self.admin.get('/admin/calendar?month=2099-02')
         self.assertRegex(destination.data, rb'id="' + target + rb'"[^>]*data-calendar-detail="calendar-detail-[^"]+"')
 
+    def test_calendar_filters_past_and_future_booking_dates(self):
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        days = [today + timedelta(days=offset) for offset in (-1, 0, 1)]
+        self.booking.event_schedule = json.dumps({'events': [
+            dict(date=day.isoformat(), start_time='10:00', finish_time='11:00')
+            for day in days
+        ]})
+        main.db.session.commit()
+        for period, indices in (('past', [0, 1]), ('future', [2]), ('', [2])):
+            with self.subTest(period=period):
+                page = self.admin.get('/admin/calendar', query_string={
+                    'period': period, 'q': self.booking.public_reference,
+                })
+                result_list = page.data.split(b'class="calendar-booking-list"', 1)[1].split(b'</section>', 1)[0]
+                for index, day in enumerate(days):
+                    self.assertEqual(day.isoformat().encode() + b'T10:00' in result_list, index in indices)
+
     def test_calendar_search_excludes_non_bookings_and_requires_admin_access(self):
         historical = [self.fixture.fixture.booking(f'{status.lower()}-calendar-search@example.com', status=status)
                       for status in ('Cancelled', 'Completed')]
@@ -460,15 +478,16 @@ class BusinessToolsTest(unittest.TestCase):
                 f'sort-test-{year}-{day}@example.com', first_name='CalendarSort',
                 event_date=datetime(year, month, day).date(), status='Accepted',
             )
-        for path, marker in (
-            ('/admin/bookings?q=CalendarSort', 'id="booking-{}"'),
-            ('/admin/calendar?q=CalendarSort', 'data-calendar-booking-result="{}"'),
+        for path, marker, dates in (
+            ('/admin/bookings?q=CalendarSort', 'id="booking-{}"', expected_dates),
+            ('/admin/calendar?q=CalendarSort', 'data-calendar-booking-result="{}"', expected_dates[:2]),
+            ('/admin/calendar?q=CalendarSort&period=past', 'data-calendar-booking-result="{}"', expected_dates[2:]),
         ):
             page = self.admin.get(path).get_data(as_text=True)
-            positions = [page.index(marker.format(bookings[day].id)) for day in expected_dates]
+            positions = [page.index(marker.format(bookings[day].id)) for day in dates]
             self.assertEqual(positions, sorted(positions), path)
 
-    def test_calendar_date_scope_and_status_filters_are_independent_of_grid(self):
+    def test_calendar_date_scope_filters_results_independently_of_grid(self):
         self.booking.status = 'Accepted'
         cancelled = self.fixture.fixture.booking('cancelled-filter@example.com', status='Cancelled')
         later = self.fixture.fixture.booking('later-filter@example.com', status='Accepted',
@@ -477,7 +496,7 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(f'data-calendar-booking-result="{self.booking.id}"'.encode(), page.data)
         self.assertNotIn(f'data-calendar-booking-result="{later.id}"'.encode(), page.data)
-        self.assertNotIn(f'data-calendar-booking-result="{cancelled.id}"'.encode(), page.data)
+        self.assertIn(f'data-calendar-booking-result="{cancelled.id}"'.encode(), page.data)
         self.assertIn(f'id="calendar-booking-{cancelled.id}-1"'.encode(), page.data)
         all_dates = self.admin.get('/admin/calendar?month=2099-01&status=accepted')
         self.assertIn(f'data-calendar-booking-result="{later.id}"'.encode(), all_dates.data)
