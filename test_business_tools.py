@@ -374,6 +374,8 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertRegex(destination.data, rb'id="' + target + rb'"[^>]*data-calendar-detail="calendar-detail-[^"]+"')
 
     def test_calendar_search_excludes_non_bookings_and_requires_admin_access(self):
+        historical = [self.fixture.fixture.booking(f'{status.lower()}-calendar-search@example.com', status=status)
+                      for status in ('Cancelled', 'Completed')]
         self.fixture.fixture.booking('declined-calendar-search@example.com', status='Declined')
         draft_owner = main.ClientAccount(first_name='Draft-only', last_name='Visitor',
                                          email='draft-calendar-search@example.com')
@@ -388,10 +390,21 @@ class BusinessToolsTest(unittest.TestCase):
         main.db.session.commit()
 
         month = self.admin.get('/admin/calendar?month=2099-01&booking_view=dates')
-        self.assertEqual(month.data.count(b'data-calendar-booking-result'), 1)
+        self.assertEqual(month.data.count(b'data-calendar-booking-result'), 3)
         self.assertIn(f'data-calendar-booking-result="{self.booking.id}"'.encode(), month.data)
         self.assertIn(b'calendar-event--draft', month.data)
         self.assertIn(b'calendar-event--unavailable', month.data)
+        for booking in historical:
+            self.assertIn(f'id="calendar-booking-{booking.id}-1"'.encode(), month.data)
+            page = self.admin.get('/admin/calendar', query_string={'month': '2099-01', 'q': booking.email})
+            self.assertIn(f'data-calendar-booking-result="{booking.id}"'.encode(), page.data)
+        booking_ids = {booking.id for booking in historical}
+        calendar_rows = main.app.extensions['calendar_rows']
+        self.assertFalse(any(row['booking'] and row['booking'].id in booking_ids for row in calendar_rows()))
+        shown = [row for row in calendar_rows(include_all_bookings=True)
+                 if row['booking'] and row['booking'].id in booking_ids]
+        self.assertEqual(len(shown), 2)
+        self.assertTrue(all(not row['conflicts'] for row in shown))
 
         for term in ('declined-calendar-search@example.com', 'Draft-only Visitor', 'Holiday setup'):
             with self.subTest(query=term):

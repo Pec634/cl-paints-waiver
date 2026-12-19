@@ -2604,7 +2604,7 @@ def booking_display_day(booking, events, today, preferred_index=None):
 
 def booking_calendar_link(booking, day):
     index, start = day
-    if index and booking.status in ('Accepted', 'Under Review', 'Awaiting Payment'):
+    if index and booking.status != 'Declined':
         return url_for('admin_calendar', month=start.strftime('%Y-%m'), _anchor=f'calendar-booking-{booking.id}-{index}')
     return None
 

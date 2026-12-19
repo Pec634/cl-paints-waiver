@@ -443,11 +443,16 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             provider_ready=bool(os.getenv('SUMUP_API_KEY')),
             reconciliation=status() if selected == 'finance_review' and status else None)
 
-    def calendar_rows(window_start=None, window_end=None, *, conflicts=True, query=''):
+    def calendar_rows(window_start=None, window_end=None, *, conflicts=True, query='', include_all_bookings=False):
         from sqlalchemy.orm import joinedload
 
         buffer = timedelta(minutes=int(settings().get('calendar_buffer_minutes', '60')))
-        bookings = Booking.query.filter(Booking.status.in_(('Accepted', 'Under Review', 'Awaiting Payment')))
+        planning_statuses = ('Accepted', 'Under Review', 'Awaiting Payment')
+        bookings = Booking.query
+        if include_all_bookings:
+            bookings = bookings.filter(Booking.status != 'Declined')
+        else:
+            bookings = bookings.filter(Booking.status.in_(planning_statuses))
         blocks = Block.query.options(joinedload(Block.client))
         if window_start is not None and window_end is not None:
             lower, upper = window_start - 2 * buffer, window_end + 2 * buffer
@@ -468,7 +473,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                 if lower is not None and (start >= upper or end <= lower):
                     continue
                 rows.append(dict(booking=booking,event=event,label=booking.public_reference,start=start,end=end,
-                    occupied_start=start-buffer,occupied_end=end+buffer,day=index,conflicts=[]))
+                    occupied_start=start-buffer,occupied_end=end+buffer,day=index,conflicts=[],
+                    calendar_inactive=booking.status not in planning_statuses))
         for block in blocks if conflicts else ():
             label = block.calendar_label if not block.reason else f'{block.calendar_label}: {block.reason}'
             rows.append(dict(booking=None,label=label,block_status=block.calendar_label.split(' · ', 1)[0],
@@ -491,6 +497,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             overlapping = []
             tentative = ('Under Review', 'Awaiting Payment')
             for row in sorted(rows, key=lambda row: row['occupied_start']):
+                if row.get('calendar_inactive'):
+                    continue
                 overlapping = [other for other in overlapping if other['occupied_end'] > row['occupied_start']]
                 for other in overlapping:
                     if row['occupied_end'] <= other['occupied_start'] or own_hold(row, other) or own_hold(other, row):
@@ -561,7 +569,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         window_start = datetime.combine(month_weeks[0][0], datetime.min.time())
         window_end = datetime.combine(month_weeks[-1][-1] + timedelta(days=1), datetime.min.time())
         drafts = app.extensions['booking_drafts'].calendar_rows(today, window_start, window_end)
-        rows = sorted(calendar_rows(window_start, window_end) + drafts, key=lambda row: row['start'])
+        rows = sorted(calendar_rows(window_start, window_end, include_all_bookings=True) + drafts,
+                      key=lambda row: row['start'])
         weeks=[]
         for week in month_weeks:
             cells=[]
@@ -581,11 +590,11 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         search_day = booking_search_date(query) if query else None
         if search_day is not None and 1900 <= search_day.year <= 2100:
             after = datetime.combine(search_day, datetime.min.time())
-            search_rows = calendar_rows(after, after + timedelta(days=1), conflicts=False)
+            search_rows = calendar_rows(after, after + timedelta(days=1), conflicts=False, include_all_bookings=True)
         elif search_day is not None:
             search_rows = []
         else:
-            search_rows = calendar_rows(conflicts=False, query=query) if query else rows
+            search_rows = calendar_rows(conflicts=False, query=query, include_all_bookings=True) if query else rows
         matches = calendar_booking_entries(search_rows, month, query, today)
         page_size = 25
         search_pages = (len(matches) + page_size - 1) // page_size

@@ -1,4 +1,4 @@
-{% macro status_class(row) -%}{% if row.get('draft') %}draft{% elif row.get('collection') %}review{% elif not row.booking %}unavailable{% elif row.booking.status == 'Accepted' %}accepted{% else %}review{% endif %}{%- endmacro %}
+{% macro status_class(row) -%}{% if row.get('draft') %}draft{% elif row.get('collection') %}review{% elif not row.booking %}unavailable{% elif row.get('calendar_inactive') %}inactive{% elif row.booking.status == 'Accepted' %}accepted{% else %}review{% endif %}{%- endmacro %}
 {% macro event_title(row) -%}
 {{ row.booking.first_name }} {{ row.booking.last_name }} · {{ row.event.get('event_type') or row.booking.event_type }}{% if row.event.get('theme') or row.booking.theme %} — {{ row.event.get('theme') or row.booking.theme }}{% endif %}
 {%- endmacro %}
@@ -16,7 +16,9 @@
 <p>{{ row.start.strftime('%A %d %B %Y %H:%M') }}–{{ row.end.strftime('%H:%M') }} (UK time)</p>
 {% set venue = row.event.get('event_address') or booking.event_address %}
 <p>{{ venue or 'Venue to confirm' }}{% if venue %} &middot; <a href="https://www.google.com/maps/search/?api=1&amp;query={{ venue|urlencode }}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>{% endif %}</p>
+{% if row.get('calendar_inactive') %}<p>This booking does not reserve calendar time.</p>{% else %}
 <p>Setup / travel buffer {{ row.occupied_start.strftime('%d/%m/%Y %H:%M') }}–{{ row.occupied_end.strftime('%d/%m/%Y %H:%M') }}</p>
+{% endif %}
 {% if not staff_portal or staff_can('admin_booking_detail') %}<a class="btn" href="{{ url_for('admin_booking_detail', booking_id=booking.id, calendar_day=row.day) }}">Open full booking</a>{% endif %}
 {% else %}
 <p class="calendar-status calendar-status--unavailable">{{ row.block_status }}</p>
