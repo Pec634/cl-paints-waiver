@@ -65,7 +65,9 @@ Bookings | CL Paints
                 {% for booking in visible_bookings %}
                 <article class="booking-row booking-request-card" id="booking-{{ booking.id }}" aria-labelledby="booking-title-{{ booking.id }}">
                     <header class="booking-card-heading">
-                        <div class="booking-card-client"><h3 id="booking-title-{{ booking.id }}">{{ booking.first_name }} {{ booking.last_name }}</h3><small>{{ booking.public_reference }}</small></div>
+                        <div class="booking-card-client"><h3 id="booking-title-{{ booking.id }}">
+                            {% if booking.id in booking_account_ids %}<a class="client-text-link" href="{{ url_for('admin_client_profile', client_id=booking_account_ids[booking.id]) }}">{{ booking.first_name }} {{ booking.last_name }}</a>{% else %}{{ booking.first_name }} {{ booking.last_name }}{% endif %}
+                        </h3><small>{{ booking.public_reference }}</small></div>
                         {% set display_day = booking_days[booking.id][1] %}
                         <div class="booking-card-event"><strong>{{ booking.event_type }}</strong><time datetime="{{ display_day.date().isoformat() }}">{{ display_day.strftime('%d %b %Y') }}</time></div>
                         <div class="booking-card-status">
@@ -98,4 +100,5 @@ Bookings | CL Paints
     </main>
 </div>
 <script src="{{ url_for('static', filename='admin-booking-list.js') }}" defer></script>
+<script src="{{ url_for('static', filename='bookings-view.js') }}" defer></script>
 {% endblock %}

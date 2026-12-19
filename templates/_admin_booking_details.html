@@ -22,11 +22,15 @@
 </section>
 {% endif %}
 {% if booking.business_name %}<p><strong>Business name</strong> {{ booking.business_name }}</p>{% endif %}
-<p><a class="btn small" href="{{ url_for('admin_share_booking',booking_id=booking.id) }}">Private booking link &amp; QR code</a></p>
-                                    {% include '_admin_reschedule_credits.html' %}
-                                    {% include '_booking_client_profile.html' %}{% include '_booking_intake_details.html' %}
-                                    {% if not staff_portal or staff_can('admin_payments') %}<p><a class="btn small" href="{{ url_for('admin_payments',booking_id=booking.id) }}">Payments &amp; deposit</a></p>{% endif %}
-                                    {% if booking.status == 'Accepted' and (not staff_portal or staff_can('connecteam_rota')) %}<p><a class="btn small" href="{{ url_for('connecteam_rota') }}">Staff rota</a></p>{% endif %}
+<div class="booking-card-actions booking-detail-shortcuts" role="group" aria-label="Booking shortcuts" data-income-detail-hide>
+    <a class="btn small" href="{{ url_for('admin_share_booking', booking_id=booking.id) }}">Private link &amp; QR code</a>
+    {% include '_booking_client_profile.html' %}
+    {% if booking.status == 'Accepted' and (not staff_portal or staff_can('connecteam_rota')) %}
+    <a class="btn small" href="{{ url_for('connecteam_rota') }}">Staff rota</a>
+    {% endif %}
+</div>
+{% include '_admin_reschedule_credits.html' %}
+{% include '_booking_intake_details.html' %}
 {% if row.payment is defined and (not staff_portal or staff_can('admin_payments')) %}
 <section aria-label="Booking finances">
     <h4>Booking finances</h4>

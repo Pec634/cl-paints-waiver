@@ -1,8 +1,8 @@
 <nav class="bookings-calendar-nav" aria-label="Bookings and availability">
     {% if not staff_portal or staff_can('admin_bookings') %}
-    <a class="btn" href="{{ url_for('admin_bookings') }}"{% if request.endpoint == 'admin_bookings' %} aria-current="page"{% endif %}>Bookings</a>
+    <a class="btn" href="{{ url_for('admin_bookings') }}" data-bookings-switch{% if request.endpoint == 'admin_bookings' %} aria-current="page"{% endif %}>Bookings</a>
     {% endif %}
     {% if not staff_portal or staff_can('admin_calendar') %}
-    <a class="btn" href="{{ url_for('admin_calendar') }}"{% if request.endpoint == 'admin_calendar' %} aria-current="page"{% endif %}>Availability calendar</a>
+    <a class="btn" href="{{ url_for('admin_calendar') }}" data-bookings-switch{% if request.endpoint == 'admin_calendar' %} aria-current="page"{% endif %}>Availability calendar</a>
     {% endif %}
 </nav>

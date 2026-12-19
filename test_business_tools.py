@@ -225,6 +225,8 @@ class BusinessToolsTest(unittest.TestCase):
         marker = f'id="booking-{self.booking.id}"'.encode()
         self.assertNotIn(marker, self.admin.get('/admin/bookings?filter=all').data)
         self.assertIn(marker, self.admin.get('/admin/bookings?filter=all&page=2').data)
+        calendar_page_two = self.admin.get('/admin/calendar?search_page=2')
+        self.assertIn(b'<h3>26. ', calendar_page_two.data)
         result = self.admin.get('/admin/bookings', query_string={'q': 'OLD-BOOKING-591'})
         self.assertIn(f'href="/admin/bookings/{self.booking.id}"'.encode(), result.data)
         detail = self.admin.get(f'/admin/bookings/{self.booking.id}')
@@ -334,19 +336,21 @@ class BusinessToolsTest(unittest.TestCase):
         marker = b'data-calendar-booking-result'
         january = {'month': '2099-01'}
         target = f'calendar-booking-{booking.id}-2'.encode()
-        for month, venue, other_venue in (
-            ('2099-01', b'January Hall', b'February Orchard'),
-            ('2099-02', b'February Orchard', b'January Hall'),
+        for month, day, other_day in (
+            ('2099-01', 1, 2),
+            ('2099-02', 2, 1),
         ):
             with self.subTest(month=month):
                 page = self.admin.get('/admin/calendar', query_string={'month': month, 'booking_view': 'dates'})
                 self.assertEqual(page.status_code, 200)
                 self.assertIn(b'class="calendar-workspace"', page.data)
                 self.assertIn(f'data-calendar-month="{month}"'.encode(), page.data)
-                self.assertEqual(page.data.count(marker), 1)
-                result = page.data.split(marker, 1)[1].split(b'</article>', 1)[0]
-                self.assertIn(venue, result)
-                self.assertNotIn(other_venue, result)
+                self.assertEqual(page.data.count(marker), 2)
+                listing = page.data.split(b'id="calendar-booking-search"', 1)[1]
+                self.assertIn(b'January Hall', listing)
+                self.assertIn(b'February Orchard', listing)
+                self.assertIn(f'id="calendar-booking-{booking.id}-{day}"'.encode(), page.data)
+                self.assertNotIn(f'id="calendar-booking-{booking.id}-{other_day}"'.encode(), page.data)
 
         for term in ('February Orchard', '18/02/2099', '2099-02-18'):
             with self.subTest(query=term):
@@ -362,7 +366,7 @@ class BusinessToolsTest(unittest.TestCase):
                 self.assertIn(b'data-calendar-month="2099-01"', page.data)
                 self.assertIn(b'January Travel Block', page.data)
         detail = self.admin.get(f'/admin/bookings/{booking.id}?calendar_day=2')
-        self.assertIn(f'href="/admin/calendar?month=2099-02#{target.decode()}">Back to calendar</a>'.encode(), detail.data)
+        self.assertIn(f'href="/admin/calendar?month=2099-02#{target.decode()}" data-bookings-switch>Back to calendar</a>'.encode(), detail.data)
 
         for term in ('mina rook', booking.email, '07911 123456', booking.public_reference):
             with self.subTest(query=term):
@@ -426,11 +430,14 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertNotIn(b'<iframe', calendar.data)
         self.assertIn(b'Bookings by date', calendar.data)
         self.assertIn(b'aria-label="Bookings and availability"', calendar.data)
-        self.assertIn(b'href="/admin/bookings">Bookings</a>', calendar.data)
+        self.assertIn(b'href="/admin/bookings" data-bookings-switch>Bookings</a>', calendar.data)
+        profile_url = f'/admin/clients/{self.fixture.account.id}'
+        self.assertIn(f'href="{profile_url}">'.encode(), calendar.data)
         self.assertIn(f'href="/admin/bookings/{self.booking.id}?calendar_day=1"'.encode(), calendar.data)
 
         bookings = self.admin.get('/admin/bookings')
         self.assertEqual(bookings.status_code, 200)
+        self.assertIn(f'href="{profile_url}">'.encode(), bookings.data)
         for control in (
             b'Booking actions', b'bookingStatusFilter', b'bookingSearch', b'Awaiting review',
             b'All bookings', b'View booking details', b'Payments &amp; invoices',
@@ -461,6 +468,20 @@ class BusinessToolsTest(unittest.TestCase):
             positions = [page.index(marker.format(bookings[day].id)) for day in expected_dates]
             self.assertEqual(positions, sorted(positions), path)
 
+    def test_calendar_date_scope_and_status_filters_are_independent_of_grid(self):
+        self.booking.status = 'Accepted'
+        cancelled = self.fixture.fixture.booking('cancelled-filter@example.com', status='Cancelled')
+        later = self.fixture.fixture.booking('later-filter@example.com', status='Accepted',
+                                             event_date=datetime(2099, 2, 15).date())
+        page = self.admin.get('/admin/calendar?month=2099-01&scope=month&status=accepted')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(f'data-calendar-booking-result="{self.booking.id}"'.encode(), page.data)
+        self.assertNotIn(f'data-calendar-booking-result="{later.id}"'.encode(), page.data)
+        self.assertNotIn(f'data-calendar-booking-result="{cancelled.id}"'.encode(), page.data)
+        self.assertIn(f'id="calendar-booking-{cancelled.id}-1"'.encode(), page.data)
+        all_dates = self.admin.get('/admin/calendar?month=2099-01&status=accepted')
+        self.assertIn(f'data-calendar-booking-result="{later.id}"'.encode(), all_dates.data)
+
     def test_calendar_only_staff_can_find_dates_without_the_bookings_workspace(self):
         staff = main.pos_staff_models[0](
             username='calendar-office', name='Calendar office', password_hash='unused',
@@ -486,7 +507,9 @@ class BusinessToolsTest(unittest.TestCase):
 
         staff.permissions_json = json.dumps(['calendar', 'bookings'])
         main.db.session.commit()
-        self.assertIn(calendar_detail_link, browser.get('/admin/calendar?month=2099-01').data)
+        calendar = browser.get('/admin/calendar?month=2099-01')
+        self.assertIn(calendar_detail_link, calendar.data)
+        self.assertNotIn(f'href="/admin/clients/{self.fixture.account.id}">'.encode(), calendar.data)
         self.assertEqual(browser.get('/admin/bookings').status_code, 200)
         self.assertEqual(browser.get(detail_url).status_code, 200)
         self.assertEqual(browser.get(f'{detail_url}/event-pack').status_code, 200)

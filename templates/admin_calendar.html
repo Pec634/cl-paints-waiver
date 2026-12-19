@@ -26,12 +26,17 @@
       <h2 id="calendar-month-title">Monthly calendar</h2>
       <div class="calendar-month-controls" role="group" aria-label="Navigate months">
         {% set search = calendar_query or none %}
-        {% set search_page = calendar_search_page if search and calendar_search_page > 1 else none %}
-        {% if previous %}<a class="btn" href="{{ url_for('admin_calendar', month=previous, q=search, search_page=search_page) }}"><span aria-hidden="true">‹</span> Previous</a>{% endif %}
-        <a class="btn primary" href="{{ url_for('admin_calendar', month=today.strftime('%Y-%m'), q=search, search_page=search_page, _anchor='calendar-today') }}" data-calendar-today>Today</a>
-        {% if next_month %}<a class="btn" href="{{ url_for('admin_calendar', month=next_month, q=search, search_page=search_page) }}">Next <span aria-hidden="true">›</span></a>{% endif %}
+        {% set search_page = calendar_search_page if calendar_search_page > 1 else none %}
+        {% if previous %}<a class="btn" href="{{ url_for('admin_calendar', month=previous, search_page=search_page, **calendar_filters) }}"><span aria-hidden="true">‹</span> Previous</a>{% endif %}
+        <a class="btn primary" href="{{ url_for('admin_calendar', month=today.strftime('%Y-%m'), search_page=search_page, _anchor='calendar-today', **calendar_filters) }}" data-calendar-today>Today</a>
+        {% if next_month %}<a class="btn" href="{{ url_for('admin_calendar', month=next_month, search_page=search_page, **calendar_filters) }}">Next <span aria-hidden="true">›</span></a>{% endif %}
       </div>
     </div>
+    <form class="calendar-month-jump" method="get" action="{{ url_for('admin_calendar') }}">
+      {% for name, value in calendar_filters.items() %}{% if value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}{% endfor %}
+      <label>Jump to month <input name="month" type="month" required min="1900-01" max="2100-12" value="{{ selected_month }}"></label>
+      <button class="btn" type="submit">Go</button>
+    </form>
     <div class="calendar-legend" aria-label="Calendar colour key">
       <span class="calendar-status calendar-status--review">Under Review</span>
       <span class="calendar-status calendar-status--review">Reviewed — awaiting payment</span>
@@ -79,4 +84,5 @@
 </form>
 <section class="panel"><h2>Unavailable periods</h2>{% for block in blocks %}<article class="client-record"><strong>{{ block.calendar_label }}</strong>{% if block.reason %}<span>{{ block.reason }}</span>{% endif %}<span>{{ block.starts_at }}–{{ block.ends_at }}</span><form method="post" action="{{ url_for('delete_availability_block',block_id=block.id) }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><button class="btn">Remove block</button></form></article>{% else %}<p>No unavailable periods.</p>{% endfor %}</section>
 <script src="{{ url_for('static', filename='admin-calendar.js') }}" defer></script>
+<script src="{{ url_for('static', filename='bookings-view.js') }}" defer></script>
 {% endblock %}

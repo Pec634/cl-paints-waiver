@@ -613,6 +613,29 @@ class NativeFormBrowserTest(unittest.TestCase):
             assert(note.value==='Updated notes','discarding saved draft cleared current answers');
         ''',setup=setup)
 
+    def test_booking_adds_and_removes_dates_after_event_details(self):
+        page = self.fixture.client.get('/booking')
+        self.assertEqual(page.status_code, 200)
+        self.browser(page.data, '''
+            const headings = [...document.querySelectorAll('.booking-form h2')].map(heading => heading.textContent.trim());
+            assert(headings.indexOf('Event details') < headings.indexOf('Client details'), 'event details should come first');
+            const days = () => [...document.querySelectorAll('[data-event-day]')];
+            const field = (day, name) => day.querySelector('[data-event-field=' + name + ']');
+            assert(days().length === 1, 'booking starts with a single date');
+            field(days()[0], 'date').value = '2099-01-01';
+            field(days()[0], 'event_address').value = 'Shared venue';
+            document.getElementById('addBookingDate').click();
+            assert(days().length === 2 && !field(days()[1], 'date').value, 'new date is blank');
+            document.getElementById('sameEventDetails').click();
+            field(days()[1], 'date').value = '2099-01-02';
+            document.querySelector('.booking-form').dispatchEvent(new Event('native-draft-collect'));
+            const schedule = JSON.parse(document.getElementById('eventScheduleInput').value);
+            assert(schedule.events[1].date === '2099-01-02', 'second date is independent');
+            assert(schedule.events[1].event_address === 'Shared venue', 'second date uses the shared venue');
+            document.getElementById('removeBookingDate').click();
+            assert(days().length === 1 && field(days()[0], 'date').value === '2099-01-01', 'first date stays when the last is removed');
+        ''', viewport=(390, 760))
+
     def test_booking_draft_restores_event_day_editor(self):
         self.form.kind='booking';fixtures.main.db.session.commit()
         page=self.fixture.client.get('/booking?seasonal='+str(self.form.id))

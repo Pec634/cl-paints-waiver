@@ -2458,7 +2458,7 @@ def admin_bookings():
 
     today = datetime.now(ZoneInfo('Europe/London')).date()
     filters = [('all','All bookings'),('review','Awaiting review'),('payment','Reviewed — awaiting payment'),('confirmed','All time bookings confirmed'),
-               ('declined','Declined'),('cancelled','Cancelled'),
+               ('declined','Declined'),('cancelled','Cancelled'),('completed','Completed'),
                ('upcoming','Future bookings confirmed'),('requests','Change / cancellation requests'),
                ('acknowledgement','Awaiting client acknowledgement'),
                ('deposit','Deposits due'),('balance','Balances outstanding')]
@@ -2491,7 +2491,8 @@ def admin_bookings():
             deposit=bool(payment and payment['deposit'] > payment['paid'] and payment['deposit_due'] and payment['deposit_due'] <= today),
             balance=bool(payment and payment['outstanding'] > 0),
             acknowledgement=booking.id in pending_acknowledgements,
-            requests=booking.id in pending_ids, cancelled=booking.status == 'Cancelled', declined=booking.status == 'Declined')
+            requests=booking.id in pending_ids, cancelled=booking.status == 'Cancelled', declined=booking.status == 'Declined',
+            completed=booking.status == 'Completed')
         for key, matches in flags.items():
             filter_counts[key] += int(matches)
         if flags[active_filter]:
@@ -2511,6 +2512,7 @@ def admin_bookings():
     return render_template(
         'admin_bookings.html',
         visible_bookings=visible,
+        booking_account_ids=app.extensions['booking_account_ids'](visible),
         booking_checklists=app.extensions['booking_checklists']([booking.id for booking in visible]),
         pending_acknowledgements=pending_acknowledgements,
         booking_filters=filters, active_booking_filter=active_filter, booking_filter_counts=filter_counts,

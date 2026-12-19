@@ -10,6 +10,9 @@
 .calendar-page-tools .btn, .calendar-month-controls .btn { min-height: 44px; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; }
 .calendar-month-controls .btn { min-width: 76px; }
 .calendar-month-controls [aria-hidden] { font-size: 1.2em; line-height: 1; }
+.calendar-month-jump { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.calendar-month-jump label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.calendar-month-jump input { max-width: 100%; }
 .calendar-workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
 @media (min-width: 1100px) {
   .calendar-workspace { grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr); }
@@ -18,7 +21,16 @@
 .calendar-bookings-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .calendar-bookings-heading h2, .calendar-booking-list h3 { margin: 0; }
 #calendar-booking-search .portal-filter label { flex: 1 1 14rem; min-width: 0; }
-.calendar-booking-list { max-height: 70vh; overflow: auto; }
+.calendar-booking-list {
+  max-height: clamp(12rem, 56vh, 34rem);
+  max-height: clamp(12rem, 56dvh, 34rem);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.calendar-booking-list:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
 .calendar-booking-list .client-record { gap: 6px; padding: 12px 0; }
 .calendar-booking-list h3 { font-size: 1rem; }
 .calendar-booking-actions, .admin .calendar-booking-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -27,7 +39,6 @@
 @media (max-width: 600px) {
   .calendar-page-tools, .calendar-month-controls { width: 100%; }
   .calendar-month-controls .btn { flex: 1 1 0; min-width: 0; }
-  .calendar-booking-list { max-height: none; }
 }
 .calendar-status { display: inline-block; border-radius: 6px; padding: 5px 9px; font-size: .8rem; font-weight: 700; }
 .calendar-status--review, .availability-day .calendar-event--review { background: #fff3ce; color: #704b00; border-color: #bb890e; }

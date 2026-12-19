@@ -23,6 +23,17 @@ def register(app, db, Note, Account, Booking, Waiver, Participant, Message, Enqu
     def booking_account(booking):
         return Account.query.filter(db.func.lower(db.func.trim(Account.email)) == booking.email.strip().casefold()).first()
 
+    def booking_account_ids(bookings):
+        access = app.extensions.get('pos_access')
+        if session.get('pos_staff_id') and (not access or not access.allowed('admin_client_profile')):
+            return {}
+        emails = {booking.id: booking.email.strip().lower() for booking in bookings if booking.email}
+        email = db.func.lower(db.func.trim(Account.email))
+        accounts = dict(db.session.query(email, Account.id).filter(email.in_(set(emails.values()))).all()) if emails else {}
+        return {booking_id: accounts[address] for booking_id, address in emails.items() if address in accounts}
+
+    app.extensions['booking_account_ids'] = booking_account_ids
+
     @app.context_processor
     def booking_profile_context():
         return dict(booking_client_account=booking_account)

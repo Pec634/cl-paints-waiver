@@ -73,7 +73,15 @@ def register(app, db, models, admin_required, settings):
                     start=uk_datetime(request.form.get('starts_at','')); end=uk_datetime(request.form.get('ends_at',''))
                     if not title or len(title)>150 or not reduction.is_finite() or reduction<=0 or reduction>Decimal(settings()['hourly_rate']) or reduction!=reduction.quantize(Decimal('.01')) or end<=start:
                         raise ValueError('Enter a title, a positive hourly saving no greater than the normal rate, and an end after the start.')
-                    db.session.add(Promotion(title=title,reduction=reduction,starts_at=start,ends_at=end))
+                    offer_id = request.form.get('id', type=int)
+                    if offer_id is None:
+                        db.session.add(Promotion(title=title, reduction=reduction, starts_at=start, ends_at=end))
+                    else:
+                        offer = db.get_or_404(Promotion, offer_id)
+                        offer.title = title
+                        offer.reduction = reduction
+                        offer.starts_at = start
+                        offer.ends_at = end
                 elif action in ('toggle_form','toggle_offer'):
                     model=Form if action=='toggle_form' else Promotion
                     item=db.get_or_404(model,request.form.get('id',type=int)); item.enabled=not item.enabled
@@ -81,11 +89,19 @@ def register(app, db, models, admin_required, settings):
                 db.session.commit(); flash('Saved.', 'success')
             except (ValueError, InvalidOperation, TypeError) as exc:
                 db.session.rollback(); flash(str(exc) if isinstance(exc, ValueError) else 'Check the dates and hourly saving.', 'error')
-            return redirect(url_for('forms_offers'))
+            return redirect(url_for('forms_offers', _anchor='booking-discounts' if action in ('offer', 'toggle_offer') else None))
         def local(value): return value.replace(tzinfo=ZoneInfo('UTC')).astimezone(ZoneInfo('Europe/London')).strftime('%d/%m/%Y %H:%M')
+        def local_input(value):
+            return value.replace(tzinfo=ZoneInfo('UTC')).astimezone(ZoneInfo('Europe/London')).strftime('%Y-%m-%dT%H:%M')
+        edit_id = request.args.get('edit_offer', type=int)
+        copy_id = request.args.get('copy_offer', type=int)
+        offer_source = db.get_or_404(Promotion, edit_id or copy_id) if edit_id or copy_id else None
+        now = datetime.utcnow()
+        offers = Promotion.query.order_by(Promotion.starts_at, Promotion.id).all()
         native_models = app.extensions.get('native_form_models')
         managed_forms = native_models[0].query.order_by(native_models[0].id.desc()).all() if native_models else []
         submission_counts = dict(db.session.query(native_models[1].form_id, db.func.count(native_models[1].id)).group_by(native_models[1].form_id).all()) if native_models else {}
         return render_template('admin_forms_offers.html', forms=Form.query.order_by(Form.id.desc()).all(),
-                               managed_forms=managed_forms, submission_counts=submission_counts, now=datetime.utcnow(),
-                               offers=Promotion.query.order_by(Promotion.starts_at.desc()).all(), csrf=token, local=local)
+                               managed_forms=managed_forms, submission_counts=submission_counts, now=now,
+                               offers=offers, offer_source=offer_source, edit_id=edit_id,
+                               normal_rate=Decimal(settings()['hourly_rate']), csrf=token, local=local, local_input=local_input)

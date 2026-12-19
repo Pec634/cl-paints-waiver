@@ -9,7 +9,7 @@
 {% if not admin_edit %}{% with notice_booking=editing_booking %}{% include '_booking_unconfirmed_notice.html' %}{% endwith %}{% endif %}
 {% if on_behalf %}<p class="client-booking-banner"><a href="{{ url_for('admin_bookings') }}">Back to admin bookings</a> · <strong>Admin: book on behalf of a client</strong>. The client will review and sign in their portal. You are entering details, not signing their agreement.</p>{% endif %}
 {% if kiosk_item %}<a class="btn" href="{{ url_for('kiosk_menu') }}">Back to kiosk forms</a>{% endif %}
-{% if booking_offer %}<p class="client-booking-banner"><strong>{{ booking_offer.title }}</strong> ? Save ?{{ booking_offer.saving }} per hour. Offer applies when your request is submitted during the promotion period; travel and minimum duration still apply.</p>{% endif %}
+{% if booking_offer and not editing_booking %}<p class="client-booking-banner"><strong>{{ booking_offer.title }}</strong> &middot; Save &pound;{{ booking_offer.saving }} per hour on eligible bookings submitted during the offer.</p>{% endif %}
     {% if portal_account and not private_booking_access %}<p class="client-booking-banner"><a href="{{ url_for('client.bookings') }}">← My bookings</a> · Signed in as {{ portal_account.email }}</p>{% endif %}
     <header class="booking-public-header">
         <a class="brand" href="/">{{ business_settings.business_name }}</a>
@@ -115,96 +115,20 @@
             </div>
         </section>
 
-        {% if not admin_edit %}
         <section class="booking-section" data-full-booking>
             <div class="booking-section-heading">
                 <span>02</span>
-                <div>
-                    <h2>Client details</h2>
-                    <p>{% if portal_account %}These details are prefilled from your profile. <a href="{{ url_for('client.account') }}">Update my profile</a>. Check them before submitting.{% else %}We use these details to respond to your request.{% endif %}</p>
-                </div>
-            </div>
-
-            <div class="booking-fields">
-                <label class="booking-field">
-                    <span>Client type</span>
-                    <select name="client_type" required>
-                        <option value="">Choose one</option>
-                        <option value="individual" {% if form_data.get('client_type') == 'individual' %}selected{% endif %}>Private individual</option>
-                        <option value="business" {% if form_data.get('client_type') == 'business' %}selected{% endif %}>Business</option>
-                    </select>
-                </label>
-                <label class="booking-field" id="businessNameField" {% if form_data.get('client_type') != 'business' %}hidden{% endif %}>
-                    <span>Business name</span>
-                    <input name="business_name" autocomplete="organization" maxlength="200" value="{{ form_data.get('business_name', '') }}" {% if form_data.get('client_type') == 'business' %}required{% else %}disabled{% endif %}>
-                </label>
-                <label class="booking-field" id="businessJobTitleField" hidden>
-                    <span>Job title</span>
-                    <input name="job_title" maxlength="120" value="{{ form_data.get('job_title', '') }}">
-                </label>
-                <label class="booking-field">
-                    <span>Title <small>Optional</small></span>
-                    <select name="title">
-                        <option value="">Select</option>
-                        {% for title in ['Mr', 'Mrs', 'Miss', 'Ms', 'Mx', 'Dr', 'Other'] %}
-                        <option value="{{ title }}" {% if form_data.get('title') == title %}selected{% endif %}>{{ title }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label class="booking-field">
-                    <span>First name</span>
-                    <input name="first_name" autocomplete="given-name" maxlength="100" required value="{{ form_data.get('first_name', '') }}">
-                </label>
-                <label class="booking-field">
-                    <span>Last name</span>
-                    <input name="last_name" autocomplete="family-name" maxlength="100" required value="{{ form_data.get('last_name', '') }}">
-                </label>
-                <label class="booking-field">
-                    <span>Date of birth</span>
-                    <input type="date" name="date_of_birth" {% if form_data.get('client_type') != 'business' %}required{% endif %} value="{{ form_data.get('date_of_birth', '') }}">
-                    <small>Optional when booking on behalf of a business.</small>
-                </label>
-                <fieldset class="booking-fieldset booking-field" {% if on_behalf %}hidden disabled{% endif %}>
-                    <legend>I confirm I am aged 18 or over.</legend>
-                    <div class="booking-inline-choices">
-                        <label><input type="radio" name="is_over_18" value="yes" required {% if form_data.get('is_over_18') == 'yes' %}checked{% endif %}> Yes</label>
-                        <label><input type="radio" name="is_over_18" value="no" required {% if form_data.get('is_over_18') == 'no' %}checked{% endif %}> No</label>
-                    </div>
-                </fieldset>
-                <div class="booking-field-wide">{% with booking_maps_loader=true %}{% include '_billing_address_fields.html' %}{% endwith %}</div>
-                <label class="booking-field">
-                    <span>Phone</span>
-                    <input type="tel" name="phone" autocomplete="tel" inputmode="tel" placeholder="For example, +44 7700 900000" maxlength="50" required value="{{ form_data.get('phone', '') }}">
-                </label>
-                <label class="booking-field">
-                    <span>Email</span>
-                    <input type="email" name="email" autocomplete="email" maxlength="255" required {% if portal_account or booking_account %}readonly{% endif %} value="{{ booking_account.email if booking_account else portal_account.email if portal_account else form_data.get('email', '') }}">
-                </label>
-            </div>
-        </section>
-        {% endif %}
-
-        <section class="booking-section" data-full-booking>
-            <div class="booking-section-heading">
-                <span>{{ '02' if admin_edit else '03' }}</span>
                 <div>
                     <h2>Event details</h2>
                     <p>Bookings require at least {{ business_settings.minimum_hours }} hours.</p>
                 </div>
             </div>
 
-            <fieldset class="booking-fieldset">
-                <legend>Is this a single-date booking?</legend>
-                <div class="booking-inline-choices">
-                    <label><input type="radio" name="single_date" value="yes" required {% if form_data.get('single_date', 'yes') == 'yes' %}checked{% endif %}> Yes, one date</label>
-                    <label {% if business_settings.max_event_dates|int == 1 %}hidden{% endif %}><input type="radio" name="single_date" value="no" required {% if form_data.get('single_date') == 'no' %}checked{% endif %}> No, multiple dates</label>
-                </div>
-            </fieldset>
-
-            <label class="booking-field date-count-field" id="dateCountField" hidden>
-                <span>How many event dates?</span>
-                <input type="number" id="eventDateCount" min="2" max="{{ business_settings.max_event_dates }}" value="2">
-            </label>
+            <div hidden>
+                <input type="radio" name="single_date" value="yes" {% if form_data.get('single_date', 'yes') == 'yes' %}checked{% endif %}>
+                <input type="radio" name="single_date" value="no" {% if form_data.get('single_date') == 'no' %}checked{% endif %}>
+                <input type="number" id="eventDateCount" max="{{ business_settings.max_event_dates }}" value="2" disabled>
+            </div>
 
             <label class="booking-same-details" id="sameDetailsField" hidden>
                 <input type="checkbox" id="sameEventDetails" name="same_event_details" value="yes">
@@ -218,6 +142,10 @@
                 <div id="booking-dates-result" aria-live="polite"></div>
             </div>
             <div class="event-day-list" id="eventDayList"></div>
+            <div class="nav">
+                <button type="button" class="btn" id="addBookingDate" hidden>Add another date</button>
+                <button type="button" class="btn" id="removeBookingDate" hidden>Remove last date</button>
+            </div>
             <template id="eventDayTemplate">
                 <article class="event-day-card" data-event-day>
                     <header><span data-day-number></span><h3>Event date</h3></header>
@@ -332,6 +260,75 @@
 
         </section>
 
+        {% if not admin_edit %}
+        <section class="booking-section" data-full-booking>
+            <div class="booking-section-heading">
+                <span>03</span>
+                <div>
+                    <h2>Client details</h2>
+                    <p>{% if portal_account %}These details are prefilled from your profile. <a href="{{ url_for('client.account') }}">Update my profile</a>. Check them before submitting.{% else %}We use these details to respond to your request.{% endif %}</p>
+                </div>
+            </div>
+
+            <div class="booking-fields">
+                <label class="booking-field">
+                    <span>Client type</span>
+                    <select name="client_type" required>
+                        <option value="">Choose one</option>
+                        <option value="individual" {% if form_data.get('client_type') == 'individual' %}selected{% endif %}>Private individual</option>
+                        <option value="business" {% if form_data.get('client_type') == 'business' %}selected{% endif %}>Business</option>
+                    </select>
+                </label>
+                <label class="booking-field" id="businessNameField" {% if form_data.get('client_type') != 'business' %}hidden{% endif %}>
+                    <span>Business name</span>
+                    <input name="business_name" autocomplete="organization" maxlength="200" value="{{ form_data.get('business_name', '') }}" {% if form_data.get('client_type') == 'business' %}required{% else %}disabled{% endif %}>
+                </label>
+                <label class="booking-field" id="businessJobTitleField" hidden>
+                    <span>Job title</span>
+                    <input name="job_title" maxlength="120" value="{{ form_data.get('job_title', '') }}">
+                </label>
+                <label class="booking-field">
+                    <span>Title <small>Optional</small></span>
+                    <select name="title">
+                        <option value="">Select</option>
+                        {% for title in ['Mr', 'Mrs', 'Miss', 'Ms', 'Mx', 'Dr', 'Other'] %}
+                        <option value="{{ title }}" {% if form_data.get('title') == title %}selected{% endif %}>{{ title }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="booking-field">
+                    <span>First name</span>
+                    <input name="first_name" autocomplete="given-name" maxlength="100" required value="{{ form_data.get('first_name', '') }}">
+                </label>
+                <label class="booking-field">
+                    <span>Last name</span>
+                    <input name="last_name" autocomplete="family-name" maxlength="100" required value="{{ form_data.get('last_name', '') }}">
+                </label>
+                <label class="booking-field">
+                    <span>Date of birth</span>
+                    <input type="date" name="date_of_birth" {% if form_data.get('client_type') != 'business' %}required{% endif %} value="{{ form_data.get('date_of_birth', '') }}">
+                    <small>Optional when booking on behalf of a business.</small>
+                </label>
+                <fieldset class="booking-fieldset booking-field" {% if on_behalf %}hidden disabled{% endif %}>
+                    <legend>I confirm I am aged 18 or over.</legend>
+                    <div class="booking-inline-choices">
+                        <label><input type="radio" name="is_over_18" value="yes" required {% if form_data.get('is_over_18') == 'yes' %}checked{% endif %}> Yes</label>
+                        <label><input type="radio" name="is_over_18" value="no" required {% if form_data.get('is_over_18') == 'no' %}checked{% endif %}> No</label>
+                    </div>
+                </fieldset>
+                <div class="booking-field-wide">{% with booking_maps_loader=true %}{% include '_billing_address_fields.html' %}{% endwith %}</div>
+                <label class="booking-field">
+                    <span>Phone</span>
+                    <input type="tel" name="phone" autocomplete="tel" inputmode="tel" placeholder="For example, +44 7700 900000" maxlength="50" required value="{{ form_data.get('phone', '') }}">
+                </label>
+                <label class="booking-field">
+                    <span>Email</span>
+                    <input type="email" name="email" autocomplete="email" maxlength="255" required {% if portal_account or booking_account %}readonly{% endif %} value="{{ booking_account.email if booking_account else portal_account.email if portal_account else form_data.get('email', '') }}">
+                </label>
+            </div>
+        </section>
+        {% endif %}
+
         <section class="booking-section" data-full-booking>
             <div class="booking-section-heading">
                 <span>04</span>
@@ -439,7 +436,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const jobTitleField = document.getElementById("businessJobTitleField");
     const jobTitleInput = form.querySelector('[name="job_title"]');
     const singleDateInputs = form.querySelectorAll('[name="single_date"]');
-    const dateCountField = document.getElementById("dateCountField");
+    const addDate = document.getElementById("addBookingDate");
+    const removeDate = document.getElementById("removeBookingDate");
+    const maxEventDates = Number({{ business_settings.max_event_dates|tojson }});
     const dateCountInput = document.getElementById("eventDateCount");
     const sameDetailsField = document.getElementById("sameDetailsField");
     const sameDetailsInput = document.getElementById("sameEventDetails");
@@ -691,19 +690,19 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    function renderEventDays() {
+    function renderEventDays(addingDate = false) {
         const previous = Array.from(dayList.querySelectorAll("[data-event-day]"), currentDayValues);
         const dayCount = isSingleDate()
             ? 1
-            : Math.max(2, Math.min(Number({{ business_settings.max_event_dates|tojson }}), Number(dateCountInput.value) || 2));
-        dateCountField.hidden = isSingleDate();
-        dateCountInput.disabled = isSingleDate();
+            : Math.max(2, Math.min(maxEventDates, Number(dateCountInput.value) || 2));
+        addDate.hidden = dayCount >= maxEventDates;
+        removeDate.hidden = dayCount < 2;
         sameDetailsField.hidden = isSingleDate() || dayCount < 2;
         dayList.replaceChildren();
 
         for (let index = 0; index < dayCount; index += 1) {
             const card = dayTemplate.content.firstElementChild.cloneNode(true);
-            const dayValues = previous[index] || savedSchedule.events?.[index] || (sameDetailsInput.checked ? previous[0] || savedSchedule.events?.[0] : null) || {};
+            const dayValues = previous[index] || (!addingDate && savedSchedule.events?.[index]) || {};
             card.querySelector("[data-day-number]").textContent = `0${index + 1}`;
             card.querySelector("h3").textContent = `Event day ${index + 1}`;
             card.querySelectorAll("[data-event-field]").forEach((field) => {
@@ -733,9 +732,19 @@ document.addEventListener("DOMContentLoaded", () => {
         updatePricing();
     }
 
-    singleDateInputs.forEach((input) => input.addEventListener("change", renderEventDays));
-    dateCountInput.addEventListener("input", renderEventDays);
-    sameDetailsInput.addEventListener("change", renderEventDays);
+    function changeDateCount(change) {
+        const count = dayList.children.length + change;
+        dateCountInput.value = Math.max(2, count);
+        singleDateInputs.forEach(input => { input.checked = input.value === (count === 1 ? 'yes' : 'no'); });
+        if (count === 1) sameDetailsInput.checked = false;
+        renderEventDays(change > 0);
+        form.querySelector('[name="single_date"]:checked').dispatchEvent(new Event('change', {bubbles: true}));
+        dayList.lastElementChild.querySelector('[data-event-field="date"]').focus();
+    }
+
+    addDate.addEventListener('click', () => changeDateCount(1));
+    removeDate.addEventListener('click', () => changeDateCount(-1));
+    sameDetailsInput.addEventListener('change', () => renderEventDays());
     paymentChoice.addEventListener("change", updatePricing);
     rewardCheckbox?.addEventListener('change', updatePricing);
     giveawayInput?.addEventListener('input', updatePricing);
@@ -942,7 +951,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const heading = document.createElement('h3');
         heading.textContent = title;
         section.append(heading);
-        lines.forEach(line => {
+        lines.filter(Boolean).forEach(line => {
             const paragraph = document.createElement('p');
             paragraph.textContent = line;
             section.append(paragraph);
@@ -983,6 +992,8 @@ document.addEventListener("DOMContentLoaded", () => {
             event.preventDefault();
             reviewContent.replaceChildren();
             const value = name => form.elements.namedItem(name)?.value || '';
+            reviewSection('Event details', readSchedule().map((day, index) =>
+                `Day ${index+1}: ${day.date}, ${day.start_time}–${day.finish_time} · ${day.event_type} · ${day.event_address} · ${day.publicity_type} · ${day.charge_type}${day.revenue_share_percent ? ' · '+day.revenue_share_percent+'% to organiser' : ''} · Theme: ${day.theme}${day.additional_info ? ' · '+day.additional_info : ''}`), dayList.closest('.booking-section'));
             if (businessType) reviewSection('Client details', [
                 `${value('title')} ${value('first_name')} ${value('last_name')}`.trim(),
                 `${value('client_type')}${value('job_title') ? ' · '+value('job_title') : ''}`,
@@ -991,13 +1002,25 @@ document.addEventListener("DOMContentLoaded", () => {
                 value('client_address') || ['address_property','address_street','address_city','address_postcode','address_country'].map(value).join(', '),
                 `Date of birth: ${value('date_of_birth')}`
             ], businessType.closest('.booking-section'));
-            reviewSection('Event details', readSchedule().map((day, index) =>
-                `Day ${index+1}: ${day.date}, ${day.start_time}–${day.finish_time} · ${day.event_type} · ${day.event_address} · ${day.publicity_type} · ${day.charge_type}${day.revenue_share_percent ? ' · '+day.revenue_share_percent+'% to organiser' : ''} · Theme: ${day.theme}${day.additional_info ? ' · '+day.additional_info : ''}`), dayList.closest('.booking-section'));
-            reviewSection('Payment preference', [value('payment_preference'),
-                adminEdit ? '' : `Estimated event cost: ${totalCostOutput.textContent}. Travel charges are confirmed after review.`,
+            const offer = {{ (booking_offer if not editing_booking else none)|tojson }};
+            const deposit = document.getElementById('depositEstimateRow');
+            const travelCharge = document.getElementById('adminTravelCharge');
+            const bookingTotal = document.getElementById('adminBookingTotal');
+            reviewSection('Price and payment', [value('payment_preference'),
+                `Estimated event cost: ${totalCostOutput.textContent}`,
+                offer ? `Hourly offer: ${offer.title} (£${offer.saving} off eligible hours)` : '',
+                travelCharge ? `Travel charge: ${travelCharge.textContent}` : 'Travel charges are confirmed after review.',
+                bookingTotal ? `Total including travel: ${bookingTotal.textContent}` : '',
+                !deposit.hidden ? `Estimated deposit: ${document.getElementById('depositEstimateAmount').textContent}` : '',
+                giveawayEstimate && !giveawayEstimate.parentElement.hidden ? `Giveaway prize: ${giveawayEstimate.textContent}` : '',
                 rewardEstimate && !rewardEstimateRow.hidden ? `30-minute referral reward: ${rewardEstimate.textContent}` : '',
-                referralInput ? `Referral code: ${value('promo_code') || 'None'}` : ''], paymentChoice.closest('.booking-section'));
-            reviewSection('Package, extras and travel', [value('booking_package') || 'Standard hourly pricing', [...form.querySelectorAll('[name="booking_extras"]:checked')].map(control=>control.value).join(', ') || 'No extras', travelNote.textContent || 'Travel to be confirmed',value('design_captions')].filter(Boolean),document.getElementById('booking-packages') || document.getElementById('booking-travel-details'));
+                referralInput && value('promo_code') ? `Referral code: ${value('promo_code')}` : ''], paymentChoice.closest('.booking-section'));
+            const packageSection = document.getElementById('booking-packages') || document.getElementById('booking-travel-details');
+            if (packageSection) reviewSection('Package and extras', [
+                value('booking_package') || 'Standard hourly pricing',
+                [...form.querySelectorAll('[name="booking_extras"]:checked')].map(control => control.value).join(', '),
+                value('design_captions')
+            ], packageSection);
             const nativeRoot=form.querySelector('[data-native-fields]');
             if (nativeRoot && window.CLFormReviewItems) reviewSection('Additional questions', window.CLFormReviewItems(nativeRoot), nativeRoot);
             reviewDialog.showModal();

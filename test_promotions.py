@@ -63,5 +63,22 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(booking.total_event_cost,Decimal('80.00'))
         self.assertEqual(json.loads(booking.event_schedule)['pricing_rules']['promotion']['title'],'Save five')
 
+    def test_edit_and_duplicate_discount(self):
+        path = '/admin/forms-offers'
+        data = dict(csrf_token='admin-token', action='offer', title='First offer', reduction='5',
+                    starts_at='2099-07-01T10:00', ends_at='2099-07-02T10:00')
+        self.admin.post(path, data=data)
+        offer = Offer.query.one()
+        edit = self.admin.get(f'{path}?edit_offer={offer.id}')
+        self.assertIn(b'value="2099-07-01T10:00"', edit.data)
+        duplicate = self.admin.get(f'{path}?copy_offer={offer.id}')
+        self.assertIn(b'value="First offer"', duplicate.data)
+        self.assertNotIn(b'value="2099-07-01T10:00"', duplicate.data)
+        self.admin.post(path, data=dict(data, id=offer.id, title='Edited offer', reduction='8'))
+        self.assertEqual(Offer.query.one().title, 'Edited offer')
+        self.assertEqual(Offer.query.one().reduction, Decimal('8'))
+        self.admin.post(path, data=dict(data, title='Second offer'))
+        self.assertEqual(Offer.query.count(), 2)
+
 
 if __name__=='__main__':unittest.main()

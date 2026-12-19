@@ -32,7 +32,7 @@
     document.querySelector('[data-calendar-today]').addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       const destination = new URL(event.currentTarget.href);
-      if (!destination.searchParams.has('q') && destination.searchParams.get('month') !== selectedMonth) return;
+      if (destination.searchParams.get('month') !== selectedMonth) return;
       if (jumpToToday()) event.preventDefault();
     });
     if (location.hash === '#calendar-today') jumpToToday();

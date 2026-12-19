@@ -78,11 +78,8 @@ def booking_dates_filter(db, Booking, first, last):
                   *(Booking.event_schedule.contains(prefix, autoescape=True) for prefix in months))
 
 
-def calendar_booking_entries(rows, month, query, today):
+def calendar_booking_entries(rows, query, today):
     booking_rows = [row for row in rows if row['booking'] is not None]
-    if not query:
-        booking_rows = [row for row in booking_rows if
-                        (row['start'].year, row['start'].month) == (month.year, month.month)]
 
     text = query.casefold()
     terms = text.split()
@@ -587,6 +584,12 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             context['rows'] = [row for row in rows if id(row) in visible]
             return render_template('_admin_calendar_month.html', fragment=True, **context)
         query = ' '.join(request.args.get('q', '').replace('\x00', '').split())[:150]
+        statuses = {'accepted': 'Accepted', 'review': 'Under Review', 'payment': 'Awaiting Payment',
+                    'cancelled': 'Cancelled', 'completed': 'Completed'}
+        status_filter = request.args.get('status', '')
+        month_only = request.args.get('scope') == 'month'
+        calendar_filters = dict(q=query or None, status=status_filter if status_filter in statuses else None,
+                                scope='month' if month_only else None)
         search_day = booking_search_date(query) if query else None
         if search_day is not None and 1900 <= search_day.year <= 2100:
             after = datetime.combine(search_day, datetime.min.time())
@@ -594,18 +597,26 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         elif search_day is not None:
             search_rows = []
         else:
-            search_rows = calendar_rows(conflicts=False, query=query, include_all_bookings=True) if query else rows
-        matches = calendar_booking_entries(search_rows, month, query, today)
+            search_rows = calendar_rows(conflicts=False, query=query, include_all_bookings=True)
+        matches = calendar_booking_entries(search_rows, query, today)
+        if month_only or status_filter in statuses:
+            matches = [item for item in matches if
+                       (not month_only or (item['row']['start'].year, item['row']['start'].month) == (month.year, month.month))
+                       and (status_filter not in statuses or item['row']['booking'].status == statuses[status_filter])]
         page_size = 25
         search_pages = (len(matches) + page_size - 1) // page_size
         search_page = min(max(request.args.get('search_page', 1, type=int), 1), max(search_pages, 1))
         offset = (search_page - 1) * page_size
+        visible_matches = matches[offset:offset + page_size]
         clients = Account.query.order_by(Account.first_name, Account.last_name, Account.id).all() if may_view_clients else []
         response = app.make_response(render_template(
             'admin_calendar.html', client_csrf=csrf(), blocks=Block.query.filter(
                 Block.starts_at < window_end, Block.ends_at > window_start).order_by(Block.starts_at).all(),
-            block_clients=clients, may_view_clients=may_view_clients, calendar_query=query, calendar_matches=matches[offset:offset + page_size],
+            block_clients=clients, may_view_clients=may_view_clients, calendar_query=query, calendar_matches=visible_matches,
+            booking_account_ids=app.extensions['booking_account_ids'](match['row']['booking'] for match in visible_matches),
             calendar_search_total=len(matches), calendar_search_page=search_page, calendar_search_pages=search_pages,
+            calendar_booking_offset=offset,
+            calendar_filters=calendar_filters, calendar_statuses=statuses,
             **context,
         ))
         response.headers['Cache-Control'] = 'private, no-store'
