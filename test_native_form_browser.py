@@ -430,9 +430,9 @@ class NativeFormBrowserTest(unittest.TestCase):
             const payment=form.querySelector('[name=payment_preference]');payment.value='50% deposit';change(payment);
             assert(document.getElementById('depositEstimateAmount').textContent.includes('67.50'),'deposit estimate incorrect');
             assert(!form.querySelector('[name=travel_miles]'),'Clients cannot edit mileage');
-            assert(document.querySelectorAll('#booking-check-dates').length===1,'One availability checker');
+            assert(!document.querySelector('#booking-check-dates'),'Automatic availability needs no button');
             assert(!document.querySelector('a[href="/booking/calendar"]'),'No duplicate date checker link');
-            assert(form.firstElementChild.classList.contains('booking-availability-check'),'Availability check at top of form');
+            assert(form.querySelector('.booking-availability-check'),'Availability guidance appears in the form');
             assert(document.getElementById('booking-travel-estimate').textContent.includes('CL Paints calculates travel distance'),'Staff travel assessment explained');
             const payer=form.querySelector('[data-event-field="charge_type"]');
             payer.value='Revenue sharing';change(payer);
@@ -448,8 +448,12 @@ class NativeFormBrowserTest(unittest.TestCase):
             assert(share.disabled && !share.required,'Revenue share hidden for other payment options');
             payer.value='Customers';change(payer);
             assert(document.getElementById('estimatedEventCost').textContent.includes('0.00'),'Customers pay means no client hourly charge');
-            document.getElementById('booking-check-dates').click();await new Promise(resolve=>setTimeout(resolve,10));
-            assert(document.getElementById('booking-dates-result').textContent.includes('unavailable'),'availability result missing');
+            for (const [name,value] of Object.entries({date:'2099-02-04',start_time:'10:00',finish_time:'12:00'})) {
+                const field=form.querySelector('[data-event-field="'+name+'"]');field.value=value;change(field);
+            }
+            await new Promise(resolve=>setTimeout(resolve,600));
+            assert(form.querySelector('[data-slot-availability] [data-available="false"]')?.textContent.includes('unavailable'),
+                'The automatic availability result is missing');
         ''',setup='''window.fetch=async url=>({ok:true,json:async()=>String(url).includes('availability-check')?{success:true,available:false,message:'This time is unavailable.'}:{answers:{},csrf_token:'test',fingerprint:'test'}});''')
 
     def test_grid_controls_dragging_keyboard_resize_and_overlap_rejection(self):

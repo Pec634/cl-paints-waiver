@@ -490,7 +490,7 @@ class ClientPortalTest(unittest.TestCase):
         self.assertIn('Please contact us',blocked.json['message'])
         available = self.client.post('/api/bookings/availability-check', json=dict(date='2099-01-03',start_time='09:30',finish_time='10:30',address='Venue',event_type='Party'))
         self.assertTrue(available.json['available'])
-        self.assertIn('Available to enquire',available.json['message'])
+        self.assertIn('This date and time is available',available.json['message'])
         prefilled = self.client.get('/booking?preferred_date=2099-01-03&preferred_start=09:30&preferred_finish=10:30&preferred_type=Birthday').data
         self.assertIn(b'2099-01-03',prefilled)
         self.assertIn(b'Birthday',prefilled)

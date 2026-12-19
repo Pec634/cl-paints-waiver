@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from flask import abort, flash, g, jsonify, make_response, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from booking_sources import booking_source, booking_source_detail
 
 
 UK = ZoneInfo('Europe/London')
@@ -14,7 +15,7 @@ FIELDS = set('''
     request_type client_type business_name job_title title first_name last_name date_of_birth
     phone client_address address_property address_street
     address_city address_state address_postcode address_country address_country_code
-    single_date booking_package booking_extras payment_preference promo_code giveaway_code
+    single_date booking_package booking_extras payment_preference promo_code giveaway_code booking_source booking_source_detail
 '''.split())
 EVENT_FIELDS = set('''
     date start_time finish_time event_address event_type theme pitch_fee_required pitch_fee_amount
@@ -55,6 +56,11 @@ def draft_content(payload):
     if not isinstance(days, list) or len(days) > 10 or not all(isinstance(day, dict) for day in days):
         raise ValueError('A draft can contain up to ten event days.')
     saved = {key: value[:1000] for key, value in fields.items() if key in FIELDS and isinstance(value, str)}
+    if 'booking_source' in saved:
+        saved['booking_source'] = booking_source(saved['booking_source'])
+    detail = booking_source_detail(saved.get('booking_source'), saved.pop('booking_source_detail', None))
+    if detail:
+        saved['booking_source_detail'] = detail
     extras = fields.get('booking_extras')
     if isinstance(extras, list):
         saved['booking_extras'] = [value[:200] for value in extras[:30] if isinstance(value, str)]

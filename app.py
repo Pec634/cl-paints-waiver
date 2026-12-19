@@ -532,6 +532,9 @@ BookingEmailDelivery = define_booking_email_delivery(db)
 from email_delivery_queue import define_model as define_email_delivery_job, provider_token
 EmailDeliveryJob = define_email_delivery_job(db)
 from booking_drafts import define_model as define_booking_draft
+from booking_sources import BOOKING_SOURCES, BOOKING_SOURCE_DETAIL_LIMIT, booking_source, booking_source_detail
+app.jinja_env.globals["booking_sources"] = BOOKING_SOURCES
+app.jinja_env.globals["booking_source_detail_limit"] = BOOKING_SOURCE_DETAIL_LIMIT
 BookingDraft = define_booking_draft(db)
 from client_notifications import define_read_model
 app.extensions['notification_read_model'] = define_read_model(db)
@@ -1646,7 +1649,7 @@ def booking_availability_check():
             app.extensions['blocked_booking_time'](candidate_start, candidate_finish, account.id if account else None))
 
     if available(start, finish):
-        return jsonify(success=True, available=True, message="Available to enquire. You can request to book this date and time.")
+        return jsonify(success=True, available=True, message="This date and time is available. You can request to book it now. Your booking is not confirmed until you hear from CL Paints.")
     blocked = app.extensions['blocked_booking_time'](start, finish, account.id if account else None)
 
     alternatives = []
@@ -1666,7 +1669,9 @@ def booking_availability_check():
                                  finish_time=candidate_finish.strftime('%H:%M')))
         if len(alternatives) == 3:
             break
-    message = "Unavailable. Please contact us if the alternative dates do not suit." if blocked else "Unavailable. Please choose another date or time."
+    message = "This date and time is unavailable. Please choose another date or time."
+    if blocked:
+        message = "This date and time is unavailable. Try another date or time. Please contact us if none suit."
     return jsonify(success=True, available=False, message=message,
                    alternatives=alternatives)
 
@@ -2141,6 +2146,14 @@ def booking_request():
                 workflow_options, request.form, normalized_schedule, total_event_cost,
                 saved_intake=saved_booking_intake)
             intake_options['possible_duplicates'] = possible_duplicates
+            source = booking_source(saved_booking_intake.get('booking_source') if editing_booking else
+                                    request.form.get('booking_source') if not on_behalf else None)
+            if source:
+                intake_options['booking_source'] = source
+                detail = booking_source_detail(source, saved_booking_intake.get('booking_source_detail') if editing_booking
+                                               else request.form.get('booking_source_detail'))
+                if detail:
+                    intake_options['booking_source_detail'] = detail
             existing_reward = bool(editing_booking and reward_discount(editing_booking))
             requested_reward = request.form.get('use_booking_reward') == 'yes' and not existing_reward
             giveaway_code = request.form.get('giveaway_code', '').strip().upper()

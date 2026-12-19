@@ -14,11 +14,16 @@ class PublicWebsiteTest(unittest.TestCase):
         self.assertNotIn('name="address"', page.text)
         self.assertNotIn('name="event_type"', page.text)
         self.assertNotIn('maps.googleapis.com', page.text)
+        self.assertIn('Check this date', page.text)
+        form = self.client.get('/booking').text
+        self.assertNotIn('id="booking-check-dates"', form)
+        self.assertIn('Availability is checked automatically', form)
         response = self.client.post('/api/bookings/availability-check', json={
             'date': '2099-01-01', 'start_time': '10:00', 'finish_time': '12:00'})
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json['available'])
-        self.assertIn('You can request to book this date and time', response.json['message'])
+        self.assertIn('This date and time is available.', response.json['message'])
+        self.assertIn('Your booking is not confirmed', response.json['message'])
         response = self.client.post('/api/bookings/availability-check', json={
             'date': '2099-01-01', 'start_time': '12:00', 'finish_time': '10:00'})
         self.assertEqual(response.status_code, 400)
@@ -32,7 +37,7 @@ class PublicWebsiteTest(unittest.TestCase):
                 'date': '2099-01-01', 'start_time': '09:00', 'finish_time': '11:00'})
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.json['available'])
-        self.assertEqual(response.json['message'], 'Unavailable. Please choose another date or time.')
+        self.assertEqual(response.json['message'], 'This date and time is unavailable. Please choose another date or time.')
         self.assertTrue(response.json['alternatives'])
         self.assertNotIn('booking', {key for slot in response.json['alternatives'] for key in slot})
         for slot in response.json['alternatives']:
@@ -63,16 +68,22 @@ class PublicWebsiteTest(unittest.TestCase):
             field('finish_time').value = '12:00';
             input(field('finish_time'));
             await new Promise(resolve => setTimeout(resolve, 600));
+            assert(day.querySelector('.booking-slot-result[data-available="false"]'), 'Unavailable state not marked');
             const alternative = day.querySelector('[data-slot-availability] button');
             assert(alternative, 'The automatic check did not offer the alternative');
             alternative.click();
             assert(field('start_time').value === '11:00', 'Selecting a slot did not update the start');
             assert(field('finish_time').value === '13:00', 'Selecting a slot did not update the finish');
+            assert(!day.querySelector('[data-available]'), 'Old status persists after input changes');
+            await new Promise(resolve => setTimeout(resolve, 600));
+            assert(day.querySelector('.booking-slot-result[data-available="true"]'), 'Available state not marked');
         """, setup="""
             const fetchLive = window.fetch;
             window.fetch = (url, options) => String(url).includes('availability-check')
-                ? Promise.resolve(new Response(JSON.stringify({available: false, message: 'Unavailable',
-                    alternatives: [{date: '2099-02-04', start_time: '11:00', finish_time: '13:00'}]}),
+                ? Promise.resolve(new Response(JSON.stringify(JSON.parse(options.body).start_time === '11:00'
+                    ? {available: true, message: 'This date and time is available.'}
+                    : {available: false, message: 'This date and time is unavailable.',
+                       alternatives: [{date: '2099-02-04', start_time: '11:00', finish_time: '13:00'}]}),
                     {headers: {'Content-Type': 'application/json'}}))
                 : fetchLive(url, options);
         """)

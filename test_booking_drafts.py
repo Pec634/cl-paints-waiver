@@ -36,7 +36,7 @@ class BookingDraftTest(unittest.TestCase):
 
     def test_draft_is_private_counted_and_visible_only_on_admin_calendar(self):
         count = main.Booking.query.count()
-        response = self.save(first_name='Editable draft name', signature='Signature must not persist')
+        response = self.save(first_name='Editable draft name', signature='Signature must not persist', booking_source='other', booking_source_detail='  Local summer programme  ')
         self.assertEqual(response.json['version'], 1)
         self.assertEqual(main.Booking.query.count(), count)
         self.assertIn(b'Resume booking', self.client.get('/client/').data)
@@ -50,6 +50,9 @@ class BookingDraftTest(unittest.TestCase):
         self.assertIn('no-store', page.headers['Cache-Control'])
         self.assertIn(b'Editable draft name', page.data)
         self.assertIn(b'Draft venue', page.data)
+        self.assertIn(b'<option value="other" selected>Other</option>', page.data)
+        self.assertIn(b'value="Local summer programme"', page.data)
+        self.assertNotIn(b'id="bookingSourceOther" hidden', page.data)
         self.assertNotIn(b'Signature must not persist', page.data)
 
         other = main.app.test_client()
@@ -69,6 +72,26 @@ class BookingDraftTest(unittest.TestCase):
         availability = self.client.post('/api/bookings/availability-check', json=self.day)
         self.assertTrue(availability.json['available'])
 
+    def test_source_dropdown_is_optional_before_liability_and_invalid_values_are_ignored(self):
+        from booking_drafts import draft_content
+        from booking_sources import booking_source
+        guest = main.app.test_client().get('/booking')
+        self.assertEqual(guest.status_code, 200)
+        self.assertLess(guest.data.index(b'How did you hear about CL Paints?'),
+                        guest.data.index(b'Read the liability statement'))
+        self.assertNotIn(b'required', re.search(rb'<select name="booking_source"[^>]*>', guest.data)[0])
+        self.assertIn(b'<option value="">Choose an option</option>', guest.data)
+        self.assertEqual(booking_source(''), '')
+        self.assertEqual(booking_source('unknown channel'), '')
+        self.assertIn(b'id="bookingSourceOther" hidden', guest.data)
+        self.assertNotIn('booking_source_detail', draft_content(
+            {'fields': {'booking_source': 'facebook', 'booking_source_detail': 'Should not be saved'},
+             'schedule': {'events': []}})['fields'])
+        from booking_sources import booking_source_detail
+        self.assertEqual(booking_source_detail('other', 'x' * 150), 'x' * 120)
+        self.assertEqual(draft_content({'fields': {'booking_source': 'unknown channel'},
+                                        'schedule': {'events': []}})['fields']['booking_source'], '')
+
     def test_submission_replaces_draft_and_a_stale_save_cannot_restore_it(self):
         self.assertEqual(self.save().status_code, 200)
         self.assertEqual(self.save(version=1, phone='+447911123456').json['version'], 2)
@@ -81,7 +104,7 @@ class BookingDraftTest(unittest.TestCase):
             is_over_18='yes', ethnicity='Prefer not to say', religion='Prefer not to say',
             single_date='yes', payment_preference='Full payment', liability_acknowledged='yes',
             terms_accepted='yes', event_schedule=json.dumps({'events': [self.day]}),
-            draft_key=self.key, draft_version='2')
+            draft_key=self.key, draft_version='2', booking_source='other', booking_source_detail='  Local library leaflet  ')
         invalid = self.client.post('/booking', data=dict(form, signature=''))
         self.assertEqual(invalid.status_code, 200)
         self.assertEqual(self.client.get(self.resume_path).status_code, 200)
@@ -89,6 +112,12 @@ class BookingDraftTest(unittest.TestCase):
             response = self.client.post('/booking', data=form)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(main.Booking.query.count(), count + 1)
+        booking = main.Booking.query.order_by(main.Booking.id.desc()).first()
+        intake = json.loads(booking.event_schedule)['intake_options']
+        self.assertEqual(intake['booking_source'], 'other')
+        self.assertEqual(intake['booking_source_detail'], 'Local library leaflet')
+        detail = self.admin.get(f'/admin/bookings/{booking.id}')
+        self.assertIn(b'How they heard about CL Paints:</strong> Other: Local library leaflet', detail.data)
         self.assertEqual(self.save(version=2).status_code, 409)
         self.assertEqual(self.save(version=0).status_code, 409)
         self.assertEqual(self.client.get(self.resume_path).status_code, 404)

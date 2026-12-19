@@ -137,8 +137,12 @@
 
             <div class="booking-availability-check">
                 <h3>Check availability</h3>
+                {% if on_behalf or admin_edit or editing_booking %}
                 <p>Enter your date and times for a preliminary check. We confirm availability after reviewing your request.</p>
                 <button type="button" class="btn" id="booking-check-dates">Check dates and times</button>
+                {% else %}
+                <p>Availability is checked automatically when you enter a date, start time and finish time. We confirm availability after reviewing your request.</p>
+                {% endif %}
                 <div id="booking-dates-result" aria-live="polite"></div>
             </div>
             <div class="event-day-list" id="eventDayList"></div>
@@ -399,6 +403,24 @@
                 <button class="btn" type="button" id="verifyReferralButton">Verify code</button>
                 <p id="referralVerification" role="status" aria-live="polite"></p>
             </div>
+            {% endif %}
+
+            {% if not admin_edit and not editing_booking and not on_behalf %}
+            <label class="booking-field" id="bookingSourceField">
+                <span>How did you hear about CL Paints? <small>Optional</small></span>
+                <select name="booking_source" aria-controls="bookingSourceOther">
+                    <option value="">Choose an option</option>
+                    {% for code, label in booking_sources.items() %}
+                    <option value="{{ code }}"{% if form_data.get('booking_source') == code %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% set source_is_other = form_data.get('booking_source') == 'other' %}
+            <label class="booking-field" id="bookingSourceOther"{% if not source_is_other %} hidden{% endif %}>
+                <span>Please tell us where you heard about CL Paints <small>Optional</small></span>
+                <input name="booking_source_detail" type="text" maxlength="{{ booking_source_detail_limit }}"
+                       value="{{ form_data.get('booking_source_detail', '') if source_is_other else '' }}"{% if not source_is_other %} disabled{% endif %}>
+            </label>
             {% endif %}
 
             {% if not admin_edit %}{% include '_booking_legal_text.html' %}
@@ -789,6 +811,16 @@ document.addEventListener("DOMContentLoaded", () => {
         form.requestSubmit(submitButton);
     });
     form.querySelectorAll('[name="booking_package"], [name="booking_extras"]').forEach(control => control.addEventListener('change', updatePricing));
+    const sourceField = form.elements.namedItem('booking_source');
+    const sourceOther = document.getElementById('bookingSourceOther');
+    const sourceDetail = form.elements.namedItem('booking_source_detail');
+    function syncBookingSource() {
+        if (!sourceField || !sourceOther || !sourceDetail) return;
+        sourceOther.hidden = sourceDetail.disabled = sourceField.value !== 'other';
+    }
+    sourceField?.addEventListener('change', syncBookingSource);
+    window.addEventListener('pageshow', syncBookingSource);
+    syncBookingSource();
     const travelNote = document.getElementById('booking-travel-estimate');
     const availabilityButton = document.getElementById('booking-check-dates');
     const availabilityResult = document.getElementById('booking-dates-result');
@@ -874,7 +906,7 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
         const requestId = ++availabilityRequest;
-        availabilityButton.disabled = true;
+        if (availabilityButton) availabilityButton.disabled = true;
         availabilityResult.textContent = 'Checking event dates...';
         try {
             const results = await Promise.all(slots.map(async slot => {
@@ -889,7 +921,10 @@ document.addEventListener("DOMContentLoaded", () => {
             results.forEach((result, index) => {
                 if (!result) return;
                 const line = document.createElement('p');
-                line.textContent = `Day ${index + 1}: ${result.message || result.error}`;
+                line.className = 'booking-slot-result';
+                if (typeof result.available === 'boolean' && result.success !== false)
+                    line.dataset.available = String(result.available);
+                line.textContent = `Day ${index + 1}: ${result.message || result.error || 'Availability could not be checked. Please try again.'}`;
                 const target = sameDetailsInput.checked && index > 0
                     ? availabilityResult : cards[index].querySelector('[data-slot-availability]');
                 if (target === availabilityResult) target.append(line);
@@ -920,7 +955,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } catch (_) {
             if (requestId === availabilityRequest) availabilityResult.textContent = 'Availability could not be checked. Please try again.';
         } finally {
-            if (requestId === availabilityRequest) availabilityButton.disabled = false;
+            if (requestId === availabilityRequest && availabilityButton) availabilityButton.disabled = false;
         }
     }
 
@@ -931,12 +966,12 @@ document.addEventListener("DOMContentLoaded", () => {
         lastAvailabilityInput = state;
         clearTimeout(availabilityTimer);
         availabilityRequest++;
-        availabilityButton.disabled = false;
+        if (availabilityButton) availabilityButton.disabled = false;
         availabilityResult.replaceChildren();
         dayList.querySelectorAll('[data-slot-availability]').forEach(target => target.replaceChildren());
         if (slots.some(validSlot)) availabilityTimer = setTimeout(() => checkAvailability(), 450);
     }
-    availabilityButton.addEventListener('click', () => {
+    availabilityButton?.addEventListener('click', () => {
         clearTimeout(availabilityTimer);
         checkAvailability(true);
     });
@@ -1021,6 +1056,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 [...form.querySelectorAll('[name="booking_extras"]:checked')].map(control => control.value).join(', '),
                 value('design_captions')
             ], packageSection);
+            if (sourceField?.value) reviewSection('How you heard about CL Paints', [
+                sourceField.selectedOptions[0].textContent,
+                sourceField.value === 'other' ? sourceDetail.value.trim() : ''
+            ], sourceField.closest('#bookingSourceField'));
             const nativeRoot=form.querySelector('[data-native-fields]');
             if (nativeRoot && window.CLFormReviewItems) reviewSection('Additional questions', window.CLFormReviewItems(nativeRoot), nativeRoot);
             reviewDialog.showModal();

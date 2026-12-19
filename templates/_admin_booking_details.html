@@ -31,6 +31,9 @@
 </div>
 {% include '_admin_reschedule_credits.html' %}
 {% include '_booking_intake_details.html' %}
+{% set source_intake = booking_intake_details(booking) %}
+{% set source_label = booking_sources.get(source_intake.get('booking_source')) %}
+{% if source_label %}<p><strong>How they heard about CL Paints:</strong> {{ source_label }}{% if source_intake.get('booking_source') == 'other' and source_intake.get('booking_source_detail') %}: {{ source_intake.booking_source_detail }}{% endif %}</p>{% endif %}
 {% if row.payment is defined and (not staff_portal or staff_can('admin_payments')) %}
 <section aria-label="Booking finances">
     <h4>Booking finances</h4>

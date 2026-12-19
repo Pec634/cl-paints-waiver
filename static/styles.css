@@ -2765,3 +2765,26 @@ label.moodboard-admin-card > div {
 @media(max-width:650px) { .kiosk-choice-grid { grid-template-columns:minmax(0,1fr); } .kiosk-choice { padding:20px; } }
 
 .photo-upload-card{padding:1rem;border:1px solid #ddd;border-radius:12px;min-width:0}.photo-consent-check{display:flex!important;align-items:flex-start;gap:.7rem}.photo-consent-check input[type=checkbox]{width:1.1rem!important;min-width:1.1rem;margin:.25rem 0 0!important}.photo-library-card>img{width:100%;height:240px;object-fit:contain;background:#f6f3f7;border-radius:12px}.photo-library-card svg{max-width:100%;height:100px}.photo-library-card .client-message{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Public and on-form booking availability use the same text and colour cues. */
+.booking-slot-result[data-available] {
+    border: 1px solid;
+    border-inline-start-width: 4px;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-weight: 600;
+}
+.booking-slot-result[data-available="true"] {
+    color: #155336;
+    border-color: #378053;
+    background-color: #eef9f1;
+}
+.booking-slot-result[data-available="false"] {
+    color: #7c252f;
+    border-color: #ab4653;
+    background-color: #fff0f1;
+}
+
+#bookingSourceOther[hidden] {
+    display: none;
+}
