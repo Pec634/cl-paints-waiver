@@ -5,13 +5,19 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='admin-calendar.css') }}">
 <header class="calendar-page-header">
   <h1>Availability calendar</h1>
-  <div class="calendar-page-tools" role="group" aria-label="Calendar tools">
+  {% if not staff_portal or staff_can('admin_shared_calendar') or staff_can('admin_import_bookings') or staff_can('admin_google_calendar') %}
+  <details class="calendar-tools-menu">
+    <summary class="btn">Calendar tools</summary>
+    <div class="calendar-page-tools">
     {% if not staff_portal or staff_can('admin_shared_calendar') %}<a class="btn" href="{{ url_for('admin_shared_calendar') }}">Share calendar</a>{% endif %}
     {% if not staff_portal or staff_can('admin_import_bookings') %}<a class="btn" href="{{ url_for('admin_import_bookings') }}">Import bookings</a>{% endif %}
     {% if not staff_portal or staff_can('admin_google_calendar') %}<a class="btn" href="{{ url_for('admin_google_calendar') }}">Google Calendar sync</a>{% endif %}
-  </div>
+    </div>
+  </details>
+  {% endif %}
 </header>
-<p>UK local times. Accepted bookings and unavailable time reserve space; requests under review are shown for planning. Setup/travel buffers are configured in Settings.</p>
+{% include '_bookings_calendar_nav.html' %}
+<p>UK times. Accepted bookings and unavailable periods reserve time. Pending requests are shown for planning.</p>
 {% set selected_month = month.strftime('%Y-%m') %}
 {% set can_open_bookings = not staff_portal or staff_can('admin_bookings') %}
 <div class="calendar-workspace">
@@ -33,7 +39,6 @@
       <span class="calendar-status calendar-status--draft">Draft booking</span>
       <span class="calendar-status calendar-status--unavailable">Unavailable</span>
     </div>
-    <p>Scroll to browse months or select an event for details.</p>
     <div class="calendar-scroll" tabindex="0" role="region" aria-label="Monthly availability calendar" data-calendar-stream data-url="{{ url_for('admin_calendar') }}">
       <div class="calendar-month-edge" data-calendar-edge="previous" hidden><button type="button" class="btn">Load earlier month</button></div>
       <div data-calendar-months>{% include '_admin_calendar_month.html' %}</div>

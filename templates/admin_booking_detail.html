@@ -20,6 +20,7 @@
             {% if booking_pending_agreement(booking) %}<p>Client signature pending</p>{% endif %}
             {% if booking.id in pending_acknowledgements %}<p>Awaiting client acknowledgement</p>{% endif %}
             <div class="booking-card-actions">
+                {% if booking_calendar_url and (not staff_portal or staff_can('admin_calendar')) %}<a class="btn" href="{{ booking_calendar_url }}">{{ 'Back to calendar' if returning_to_calendar else 'Show on calendar' }}</a>{% endif %}
                 {% if not staff_portal or staff_can('admin_payments') %}<a class="btn primary" href="{{ url_for('admin_payments', booking_id=booking.id) }}">Payments &amp; invoices</a>{% endif %}
                 {% if not staff_portal or staff_can('admin_booking_pack') %}<a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Edit event pack</a>{% endif %}
             </div>

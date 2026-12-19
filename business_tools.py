@@ -79,10 +79,10 @@ def booking_dates_filter(db, Booking, first, last):
 
 
 def calendar_booking_entries(rows, month, query, today):
-    entries = (dict(row=row) for row in rows if row['booking'] is not None)
+    booking_rows = [row for row in rows if row['booking'] is not None]
     if not query:
-        return [entry for entry in entries
-                if (entry['row']['start'].year, entry['row']['start'].month) == (month.year, month.month)]
+        booking_rows = [row for row in booking_rows if
+                        (row['start'].year, row['start'].month) == (month.year, month.month)]
 
     text = query.casefold()
     terms = text.split()
@@ -111,11 +111,10 @@ def calendar_booking_entries(rows, month, query, today):
         return all(term in searchable for term in terms)
 
     upcoming, past = [], []
-    for entry in entries:
-        row = entry['row']
-        if matches(row, row['booking']):
+    for row in sorted(booking_rows, key=lambda row: row['start']):
+        if not query or matches(row, row['booking']):
             section = upcoming if row['start'].date() >= today else past
-            section.append(entry)
+            section.append(dict(row=row))
     return upcoming + past[::-1]
 
 

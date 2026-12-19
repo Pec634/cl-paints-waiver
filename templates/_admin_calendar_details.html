@@ -17,7 +17,7 @@
 {% set venue = row.event.get('event_address') or booking.event_address %}
 <p>{{ venue or 'Venue to confirm' }}{% if venue %} &middot; <a href="https://www.google.com/maps/search/?api=1&amp;query={{ venue|urlencode }}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>{% endif %}</p>
 <p>Setup / travel buffer {{ row.occupied_start.strftime('%d/%m/%Y %H:%M') }}–{{ row.occupied_end.strftime('%d/%m/%Y %H:%M') }}</p>
-{% if not staff_portal or staff_can('admin_booking_detail') %}<a class="btn" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">Open full booking</a>{% endif %}
+{% if not staff_portal or staff_can('admin_booking_detail') %}<a class="btn" href="{{ url_for('admin_booking_detail', booking_id=booking.id, calendar_day=row.day) }}">Open full booking</a>{% endif %}
 {% else %}
 <p class="calendar-status calendar-status--unavailable">{{ row.block_status }}</p>
 <h3>{{ row.label }}</h3>

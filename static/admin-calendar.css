@@ -2,10 +2,18 @@
 .calendar-page-header, .calendar-month-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 20px; }
 .calendar-page-header h1, .calendar-month-actions h2 { margin: 0; }
 .calendar-page-tools, .calendar-month-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.calendar-tools-menu > summary { cursor: pointer; }
+.calendar-tools-menu .calendar-page-tools { margin-top: 8px; }
+.admin main .bookings-calendar-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.admin main .bookings-calendar-nav .btn { align-items: center; min-height: 44px; color: var(--navy); }
+.admin main .bookings-calendar-nav [aria-current="page"] { background: var(--navy); border-color: var(--navy); color: #fff; }
 .calendar-page-tools .btn, .calendar-month-controls .btn { min-height: 44px; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; }
 .calendar-month-controls .btn { min-width: 76px; }
 .calendar-month-controls [aria-hidden] { font-size: 1.2em; line-height: 1; }
-.calendar-workspace { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 16px; }
+.calendar-workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+@media (min-width: 1100px) {
+  .calendar-workspace { grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr); }
+}
 .admin main .calendar-workspace > .panel { min-width: 0; padding: 16px; }
 .calendar-bookings-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .calendar-bookings-heading h2, .calendar-booking-list h3 { margin: 0; }

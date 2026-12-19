@@ -2483,6 +2483,7 @@ def admin_bookings():
     }
     filter_counts = dict.fromkeys(dict(filters), 0)
     matching = []
+    booking_days = {}
     for booking in bookings:
         payment = payments.get(booking.id)
         flags = dict(all=True, review=booking.status == 'Under Review', payment=booking.status == 'Awaiting Payment', confirmed=booking.status == 'Accepted',
@@ -2494,7 +2495,15 @@ def admin_bookings():
         for key, matches in flags.items():
             filter_counts[key] += int(matches)
         if flags[active_filter]:
+            booking_days[booking.id] = booking_display_day(booking, booking_original_schedule(booking), today)
             matching.append(booking)
+    def date_order(booking):
+        _, start = booking_days[booking.id]
+        past = start.date() < today
+        minutes = start.date().toordinal() * 1440 + start.hour * 60 + start.minute
+        return past, -minutes if past else minutes, -booking.id
+
+    matching.sort(key=date_order)
     page_size = 25
     pages = max(1, (len(matching) + page_size - 1) // page_size)
     page = min(max(request.args.get('page', 1, type=int), 1), pages)
@@ -2506,6 +2515,8 @@ def admin_bookings():
         pending_acknowledgements=pending_acknowledgements,
         booking_filters=filters, active_booking_filter=active_filter, booking_filter_counts=filter_counts,
         booking_query=query, booking_page=page, booking_pages=pages, booking_matches=len(matching),
+        booking_days=booking_days,
+        booking_calendar_links={booking.id: booking_calendar_link(booking, booking_days[booking.id]) for booking in visible},
         booking_pdf_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
     )
 
@@ -2572,6 +2583,32 @@ def admin_upcoming_booking_days(events, today):
     return upcoming
 
 
+def booking_display_day(booking, events, today, preferred_index=None):
+    dated = []
+    for index, event in enumerate(events, 1):
+        try:
+            start = datetime.fromisoformat(f"{event['date']}T{event['start_time']}")
+            end = datetime.fromisoformat(f"{event['date']}T{event['finish_time']}")
+        except (KeyError, ValueError, TypeError):
+            continue
+        if 1900 <= start.year <= 2100 and end > start:
+            dated.append((index, start))
+    preferred = next((item for item in dated if item[0] == preferred_index), None)
+    if preferred:
+        return preferred
+    if not dated:
+        return None, datetime.combine(booking.event_date, datetime.min.time())
+    upcoming = [item for item in dated if item[1].date() >= today]
+    return (min(upcoming, key=lambda item: item[1]) if upcoming else max(dated, key=lambda item: item[1]))
+
+
+def booking_calendar_link(booking, day):
+    index, start = day
+    if index and booking.status in ('Accepted', 'Under Review', 'Awaiting Payment'):
+        return url_for('admin_calendar', month=start.strftime('%Y-%m'), _anchor=f'calendar-booking-{booking.id}-{index}')
+    return None
+
+
 @app.get('/admin/bookings/<int:booking_id>')
 @admin_required
 def admin_booking_detail(booking_id):
@@ -2606,11 +2643,15 @@ def admin_booking_detail(booking_id):
     }
     Change = notification_models[0]
     has_acknowledgement = Change.query.filter_by(booking_id=booking.id, acknowledged_at=None).first() is not None
+    calendar_day = request.args.get('calendar_day', type=int)
+    display_day = booking_display_day(booking, events, datetime.now(ZoneInfo('Europe/London')).date(), calendar_day)
     response = app.make_response(render_template(
         'admin_booking_detail.html', row=row, booking=booking,
         booking_checklists=app.extensions['booking_checklists']([booking.id]),
         booking_payment_proofs=app.extensions['payment_proof_ids'],
         pending_acknowledgements={booking.id} if has_acknowledgement else set(),
+        booking_calendar_url=booking_calendar_link(booking, display_day),
+        returning_to_calendar=calendar_day is not None and calendar_day == display_day[0],
     ))
     response.headers['Cache-Control'] = 'private, no-store'
     return response

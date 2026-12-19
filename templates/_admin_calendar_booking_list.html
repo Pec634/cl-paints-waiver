@@ -5,7 +5,6 @@
 <section class="panel" id="calendar-booking-search" aria-labelledby="calendar-booking-search-title">
   <div class="calendar-bookings-heading">
     <h2 id="calendar-booking-search-title">Bookings by date</h2>
-    {% if can_open_bookings %}<a class="btn small" href="{{ url_for('admin_bookings') }}">All bookings</a>{% endif %}
   </div>
   <form class="portal-filter" method="get" action="{{ url_for('admin_calendar') }}">
     <input type="hidden" name="month" value="{{ selected_month }}">
@@ -16,6 +15,7 @@
     {% if search %}<a class="btn" href="{{ url_for('admin_calendar', month=selected_month) }}">Clear search</a>{% endif %}
   </form>
   {% if calendar_matches %}
+  <p>Upcoming dates first, then past dates with the most recent first.</p>
   <p role="status">
     {{ calendar_search_total }}{% if search %} matching{% endif %} booking {{ 'date' if calendar_search_total == 1 else 'dates' }}{% if not search %} in {{ month_label }}{% endif %}
   </p>
@@ -31,7 +31,7 @@
       </div>
       <div>{{ result.booking.public_reference }} <strong class="calendar-status calendar-status--{{ status_class(result) }}">{{ result.booking.status }}</strong></div>
       <div class="calendar-booking-actions">
-        {% if can_open_bookings %}<a class="btn small" href="{{ url_for('admin_booking_detail', booking_id=result.booking.id) }}">View booking</a>{% endif %}
+        {% if can_open_bookings %}<a class="btn small" href="{{ url_for('admin_booking_detail', booking_id=result.booking.id, calendar_day=result.day) }}">View booking</a>{% endif %}
         {% if 1900 <= result.start.year <= 2100 %}
         <a class="btn small" href="{{ url_for('admin_calendar', month=result.start.strftime('%Y-%m'), q=search, search_page=search_page, _anchor='calendar-booking-' ~ result.booking.id ~ '-' ~ result.day) }}">Show on calendar</a>
         {% endif %}

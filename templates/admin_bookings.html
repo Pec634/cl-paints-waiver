@@ -15,7 +15,7 @@ Bookings | CL Paints
         <div class="top bookings-top">
             <div>
                 <small>CL PAINTS MANAGEMENT SYSTEM</small>
-                <h1>Bookings</h1>{% if not staff_portal or staff_can('admin_calendar') %}<a class="client-text-link" href="{{ url_for('admin_calendar') }}">Check availability calendar &rarr;</a>{% endif %}
+                <h1>Bookings</h1>
                 <p>Client requests submitted through the CL Paints booking form.</p>
             </div>
             <details class="booking-actions-menu">
@@ -33,11 +33,12 @@ Bookings | CL Paints
                 </nav>
             </details>
         </div>
+        {% include '_bookings_calendar_nav.html' %}
 
         {% include '_admin_booking_notices.html' %}
         <section class="panel" aria-labelledby="booking-requests-title">
             <div class="panel-heading">
-                <div><h2 id="booking-requests-title">Booking requests</h2><p>Newest submissions appear first.</p></div>
+                <div><h2 id="booking-requests-title">Booking requests</h2><p>Upcoming dates first, then past dates with the most recent first.</p></div>
             </div>
             <form class="waiver-tools booking-list-controls" method="get" action="{{ url_for('admin_bookings') }}">
                 <label for="bookingStatusFilter">Show bookings</label>
@@ -65,7 +66,8 @@ Bookings | CL Paints
                 <article class="booking-row booking-request-card" id="booking-{{ booking.id }}" aria-labelledby="booking-title-{{ booking.id }}">
                     <header class="booking-card-heading">
                         <div class="booking-card-client"><h3 id="booking-title-{{ booking.id }}">{{ booking.first_name }} {{ booking.last_name }}</h3><small>{{ booking.public_reference }}</small></div>
-                        <div class="booking-card-event"><strong>{{ booking.event_type }}</strong><time datetime="{{ booking.event_date.isoformat() }}">{{ booking.event_date.strftime('%d %b %Y') }}</time></div>
+                        {% set display_day = booking_days[booking.id][1] %}
+                        <div class="booking-card-event"><strong>{{ booking.event_type }}</strong><time datetime="{{ display_day.date().isoformat() }}">{{ display_day.strftime('%d %b %Y') }}</time></div>
                         <div class="booking-card-status">
                             {% set badge_status = booking.status %}{% include '_status_badge.html' %}
                             {% if booking_pending_agreement(booking) %}<small>Client signature pending</small>{% endif %}
@@ -78,6 +80,7 @@ Bookings | CL Paints
                         <label class="booking-pdf-select"><input type="checkbox" name="booking_id" value="{{ booking.id }}" form="booking-pdf-form" aria-label="Select {{ booking.public_reference }} for PDF"> Select for PDF</label>
                         <button class="btn small" type="submit" name="single" value="{{ booking.id }}" form="booking-pdf-form">Preview PDF</button>
                         <a class="btn small primary" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">View booking details</a>
+                        {% if booking_calendar_links.get(booking.id) and (not staff_portal or staff_can('admin_calendar')) %}<a class="btn small" href="{{ booking_calendar_links[booking.id] }}">Show on calendar</a>{% endif %}
                         {% if not staff_portal or staff_can('admin_payments') %}<a class="btn small" href="{{ url_for('admin_payments', booking_id=booking.id) }}">Payments &amp; invoices</a>{% endif %}
                         {% if not staff_portal or staff_can('admin_booking_pack') %}<a class="btn small" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Edit event pack</a>{% endif %}
                     </div>
