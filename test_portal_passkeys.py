@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from werkzeug.security import generate_password_hash
 import test_client_portal as fixtures
+from portal_passkeys import ANDROID_PREVIEW_ORIGIN
 
 main = fixtures.main
 ORIGIN = 'https://cl-paints-waiver.onrender.com'
@@ -121,6 +122,16 @@ class PortalPasskeysTest(unittest.TestCase):
             self.session()
             self.assertEqual(self.post('client','signin','finish',self.assertion(**values)).status_code,400)
         self.assertNotEqual(main.PortalPasskey.query.one().sign_count,1)
+
+    def test_signed_response_accepts_only_the_associated_android_origin(self):
+        self.register()
+        self.session()
+        other_origin = 'android:apk-key-hash:' + encoded(bytes(32))
+        self.assertEqual(self.post('client', 'signin', 'finish', self.assertion(origin=other_origin)).status_code, 400)
+        self.session()
+        result = self.post('client', 'signin', 'finish', self.assertion(origin=ANDROID_PREVIEW_ORIGIN))
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.get_json()['next'], '/client/')
 
     def test_challenges_are_one_use_and_expire(self):
         self.register();self.session()

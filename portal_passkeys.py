@@ -1,5 +1,6 @@
 """WebAuthn credentials for the three portal sign-in roles."""
 from datetime import datetime, timedelta
+from base64 import urlsafe_b64encode
 from functools import wraps
 import hashlib
 import importlib.util
@@ -14,6 +15,10 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
 DEFAULT_PASSKEY_ORIGIN = 'https://cl-paints-waiver.onrender.com'
+ANDROID_PREVIEW_CERTIFICATE = '1C:A0:CC:FD:26:73:2F:46:2A:60:CC:07:64:3E:AB:A9:82:04:76:00:99:29:86:3F:89:C7:7E:8B:DC:58:1D:99'
+ANDROID_PREVIEW_ORIGIN = 'android:apk-key-hash:' + urlsafe_b64encode(
+    bytes.fromhex(ANDROID_PREVIEW_CERTIFICATE.replace(':', ''))
+).decode('ascii').rstrip('=')
 SIGNIN_SCREENS = {
     'client': ('client.login',),
     'staff': ('admin_login',),
@@ -346,7 +351,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         # The general portal app can authenticate clients/admins; the POS app cannot.
         response = jsonify([dict(relation=['delegate_permission/common.get_login_creds','delegate_permission/common.handle_all_urls'], target=dict(
             namespace='android_app', package_name='com.clpaints.client.preview',
-            sha256_cert_fingerprints=['1C:A0:CC:FD:26:73:2F:46:2A:60:CC:07:64:3E:AB:A9:82:04:76:00:99:29:86:3F:89:C7:7E:8B:DC:58:1D:99']))])
+            sha256_cert_fingerprints=[ANDROID_PREVIEW_CERTIFICATE]))])
         response.headers['Cache-Control'] = 'public, max-age=60'
         return response
 
@@ -368,6 +373,9 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         origin, rp_id = configuration()
         if request.headers.get('Origin') != origin:
             abort(403)
+        credential_origins = [origin]
+        if origin == DEFAULT_PASSKEY_ORIGIN:
+            credential_origins.append(ANDROID_PREVIEW_ORIGIN)
         if request.content_length and request.content_length > 64_000:
             abort(413)
         identity = principal(role, fresh=True) if operation == 'enrol' else None
@@ -417,7 +425,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             credential = body['credential']
             if identity:
                 result = verify_registration_response(credential=credential, expected_challenge=challenge,
-                    expected_origin=origin, expected_rp_id=rp_id, require_user_verification=True)
+                    expected_origin=credential_origins, expected_rp_id=rp_id, require_user_verification=True)
                 name = str(body.get('name') or 'Passkey').strip()[:80] or 'Passkey'
                 db.session.add(Key(role=role, principal_id=identity, credential_id=bytes_to_base64url(result.credential_id),
                     public_key=result.credential_public_key, sign_count=result.sign_count, name=name))
@@ -432,7 +440,7 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             if not key or credential['response'].get('userHandle') != bytes_to_base64url(f'{key.role}:{key.principal_id}'.encode()):
                 raise ValueError()
             result = verify_authentication_response(credential=credential, expected_challenge=challenge,
-                expected_origin=origin, expected_rp_id=rp_id, credential_public_key=key.public_key,
+                expected_origin=credential_origins, expected_rp_id=rp_id, credential_public_key=key.public_key,
                 credential_current_sign_count=key.sign_count, require_user_verification=True)
             verified_role = key.role
             account = db.session.get(Account, key.principal_id) if verified_role == 'client' else None

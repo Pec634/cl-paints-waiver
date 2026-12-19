@@ -110,8 +110,9 @@ public class MainActivity extends ComponentActivity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
-            WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_NONE);
+        boolean webPasskeys = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION);
+        if (webPasskeys) {
+            WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
         }
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -120,7 +121,7 @@ public class MainActivity extends ComponentActivity {
         settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " CLPaintsAndroid/0.3 CLPaintsBrowserAuth/1 CLPaintsPackage/" + BuildConfig.APPLICATION_ID);
+        settings.setUserAgentString(settings.getUserAgentString() + " CLPaintsAndroid/" + BuildConfig.VERSION_NAME);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
@@ -129,7 +130,7 @@ public class MainActivity extends ComponentActivity {
                 String url = req.getUrl().toString();
                 // Embedded HTTPS verification/payment frames are not top-level navigation.
                 if (!req.isForMainFrame()) return !"https".equalsIgnoreCase(req.getUrl().getScheme());
-                if (PortalPolicy.browserAuthenticationPage(url)) {
+                if (!webPasskeys && PortalPolicy.browserAuthenticationPage(url)) {
                     CookieManager.getInstance().flush();
                     launchBrowserAuth(url);
                     return true;

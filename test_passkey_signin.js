@@ -4,7 +4,7 @@ async function runPasskeySignInTests(source, decode = atob, encode = btoa) {
     const assert = (value, message) => { if (!value) throw new Error(message); };
     const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
-    function setup({autoPrompt = false, browserHandoff = false, cancel = false, secure = true, returnLink} = {}) {
+    function setup({autoPrompt = false, legacyApp = false, app = false, cancel = false, secure = true, returnLink} = {}) {
         const calls = [];
         const alternative = {open: false};
         const status = {textContent: ''};
@@ -31,7 +31,7 @@ async function runPasskeySignInTests(source, decode = atob, encode = btoa) {
         };
         const bytes = new Uint8Array([1, 2]).buffer;
         const navigator = {
-            userAgent: browserHandoff ? 'Android CLPaintsBrowserAuth/1 CLPaintsPackage/com.clpaints.client' : 'Android Chrome',
+            userAgent: legacyApp ? 'Android CLPaintsBrowserAuth/1' : app ? 'Android CLPaintsAndroid/0.3.3' : 'Android Chrome',
             credentials: {get: async ({publicKey}) => {
                 calls.push('device');
                 assert(publicKey.challenge instanceof Uint8Array, 'Challenge converted for WebAuthn');
@@ -65,9 +65,11 @@ async function runPasskeySignInTests(source, decode = atob, encode = btoa) {
     await web.button.click();
     assert(web.calls.join(' ') === '/start device /finish replace:/signed-in', 'One click prompts and signs in');
 
-    const app = setup({browserHandoff: true});
+    const app = setup({app: true});
     await app.button.click();
-    assert(app.calls.join(' ') === '/auth/app/begin navigate:/browser', 'Android opens the secure browser without a WebView prompt');
+    assert(app.calls.join(' ') === '/start device /finish replace:/signed-in', 'Android signs in on the current screen');
+    const legacy = setup({legacyApp: true});
+    assert(legacy.button.hidden && legacy.alternative.open && legacy.calls.length === 0, 'Old app builds show the alternative without opening a browser');
 
     const browser = setup({autoPrompt: true});
     assert(browser.button.hidden && browser.calls.length === 0, 'Secure tab waits until it is visible');

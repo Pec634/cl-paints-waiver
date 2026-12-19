@@ -8,16 +8,17 @@
   }
 
   document.querySelectorAll('[data-passkey-action]').forEach(button => {
-    const appBrowser = /CLPaintsBrowserAuth\/1/.test(navigator.userAgent);
+    const legacyApp = /CLPaintsBrowserAuth\/1/.test(navigator.userAgent);
     if (button.dataset.passkeyReady) return;
     button.dataset.passkeyReady = 'true';
     const container = button.closest('[data-passkey-controls]');
     const status = container.querySelector('[data-passkey-status]');
     const alternative = container.closest('section')?.querySelector('[data-passkey-alternative]');
-    const autoPrompt = button.hasAttribute('data-passkey-auto') && !appBrowser;
-    if (!appBrowser && (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials)) {
+    const browserSetup = legacyApp && button.dataset.operation === 'enrol';
+    const autoPrompt = button.hasAttribute('data-passkey-auto');
+    if (!browserSetup && (legacyApp || !window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials)) {
       if (alternative) alternative.open = true;
-      else status.textContent = 'Passkey sign-in is unavailable in this browser.';
+      status.textContent = legacyApp ? 'Update the CL Paints app to sign in with a passkey.' : 'Passkey sign-in is unavailable on this device.';
       return;
     }
     button.hidden = autoPrompt;
@@ -39,14 +40,8 @@
       button.disabled = true;
       status.textContent = 'Follow the prompt on your device.';
       try {
-        if (appBrowser) {
-          if (button.dataset.operation === 'enrol') location.assign(button.dataset.browserSetup);
-          else {
-            const packageName = navigator.userAgent.match(/CLPaintsPackage\/([a-zA-Z0-9.]+)/)?.[1] || 'com.clpaints.client.preview';
-            const {next} = await post(button.dataset.browserStart, {role:button.dataset.role, package:packageName, screen:button.dataset.passkeyScreen});
-            status.textContent = '';
-            location.assign(next);
-          }
+        if (browserSetup) {
+          location.assign(button.dataset.browserSetup);
           return;
         }
         const {options} = await post(button.dataset.start, {});
