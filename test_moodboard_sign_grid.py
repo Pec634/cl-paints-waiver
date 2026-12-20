@@ -66,6 +66,10 @@ class MoodboardSignGridTest(unittest.TestCase):
             const buttonIn = slot => slot.querySelector('.sign-qr-slot-control');
             const choices = [...document.querySelectorAll('[data-sign-qr-choice]')];
             const form = document.getElementById('sign-controls');
+            const footer = document.querySelector('[data-sign-text="footer"]');
+            footer.click();
+            assert(document.activeElement === form.elements.footer, 'selecting canvas text did not open the original setting');
+            assert(form.elements.footer.closest('details').open, 'text settings are not visible');
             assert(slots.length === 6, 'Show six positions for the printable blocks');
             assert(choices.filter(choice => choice.checked).map(choice => choice.value).join() === 'moodboard',
                    'A previous sign should start with its usual Moodboard QR');

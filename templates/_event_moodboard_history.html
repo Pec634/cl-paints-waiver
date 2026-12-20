@@ -6,7 +6,7 @@
         <p class="{{ 'booking-admin-error' if category == 'moodboard-history-error' else 'booking-admin-notice' }}" role="{{ 'alert' if category == 'moodboard-history-error' else 'status' }}">{{ message }}</p>
         {% endfor %}
         {% if moodboard_history %}
-        <form method="get" action="{{ url_for('admin_events', _anchor='event-moodboard-history') }}" class="client-form">
+        <form method="get" action="{{ url_for(moodboard_history_endpoint|default('admin_events'), _anchor='event-moodboard-history') }}" class="client-form">
             {% if archived_view %}<input type="hidden" name="view" value="archived">{% endif %}
             <label>Saved moodboard
                 <select name="moodboard_history_id" required>
@@ -31,6 +31,7 @@
         {% if moodboard_history_images and moodboard_copy_targets %}
         <form method="post" action="{{ url_for('admin_event_moodboard_copy', event_id=moodboard_history_event.id) }}" class="client-form">
             <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+            {% if moodboard_history_endpoint is defined %}<input type="hidden" name="return_to" value="moodboard_editor">{% endif %}
             {% if archived_view %}<input type="hidden" name="view" value="archived">{% endif %}
             <label>Copy designs to
                 <select name="destination_event_id" required>

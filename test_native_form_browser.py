@@ -27,6 +27,100 @@ class NativeFormBrowserTest(unittest.TestCase):
     def tearDown(self):
         self.fixture.tearDown()
 
+    def test_editor_tabs_use_readable_button_styles_on_printables(self):
+        response = self.fixture.admin.get('/admin/events/printables')
+        self.assertEqual(response.status_code, 200)
+        self.browser(response.data, '''
+            const tabs = [...document.querySelectorAll('.editor-navigation-tabs')];
+            assert(tabs.length === 2, 'expected category tabs and editor tabs');
+            assert(tabs.every(row => getComputedStyle(row).display === 'flex'), 'sidebar styles stacked the tabs');
+            assert(tabs.every(row => getComputedStyle(row).marginTop === '0px'), 'sidebar spacing leaked into the tabs');
+            const current = tabs[1].querySelector('[aria-current="page"]');
+            const other = tabs[1].querySelector('a:not([aria-current])');
+            assert(getComputedStyle(other).color === 'rgb(16, 33, 63)', 'inactive tab text is hard to read');
+            assert(getComputedStyle(current).color === 'rgb(255, 255, 255)', 'selected tab text is hard to read');
+            assert(getComputedStyle(current).backgroundColor === 'rgb(16, 33, 63)', 'selected tab lacks a contrasting background');
+        ''')
+
+    def test_editor_workspace_home_uses_readable_editor_links(self):
+        response = self.fixture.admin.get('/admin/edit')
+        self.assertEqual(response.status_code, 200)
+        self.browser(response.data, '''
+            const links = [...document.querySelectorAll('.editor-workspace-grid li a')];
+            assert(links.length > 0, 'workspace editor links are missing');
+            assert(links.every(link => getComputedStyle(link).color === 'rgb(16, 33, 63)'), 'workspace link text lost its contrast');
+            assert(links.every(link => link.getBoundingClientRect().height >= 44), 'workspace links are too small');
+            const homeTab = document.querySelector('.editor-navigation-tabs [aria-current="page"]');
+            assert(getComputedStyle(homeTab).backgroundColor === 'rgb(16, 33, 63)', 'workspace home tab lost its selected style');
+            const areas = [...document.querySelectorAll('[data-editor-group-link]')].map(link => link.textContent.trim());
+            assert(areas.join(',') === 'Forms,Emails,Printables,Moodboards', 'the workspace includes unrelated areas');
+            const input = document.getElementById('editor-item-search');
+            input.value = 'giveaway';
+            input.dispatchEvent(new Event('input'));
+            await new Promise(resolve => setTimeout(resolve, 400));
+            const result = document.querySelector('#editor-search-results a');
+            assert(result?.textContent.includes('Summer giveaway'), 'workspace search did not display the matching editable item');
+            assert(result.getAttribute('href').includes('editor='), 'the search result does not open the selected form');
+        ''', setup="""window.fetch = async () => ({ok:true,json:async()=>({results:[{
+            tool:'native_forms_admin', label:'Summer giveaway', detail:'Form draft',
+            url:'/admin/edit?tool=native_forms_admin&editor=/admin/native-forms?edit=4'
+        }]})});""")
+
+    def test_editor_workspace_renders_interactive_form_builder_in_its_tab(self):
+        workspace = self.fixture.admin.get('/admin/edit?tool=native_forms_admin')
+        self.assertEqual(workspace.status_code, 200)
+        editor = self.fixture.admin.get('/admin/native-forms')
+        self.assertEqual(editor.status_code, 200)
+        static = (Path(__file__).resolve().parent / 'static').as_uri() + '/'
+        embedded = editor.data.decode().replace('src="/static/', 'src="'+static).replace('href="/static/', 'href="'+static)
+        page = workspace.data.decode().replace('title="Form builder" src="/admin/native-forms"',
+                                               f'title="Form builder" srcdoc="{escape(embedded, quote=True)}"', 1)
+        self.browser(page.encode(), '''
+            const frame = document.getElementById('editor-workspace-frame');
+            if (!frame.contentDocument?.querySelector('#builder-canvas-add') || frame.contentDocument.readyState !== 'complete') {
+                await new Promise(resolve => frame.addEventListener('load', resolve, {once: true}));
+            }
+            const child = frame.contentDocument;
+            assert(child.documentElement.classList.contains('editor-workspace-embedded'), 'editor did not enter embedded mode');
+            const sidebar = child.querySelector('.admin > aside');
+            assert(frame.contentWindow.getComputedStyle(sidebar).display === 'none', 'embedded editor repeated the portal sidebar');
+            child.getElementById('builder-canvas-add').click();
+            assert(child.activeElement.id === 'builder-add-type', 'embedded canvas cannot open the field picker');
+            assert(document.querySelector('.editor-workspace-picker a[aria-current="page"]').textContent.trim() === 'Form builder', 'the workspace lost the active tab');
+            const picker = document.querySelector('.editor-workspace-picker').getBoundingClientRect();
+            assert(picker.right <= frame.getBoundingClientRect().left, 'the tool picker is not beside the editor');
+            const preview = child.querySelector('.builder-preview');
+            const settings = child.querySelector('.builder-inspector');
+            assert(preview.querySelector('h2').textContent.trim() === 'pre-live preview', 'the pre-live preview caption is missing');
+            assert(preview.getBoundingClientRect().left >= settings.getBoundingClientRect().right, 'preview is not beside the form settings');
+            [...preview.querySelectorAll('button')].find(button => button.textContent === 'Giveaway rules').click();
+            assert(child.activeElement.id === 'builder-terms', 'preview terms did not open their setting');
+            const title = child.getElementById('builder-title');
+            title.value = 'Unsaved form title';
+            title.dispatchEvent(new frame.contentWindow.Event('input', {bubbles: true}));
+            assert(preview.textContent.includes('Unsaved form title'), 'the preview did not update while editing');
+            const status = document.getElementById('editor-workspace-status');
+            for (let attempt = 0; attempt < 10 && status.textContent !== 'Unsaved changes'; attempt++) await new Promise(resolve => setTimeout(resolve, 30));
+            assert(status.textContent === 'Unsaved changes', 'workspace status did not follow the form: ' + status.textContent + ' / ' + child.getElementById('builder-save-status').textContent);
+            [...document.querySelectorAll('#editor-workspace-actions button')].find(button => button.textContent === 'Preview').click();
+            assert(child.getElementById('builder-preview-dialog').open, 'workspace Preview did not open the original preview');
+            child.getElementById('builder-close-preview').click();
+            child.getElementById('builder-edit-confirmation').click();
+            assert(child.activeElement.name === 'email_subject', 'form confirmation link did not open the receipt settings');
+            const areas = document.querySelector('[aria-label="Editor workspace areas"]');
+            const formTab = areas.querySelector('[data-editor-tool="native_forms_admin"]');
+            const emailTab = areas.querySelector('[data-editor-tool="workflow_email_page"]');
+            // The browser fixture is a file URL, so keep history updates on that file.
+            formTab.href = '#form';
+            emailTab.href = '#email';
+            emailTab.click();
+            assert(document.querySelector('h1').textContent === 'Editor workspace', 'switching tools left the workspace');
+            assert(frame.hidden && !document.querySelector('[data-workspace-editor="workflow_email_page"]').hidden, 'switching tabs did not swap editors');
+            formTab.click();
+            assert(!frame.hidden && frame.contentDocument === child, 'the original editor was reloaded');
+            assert(child.getElementById('builder-title').value === 'Unsaved form title', 'switching tabs discarded the draft');
+        ''')
+
     def browser(self, markup, assertions, width=1280, setup='', viewport=None):
         static = (Path(__file__).resolve().parent / 'static').as_uri()+'/'
         markup = markup.decode().replace('src="/static/', 'src="'+static).replace('href="/static/', 'href="'+static)
@@ -199,15 +293,16 @@ class NativeFormBrowserTest(unittest.TestCase):
         self.browser(page.data, '''
             const tabs=[...document.querySelectorAll('#builder-section-tabs button')];
             assert(tabs.length===5,'builder sections missing');
+            assert(tabs.map(tab=>tab.textContent).join(',')==='Build,Form details,Confirmation email,Publish,Booking tools','builder tabs in unexpected order');
             assert(!document.getElementById('builder-section-1').hidden,'existing draft should open blocks');
-            tabs[0].click();assert(!document.getElementById('builder-section-0').hidden && document.getElementById('builder-section-1').hidden,'section navigation failed');
+            tabs[1].click();assert(!document.getElementById('builder-section-0').hidden && document.getElementById('builder-section-1').hidden,'section navigation failed');
             tabs[4].click();assert(!document.querySelector('[name=packages]').closest('fieldset').hidden,'booking tools missing');
             const catalog=document.querySelector('.builder-catalog-editor');
             [...catalog.querySelectorAll('button')].find(button=>button.textContent==='Add package').click();
             const packageFields=catalog.querySelectorAll('.builder-dates input');
             packageFields[0].value='Party painting';input(packageFields[0]);packageFields[1].value='120';input(packageFields[1]);
             assert(document.querySelector('[name=packages]').value.includes('Party painting | 120 | 2'),'visual package editor did not save its values');
-            tabs[1].click();document.getElementById('builder-insert-section').click();
+            tabs[0].click();document.getElementById('builder-insert-section').click();
             let blocks=JSON.parse(document.getElementById('builder-schema').value);
             assert(blocks.length===10 && blocks[6].type==='checkbox','venue checklist not inserted');
             assert(document.querySelectorAll('.builder-block-settings:not([hidden])').length===1,'multiple settings panels expanded');
@@ -467,6 +562,15 @@ class NativeFormBrowserTest(unittest.TestCase):
                 control.value = value; change(control);
             };
             assert(!document.getElementById('builder-grid-panel').hidden, 'grid editor missing');
+            const advancedLayout = document.getElementById('builder-advanced-layout');
+            assert(!advancedLayout.open, 'advanced layout should start collapsed');
+            advancedLayout.open = true;
+            document.querySelector('#builder-section-tabs [aria-controls="builder-section-0"]').click();
+            assert(!document.getElementById('builder-placement-grid').closest('[hidden]'), 'canvas disappeared while editing form details');
+            document.querySelector('#builder-placement-grid [data-block-index="0"]').click();
+            assert(!document.getElementById('builder-section-1').hidden, 'selecting a canvas block did not open block settings');
+            document.getElementById('builder-canvas-add').click();
+            assert(document.activeElement.id === 'builder-add-type', 'canvas Add block did not focus the block picker');
             edit(0, 'width', 6);
             edit(1, 'width', 6);
             edit(1, 'column', 7);
@@ -495,7 +599,34 @@ class NativeFormBrowserTest(unittest.TestCase):
             assert(mobileBoxes[1].getBoundingClientRect().top > mobileBoxes[0].getBoundingClientRect().bottom, 'phone preview not stacked');
             document.getElementById('builder-stack').click();
             assert(read().every((item,index) => item.layout.row === index+1 && item.layout.column === 1 && item.layout.width === 12), 'stack reset failed');
+            document.querySelector('#builder-placement-grid [data-block-index="0"]').click();
+            document.querySelector('#builder-field-toolbar [data-field-action="narrow"]').click();
+            assert(read()[0].layout.width === 11, 'canvas toolbar did not resize the selected block');
+            document.querySelector('[aria-label="Insert block before row 2"]').click();
+            assert(document.activeElement.id === 'builder-add-type', 'insert point did not open the field picker');
+            document.getElementById('builder-add').click();
+            assert(read()[1].layout.row === 2 && read().find(item => item.label === 'Add details?').layout.row === 3, 'insert did not keep the existing order');
+            window.confirm = () => true;
+            document.querySelector('#builder-field-toolbar [data-field-action="delete"]').click();
+            assert(read().length === 5, 'canvas toolbar did not delete the selected block');
         ''')
+
+    def test_mobile_form_builder_switches_between_edit_and_preview(self):
+        self.form.enabled = False
+        fixtures.main.db.session.commit()
+        page = self.fixture.admin.get('/admin/native-forms?edit=' + str(self.form.id))
+        self.browser(page.data, '''
+            const editor = document.querySelector('.builder-edit-pane');
+            const preview = document.querySelector('.builder-preview');
+            assert(getComputedStyle(editor).display !== 'none' && getComputedStyle(preview).display === 'none', 'mobile should start in Edit');
+            document.querySelector('[data-builder-view="preview"]').click();
+            assert(getComputedStyle(editor).display === 'none' && getComputedStyle(preview).display !== 'none', 'mobile Preview did not switch panes');
+            preview.querySelector('[aria-label="Edit Add details?"]').click();
+            assert(getComputedStyle(editor).display !== 'none' && getComputedStyle(preview).display === 'none', 'selecting a preview field did not return to Edit');
+            const settings = document.querySelector('#builder-block-settings-1');
+            assert(!settings.hidden && settings.contains(document.activeElement), 'selected field settings did not receive focus');
+            assert(!settings.querySelector('.builder-advanced-field').open, 'advanced settings should start collapsed');
+        ''', viewport=(390, 850))
 
     def test_public_grid_uses_columns_and_stacks_on_small_screens(self):
         self.form.fields_json=fixtures.json.dumps(validate_fields([

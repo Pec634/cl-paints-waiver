@@ -5,7 +5,7 @@
 {% block body %}
 <div class="admin moodboard-library">
     {% include '_admin_sidebar.html' %}
-    <main>
+    <main>{% include '_editor_workspace_nav.html' %}
         <div class="top">
             <div>
                 <small>CL PAINTS MANAGEMENT SYSTEM</small>
@@ -18,12 +18,12 @@
         <section class="panel">
             <h2>Moodboard prices</h2>
             <p>These prices appear on event moodboards and waivers for all events.</p>
-            {% if request.args.get('prices_saved') == 'yes' %}<p role="status">Prices saved.</p>{% endif %}
-            <form method="post" action="{{ url_for('admin_moodboard_prices') }}" class="client-form">
+            <p role="status" data-workspace-status>{{ 'Prices saved' if request.args.get('prices_saved') == 'yes' else 'Shared moodboard prices' }}</p>
+            <form method="post" action="{{ url_for('admin_moodboard_prices') }}" class="client-form" data-workspace-draft>
                 <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
                 <label>Small paints (&pound;)<input type="number" name="small_price" min="0" max="9999" step="0.01" value="{{ prices.small }}" required></label>
                 <label>Large paints (&pound;)<input type="number" name="large_price" min="0" max="9999" step="0.01" value="{{ prices.large }}" required></label>
-                <button class="btn" type="submit">Save prices</button>
+                <button class="btn" type="submit" data-workspace-action="Save shared prices" data-workspace-confirm="Update the prices shown on all event moodboards and waivers?">Save prices</button>
             </form>
         </section>
 

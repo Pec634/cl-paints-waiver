@@ -2,7 +2,7 @@
 {% set management_page = request.path.startswith('/admin/') and request.endpoint not in ['admin_login', 'admin_owner_login', 'admin_verify', 'admin_password_reset', 'admin_password_reset_request', 'pos_staff_login'] %}
 {% set participant_photos_page = request.endpoint in ['admin_participants', 'admin_waiver_detail', 'admin_client_profile', 'admin_participant_photos', 'client_participant_photos', 'client.account', 'loyalty.waivers'] %}
 {% set income_preview = management_page and request.args.get('income_detail') == '1' %}
-<html lang="en-GB"{% if income_preview %} class="income-detail-embedded"{% endif %}>
+<html lang="en-GB"{% if income_preview %} class="income-detail-embedded"{% endif %}{% if editor_workspace_url and not income_preview %} data-editor-workspace-url="{{ editor_workspace_url }}"{% endif %}>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -19,6 +19,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-workspace.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-navigation.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-polish.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='editor-workspace.css') }}">
+    <script src="{{ url_for('static', filename='editor-embed.js') }}"></script>
     {% endif %}
     {% if participant_photos_page %}<link rel="stylesheet" href="{{ url_for('static', filename='participant-photos.css') }}">{% endif %}
     {% endif %}

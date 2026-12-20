@@ -33,6 +33,7 @@ Event Management | CL Paints
         {% if request.args.get('events_created') %}<p class="booking-admin-notice" role="status">{{ request.args.get('events_created') }} linked event(s) created. Existing event links were retained.</p>{% endif %}
         <details class="panel settings-fold event-printables"{% if waiver_qr_event or moodboard_event or loyalty_event %} open{% endif %}>
         <summary>Event printables <span class="event-printables-types">Waiver, moodboard &amp; loyalty</span></summary>
+        <p><a class="btn" href="{{ url_for('event_printables', view='archived' if archived_view else none) }}">Open Printables editor</a></p>
         <div class="event-printables-grid">{% include '_event_waiver_qr.html' %}
         <section class="panel" id="event-moodboard-qr">
             <h2>Moodboard</h2>

@@ -1,9 +1,24 @@
 .workflow-jump { justify-self: start; font-weight: 700; font-size: .92rem; }
+.workflow-builder { display: grid; gap: 1rem; }
+.workflow-builder > * { min-width: 0; }
+.workflow-rules { grid-area: rules; }
+.workflow-builder > .workflow { grid-area: diagram; }
+.workflow-builder > .email-rule-editor { grid-area: settings; }
+.workflow-builder { grid-template-areas: 'rules' 'diagram' 'settings'; }
+.workflow-settings { border: 1px solid #d5dced; border-radius: .65rem; padding: .7rem; min-width: 0; }
+.workflow-settings > summary { cursor: pointer; font-weight: 700; color: #203c75; }
+.workflow-settings[open] > summary { margin-bottom: .65rem; }
+.workflow-settings > label + label { margin-top: .7rem; }
+.workflow-node:has(.workflow-step-edit[aria-current="true"]) { outline: 2px solid #3657a6; outline-offset: 2px; }
+@media (min-width: 1100px) {
+  .workflow-builder { grid-template-columns: minmax(9rem, .55fr) minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: 'rules diagram settings'; align-items: start; }
+  .workflow-builder > .workflow { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow: auto; }
+  .workflow-builder .workflow-jump { display: none; }
+}
 .workflow { border: 1px solid #d5dced; background: #f6f8fd; border-radius: 1rem; padding: clamp(.75rem, 2vw, 1.35rem); scroll-margin-top: 1rem; color: #192746; }
 .workflow-top { display: flex; align-items: start; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin-bottom: 1rem; }
 .workflow-top h4 { margin: 0; font-size: 1.2rem; }
 .workflow-top p { margin: .24rem 0 0; color: #455575; font-size: .91rem; }
-.workflow-badge { align-self: flex-start; padding: .25rem .6rem; background: #e6ecff; color: #274184; border-radius: 2rem; font-weight: 700; font-size: .76rem; }
 
 .workflow-canvas { position: relative; padding: 1rem clamp(.45rem, 2vw, 1.2rem); border: 1px solid #d9e1ed; border-radius: .65rem; background: #fbfcfe; background-image: radial-gradient(#d4dde9 .9px, transparent .9px); background-size: 14px 14px; }
 .workflow-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: #76839a; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -31,15 +46,15 @@
 
 .workflow-tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .6rem; }
 .workflow-tools .btn { min-height: 40px; }
-#workflow-arrange[aria-pressed="true"] { border-color: #3657a6; background: #e8efff; color: #213f81; }
 #workflow-arrange-help { color: #43516c; font-size: .85rem; margin: 0 0 .6rem; }
-#workflow-arrange-help[hidden], #workflow-reset-layout[hidden] { display: none; }
+#workflow-reset-layout[hidden] { display: none; }
 .workflow-viewport { overflow-x: auto; }
-.workflow-viewport.is-arrange .workflow-canvas,
-.workflow-viewport.has-layout .workflow-canvas { min-width: 32rem; padding: 2.4rem 1.1rem; }
+.workflow-viewport .workflow-canvas { padding-block: 2.4rem; }
 .workflow-node { position: relative; }
-.workflow-move { display: none; }
-.workflow-viewport.is-arrange .workflow-move { display: block; border: 1px dashed #869ac0; border-radius: .28rem; padding: .28rem .46rem; margin: 0 0 .35rem; min-height: 36px; font: inherit; font-size: .76rem; font-weight: 700; color: #254375; background: #edf2fb; cursor: grab; touch-action: none; user-select: none; }
+.workflow-node-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.workflow-move { display: block; border: 1px dashed #869ac0; border-radius: .28rem; padding: .28rem .46rem; margin: 0 0 .35rem; min-height: 36px; font: inherit; font-size: .76rem; font-weight: 700; color: #254375; background: #edf2fb; cursor: grab; touch-action: none; user-select: none; }
+.workflow-step-delete { border: 1px solid #dcb3ba; border-radius: .28rem; background: #fff6f7; color: #842b3a; padding: .28rem .46rem; margin: 0 0 .35rem; min-height: 36px; font: inherit; font-size: .76rem; font-weight: 700; cursor: pointer; }
+.workflow-checks .workflow-step-delete { margin-inline-start: .4rem; }
 .workflow-node.is-dragged { z-index: 2; outline: 2px solid #5576b6; }
 .workflow-node.is-dragged .workflow-move { cursor: grabbing; }
 .workflow-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

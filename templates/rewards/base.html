@@ -4,7 +4,8 @@
 <div class="admin">
     {% include '_admin_sidebar.html' %}
     <main class="rewards-main" id="portal-main" tabindex="-1">
-        {% for category, message in get_flashed_messages(with_categories=true) %}
+        {% include '_editor_workspace_nav.html' %}
+        {% for category, message in get_flashed_messages(with_categories=true) if request.endpoint != 'event_moodboard_editor' or category not in ['moodboard-history-error', 'moodboard-history-success'] %}
         <p class="{{ 'booking-admin-error' if category == 'error' else 'booking-admin-notice' }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</p>
         {% endfor %}
         {% block content %}{% endblock %}

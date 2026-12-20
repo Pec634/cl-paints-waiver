@@ -1,6 +1,7 @@
 (() => {
   const controls = document.getElementById('moodboard-sheet-controls');
   const status = document.getElementById('editor-status');
+  const workspaceStatus = document.querySelector('[data-workspace-status]');
   const print = document.getElementById('print-sign');
   const printPageSize = document.getElementById('print-page-size');
   const orientation = controls.elements.namedItem('orientation');
@@ -121,9 +122,11 @@
     try {
       if (remove) localStorage.removeItem(key);
       else localStorage.setItem(key, JSON.stringify(snapshot()));
+      workspaceStatus.textContent = remove ? 'Default design restored' : 'Saved on this device';
       if (!print.disabled) status.textContent = remove ? 'Default design restored.' : 'Design saved on this device.';
     } catch (_) {
       status.textContent = 'Browser storage is unavailable.';
+      workspaceStatus.textContent = 'Design could not be saved';
     }
   }
 
@@ -169,6 +172,7 @@
     if (history.length > 51) history.shift();
     historyIndex = history.length - 1;
     updateHistoryButtons();
+    workspaceStatus.textContent = 'Unsaved design changes';
   }
 
   function restoreHistory(offset) {
@@ -177,11 +181,14 @@
     applyState(history[historyIndex]);
     update();
     updateHistoryButtons();
+    workspaceStatus.textContent = 'Unsaved design changes';
     if (!print.disabled) status.textContent = offset < 0 ? 'Change undone.' : 'Change redone.';
   }
 
   try {
-    applyState(JSON.parse(localStorage.getItem(key) || '{}') || {});
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    applyState(saved || {});
+    if (saved) workspaceStatus.textContent = 'Saved on this device';
   } catch (_) { /* The editor can run without a saved design. */ }
   recordChange();
 

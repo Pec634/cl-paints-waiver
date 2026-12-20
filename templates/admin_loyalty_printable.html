@@ -6,21 +6,28 @@
 <div class="admin printable-admin" data-sign-editor data-sign-kind="loyalty" data-event-id="{{ event.id }}">
 {% include '_admin_sidebar.html' %}
 <main id="portal-main">
-<header class="top editor-header"><div><small>EVENT PRINTABLES</small><h1>Loyalty sign editor</h1><p>{{ event.name }} &middot; {{ event.event_date.strftime('%d/%m/%Y') if event.event_date else 'Date not set' }}</p></div><a class="btn" href="{{ url_for('admin_events', loyalty_event_id=event.id, _anchor='event-loyalty-qr') }}">Back to event printables</a></header>
+<header class="top editor-header"><div><small>EVENT PRINTABLES</small><h1>Loyalty sign editor</h1><p>{{ event.name }} &middot; {{ event.event_date.strftime('%d/%m/%Y') if event.event_date else 'Date not set' }}</p></div><a class="btn" href="{{ url_for('event_printables', event_id=event.id, view='archived' if event.status == 'Archived' else none) }}">Event printables</a></header>
 <div class="editor-layout">
 <form id="sign-controls" class="editor-controls panel client-form">
-<h2>Design your printable</h2>
+<h2>Printable settings</h2>
+<details name="printable-settings" class="printable-setting-group" open>
+<summary>Text</summary>
 <label>Heading<textarea name="heading" rows="3" maxlength="140">Scan QR Code to gain loyalty points</textarea></label>
 <label>Reward message<textarea name="reward" rows="3" maxlength="180">Collect 3 points, then enjoy a free face paint on your fourth visit</textarea></label>
 <label>Instructions<textarea name="instructions" rows="3" maxlength="240">Scan, sign in and select the people being painted today. One point per person per public event.</textarea></label>
 <label>Footer<input name="footer" maxlength="140" value="{{ event.name }}"></label>
+</details>
+<details name="printable-settings" class="printable-setting-group">
+<summary>Paper &amp; appearance</summary>
 <label>Paper size<select name="paper"><option>A4</option><option>A5</option></select></label>
 <label>Orientation<select name="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
 <label>Style<select name="theme"><option value="simple">Simple white (like your slide)</option><option value="brand">CL Paints pink</option></select></label>
 <label>Heading size<select name="headingSize"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></label>
 <label>QR size<select name="qrSize"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></label>
 <label class="check"><input type="checkbox" name="logo"> Show CL Paints logo</label>
-<div class="editor-actions"><button type="button" class="btn" id="save-sign">Save design on this device</button><button type="button" class="btn" id="reset-sign">Reset design</button><button type="button" class="btn primary" id="print-sign" disabled>Print / save as PDF</button></div>
+</details>
+<div class="editor-actions"><button type="button" class="btn" id="save-sign" data-workspace-action="Save on this device">Save design on this device</button><button type="button" class="btn" id="reset-sign">Reset design</button><button type="button" class="btn primary" id="print-sign" data-workspace-action="Print / PDF" disabled>Print / save as PDF</button></div>
+<p data-workspace-status role="status">Default design</p>
 <p id="editor-status" role="status">Loading event QR code…</p>
 <p>Saved designs are remembered for this event in this browser. Choose “Save as PDF” in the print window to download a copy.</p>
 </form>

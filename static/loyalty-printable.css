@@ -8,6 +8,16 @@
 .printable-admin .editor-controls .check input{width:auto}
 .printable-admin .editor-actions{display:grid;gap:10px}
 .printable-admin .editor-controls p{font-size:.85rem;line-height:1.5}
+.printable-setting-group{border:1px solid var(--border);border-radius:.6rem;padding:.65rem;margin-bottom:.65rem}
+.printable-setting-group>summary{cursor:pointer;font-weight:700}
+@media screen{
+  .sign [data-edit-printable]{cursor:pointer;outline-offset:3px}
+  .sign [data-edit-printable]:is(:hover,:focus-visible,[aria-pressed=true]){outline:2px solid #9d3975}
+}
+@media screen and (min-width:760px){
+  .editor-workspace-embedded .printable-admin .editor-layout:not([data-clean-preview]){grid-template-columns:minmax(14rem,1fr) minmax(0,2fr)}
+  .editor-workspace-embedded .printable-admin .editor-controls{position:sticky;top:.5rem;max-height:calc(100dvh - 1rem);overflow:auto}
+}
 .printable-admin .preview-area{min-width:0;display:flex;justify-content:center;align-items:flex-start;background:var(--bg,#edf0f6);padding:18px;border:1px solid var(--border);border-radius:12px}
 .printable-admin #print-sign:disabled{opacity:.5;cursor:wait}
 .sign{container-type:inline-size;width:100%;max-width:760px;aspect-ratio:210/297;padding:6%;background:#fff;color:#000;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;text-align:center;box-shadow:0 3px 18px #0002;gap:12px}.sign[data-orientation=landscape]{aspect-ratio:297/210;max-width:1080px;padding:3%}.sign h2{font-weight:400;font-size:7cqw;line-height:1.1;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.sign[data-heading-size=small] h2{font-size:5cqw}.sign[data-heading-size=large] h2{font-size:9cqw}.sign p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.sign-reward{font-size:4.5cqw;line-height:1.2}.sign-instructions{font-size:2.8cqw;line-height:1.4}.sign-footer{font-size:2.5cqw}.sign-qr{width:36%;height:auto;aspect-ratio:1;background:white;padding:2%;flex-shrink:0}.sign[data-qr-size=small] .sign-qr{width:28%}.sign[data-qr-size=large] .sign-qr{width:44%}.sign[data-orientation=landscape] .sign-qr{width:23%}.sign[data-orientation=landscape][data-qr-size=small] .sign-qr{width:18%}.sign[data-orientation=landscape][data-qr-size=large] .sign-qr{width:28%}.sign-logo{width:15%;max-height:12%;object-fit:contain}.sign-logo[hidden]{display:none}.sign[data-theme=brand]{border-top:12px solid #ed2586;border-bottom:12px solid #ed2586;color:#13233e}.sign[data-theme=brand] h2{color:#bd1266}

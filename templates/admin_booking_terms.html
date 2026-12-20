@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block title %}Booking terms & conditions{% endblock %}{% block body %}
-<div class="admin">{% include '_admin_sidebar.html' %}<main id="portal-main"><h1>Booking terms &amp; conditions</h1>
+<div class="admin">{% include '_admin_sidebar.html' %}<main id="portal-main">{% include '_editor_workspace_nav.html' %}<h1>Booking terms &amp; conditions</h1>
 <p>Edit the terms customers read and accept on the booking form. Publishing also updates the agreement page for bookings awaiting a client's signature. Existing accepted agreements keep their recorded wording.</p>
 {% for message in get_flashed_messages() %}<p class="booking-admin-notice" role="status">{{ message }}</p>{% endfor %}
 {% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}

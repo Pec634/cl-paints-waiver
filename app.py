@@ -854,6 +854,30 @@ def event_printable_qr(endpoint, filename, *, origin=None, **params):
                      download_name=filename)
 
 
+@app.get('/admin/events/printables')
+@admin_required
+def event_printables():
+    access = app.extensions['pos_access']
+    if not can_open_event_printables(access):
+        abort(403)
+    archived = request.args.get('view') == 'archived'
+    event_id = request.args.get('event_id', type=int)
+    events = Event.query.filter(Event.status == 'Archived' if archived else Event.status != 'Archived').order_by(Event.id.desc()).all()
+    event = next((item for item in events if item.id == event_id), None)
+    allowed = access.allowed
+    tools = []
+    if event:
+        if allowed('admin_event_waiver_print'):
+            tools.append(('Waiver sign', url_for('admin_event_waiver_print', event_id=event.id)))
+        if allowed('admin_event_moodboard_print'):
+            tools.extend((label, url_for('admin_event_moodboard_print', event_id=event.id, layout=layout)) for label, layout in (
+                ('Combined QR sign', 'sign'), ('A4 moodboard sheets', None), ('Individual moodboard photos', 'photos'),
+            ))
+        if allowed('loyalty.printable') and app.extensions['kiosk_public_event'](event) and db.session.get(loyalty_models[0], event.id):
+            tools.append(('Loyalty sign', url_for('loyalty.printable', event_id=event.id)))
+    return render_template('admin_event_printables.html', events=events, event=event, archived=archived, tools=tools)
+
+
 @app.get('/admin/events/<int:event_id>/waiver/print')
 @admin_required
 def admin_event_waiver_print(event_id):
@@ -1212,7 +1236,8 @@ def admin_event_moodboard_copy(event_id):
         EventMoodboardImage.event_id == destination_id
     ).order_by(EventMoodboardImage.sort_order, EventMoodboardImage.id)))
     view = 'archived' if request.form.get('view') == 'archived' else None
-    history_url = url_for('admin_events', view=view, moodboard_history_id=event_id,
+    history_endpoint = 'event_moodboard_editor' if request.form.get('return_to') == 'moodboard_editor' else 'admin_events'
+    history_url = url_for(history_endpoint, view=view, moodboard_history_id=event_id,
                           _anchor='event-moodboard-history')
 
     if not image_ids:
@@ -1235,7 +1260,7 @@ def admin_event_moodboard_copy(event_id):
         return redirect(history_url)
 
     flash(f'Copied the moodboard from {source_name} to {destination_name}.', 'moodboard-history-success')
-    return redirect(url_for('admin_events', moodboard_history_id=destination_id,
+    return redirect(url_for(history_endpoint, moodboard_history_id=destination_id,
                             _anchor='event-moodboard-history'))
 
 @app.post('/api/waivers/account')
@@ -3224,6 +3249,18 @@ def event_moodboard_history(selected_id):
     )
 
 
+@app.get('/admin/moodboard/events')
+@admin_required
+def event_moodboard_editor():
+    archived = request.args.get('view') == 'archived'
+    event_id = request.args.get('event_id', type=int)
+    events = Event.query.filter(Event.status == 'Archived' if archived else Event.status != 'Archived').order_by(Event.id.desc()).all()
+    event = next((item for item in events if item.id == event_id), None)
+    return render_template('admin_event_moodboard_editor.html', events=events, event=event, archived=archived,
+                           client_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
+                           **event_moodboard_history(request.args.get('moodboard_history_id', type=int)))
+
+
 @app.get("/admin/events")
 @admin_required
 def admin_events():
@@ -3715,6 +3752,10 @@ _workflow_sources = [Booking,ClientAccount,ClientEnquiry,Waiver,BookingMessage,B
     booking_lifecycle_models[2],native_form_models[1],db._giveaway_voucher,loyalty_models[2],creates_models[0]]
 register_workflow_emails(app,db,workflow_email_models,{model.__name__:model for model in _workflow_sources},
     get_business_settings,lambda *args:send_client_email(*args),admin_required)
+
+from editor_workspace import can_open_event_printables, register as register_editor_workspace
+register_editor_workspace(app, admin_required, native_form_models[0], workflow_email_models[0],
+                          automated_email_models[0], Event, marketing_models[1], qr_models[0], MoodboardImage)
 
 
 from database_migrations import link_waiver_events, register as register_migrations, upgrade_email_history, upgrade_legacy_schema

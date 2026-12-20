@@ -70,6 +70,19 @@
   .moodboard-photo-editor.is-portrait .moodboard-photo-sheet .moodboard-photo-frame { width: 42.76%; }
 }
 
+@media screen and (min-width: 760px) {
+  .editor-workspace-embedded .moodboard-photo-editor > main {
+    display: grid;
+    grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr);
+    gap: 1rem;
+    align-items: start;
+  }
+  .editor-workspace-embedded .moodboard-photo-editor > main > :not(.moodboard-photo-tools, .moodboard-photo-grid, .moodboard-photo-a4) { grid-column: 1 / -1; }
+  .editor-workspace-embedded .moodboard-photo-tools { grid-column: 1; position: sticky; top: .5rem; }
+  .editor-workspace-embedded .moodboard-photo-grid,
+  .editor-workspace-embedded .moodboard-photo-a4 { grid-column: 2; }
+}
+
 @page { size: 7in 5in; margin: 0; }
 @page moodboard-portrait { size: 5in 7in; margin: 0; }
 @page moodboard-a4-portrait { size: A4 portrait; margin: 0; }

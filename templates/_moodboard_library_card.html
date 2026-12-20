@@ -1,4 +1,4 @@
-<article class="moodboard-admin-card" data-library-card data-image-id="{{ image.id }}" data-created-at="{{ image.created_at.isoformat(timespec='microseconds') }}">
+<article class="moodboard-admin-card" id="moodboard-design-{{ image.id }}" data-library-card data-image-id="{{ image.id }}" data-created-at="{{ image.created_at.isoformat(timespec='microseconds') }}">
     <button type="button" class="design-preview-button" data-preview-src="{{ image.image_url }}"
             data-preview-label="{{ image.title }}" aria-label="Preview {{ image.title }}">
         <img src="{{ image.image_url }}" alt="{{ image.title }}" loading="lazy">

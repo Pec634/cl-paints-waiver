@@ -12,6 +12,9 @@
         {% else %}
         <a href="{{ url_for('admin_dashboard') }}" {% if current == 'admin_dashboard' %}class="active" aria-current="page"{% endif %}>Dashboard</a>
         {% endif %}
+        {% if editor_groups %}
+        <a href="{{ url_for('editor_workspace') }}" {% if current == 'editor_workspace' %}class="active" aria-current="page"{% endif %}>Editor workspace</a>
+        {% endif %}
         {% if not staff_portal or staff_can('pos_home') %}
         <a href="{{ url_for('pos_home') }}" {% if current.startswith('pos_') and current not in ['pos_staff_manage', 'pos_reconcile'] %}class="active" aria-current="page"{% endif %}>Point of sale &amp; waiver search</a>
         {% endif %}

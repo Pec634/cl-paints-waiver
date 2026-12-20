@@ -20,18 +20,33 @@
 {% set locked = edit_form and edit_form.enabled %}
 {% set selected_kind = submitted.get('kind') if submitted else (edit_form.kind if edit_form else 'giveaway') %}
 <div class="builder-layout" id="form-editor">
-<section class="panel">
-    <h2>{{ 'Edit draft' if edit_form else 'Create a form' }}</h2>
+<aside class="panel builder-sidebar" aria-label="Form navigation">
+    <h2>Forms</h2>
+    <a class="btn" href="{{ url_for('native_forms_admin') }}#form-editor" {% if not edit_form %}aria-current="page"{% endif %}>New form</a>
+    {% if forms %}<details class="builder-saved-forms">
+    <summary>Saved forms</summary>
+    <ul class="builder-form-links">
+        {% for saved_form in forms %}
+        <li><a href="{{ url_for('native_forms_admin', edit=saved_form.id) }}#form-editor" {% if edit_form and edit_form.id == saved_form.id %}aria-current="page"{% endif %}>{{ saved_form.title }}</a></li>
+        {% endfor %}
+    </ul></details>
+    {% endif %}
+    <a href="#your-forms">Manage forms</a>
+    <div class="builder-view-switch" id="builder-view-switch" role="group" aria-label="Form workspace view" hidden><button type="button" class="btn" data-builder-view="edit" aria-pressed="true">Edit</button><button type="button" class="btn" data-builder-view="preview" aria-pressed="false">Preview</button></div>
+    <nav class="builder-section-tabs" id="builder-section-tabs" aria-label="Builder sections" hidden></nav>
+</aside>
+<div class="builder-edit-pane">
+<section class="panel builder-inspector" aria-label="Form settings">
+    <h2>{{ 'Published form' if locked else ('Edit draft' if edit_form else 'Create a form') }}</h2>
     {% if locked %}<p role="status">This form is published. Unpublish it in Your forms before editing, or duplicate it to create a new draft.</p>{% endif %}
     <form method="post" class="client-form" id="builder-form" data-upload-url="{{ url_for('native_form_image_upload') }}" data-revision="{{ builder_revision }}" data-locked="{{ 'yes' if locked else 'no' }}">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
         {% if edit_form %}<input type="hidden" name="id" value="{{ edit_form.id }}">{% endif %}
-        <nav class="builder-section-tabs" id="builder-section-tabs" aria-label="Builder sections" hidden></nav>
-        <div class="builder-actions" id="builder-history-tools" hidden><button type="button" class="btn" id="builder-undo" disabled>Undo</button><button type="button" class="btn" id="builder-redo" disabled>Redo</button><button type="button" class="btn" id="builder-publish-check">Check before publishing</button><span id="builder-autosave-status" role="status" aria-live="polite">Autosave starts when the draft is complete.</span></div>
+        <div class="builder-actions" id="builder-history-tools" hidden><button type="button" class="btn" id="builder-undo" disabled>Undo</button><button type="button" class="btn" id="builder-redo" disabled>Redo</button><button type="button" class="btn" id="builder-publish-check" data-workspace-action="Check before publishing">Check before publishing</button><span id="builder-autosave-status" role="status" aria-live="polite">Autosave starts when the draft is complete.</span></div>
         <div id="builder-publish-results" role="status" aria-live="polite"></div>
-        <div class="builder-sticky-actions" id="builder-toolbar" hidden><strong id="builder-current-section">Form details</strong><div class="builder-actions"><button type="button" class="btn builder-open-preview">Preview</button><button type="submit" class="btn primary" {% if locked %}disabled{% endif %}>Save draft</button></div></div>
+        <div class="builder-sticky-actions" id="builder-toolbar" hidden><div><strong id="builder-current-section">Form details</strong><p id="builder-save-status" role="status" data-workspace-status>{{ 'Published' if locked else ('Unsaved changes' if submitted else ('Draft saved' if edit_form else 'New draft')) }}</p></div><div class="builder-actions"><button type="button" class="btn builder-open-preview" data-workspace-action="Preview">Preview</button><button type="submit" class="btn primary" data-workspace-action="Save draft" {% if locked %}disabled{% endif %}>Save draft</button></div></div>
         <fieldset {% if locked %}disabled{% endif %}>
-        <legend>1. Form details</legend>
+        <legend>Form details</legend>
         <label>Form type<select name="kind" id="builder-kind" {% if edit_form %}disabled{% endif %}>
             <option value="enquiry" {% if selected_kind == 'enquiry' %}selected{% endif %}>Quick enquiry / lead capture</option><option value="giveaway" {% if selected_kind == 'giveaway' %}selected{% endif %}>Giveaway entry</option>
             <option value="photo" {% if selected_kind == 'photo' %}selected{% endif %}>Photo / video consent</option>
@@ -41,24 +56,11 @@
         <p id="builder-kind-help"></p>
         <label>Form title<input name="title" id="builder-title" value="{{ submitted.get('title', '') if submitted else (edit_form.title if edit_form else '') }}" maxlength="150" placeholder="e.g. Autumn VIP giveaway" required></label>
         <label>Introduction<textarea name="description" id="builder-description" maxlength="2000" rows="3" placeholder="Explain who this form is for and what happens next.">{{ submitted.get('description', '') if submitted else (edit_form.description if edit_form else '') }}</textarea></label>
-        <label>Rules, permissions or booking information<textarea name="terms" id="builder-terms" rows="6" maxlength="10000">{{ submitted.get('terms', '') if submitted else (edit_form.terms if edit_form else '') }}</textarea></label>
+        <label><span id="builder-terms-label">{{ 'Terms & conditions' if selected_kind == 'giveaway' else 'Rules, permissions or booking information' }}</span><textarea name="terms" id="builder-terms" rows="6" maxlength="10000">{{ submitted.get('terms', '') if submitted else (edit_form.terms if edit_form else '') }}</textarea></label>
         <p id="builder-terms-help"></p>
         </fieldset>
         <fieldset {% if locked %}disabled{% endif %}>
-        <legend>2. Questions and content</legend>
-        <p>Add up to thirty blocks. Mix questions with headings, images and read-only text, then move them into the order you want. Standard account, consent and booking fields are added automatically where applicable.</p>
-        <details class="builder-grid-panel" id="builder-grid-panel" hidden open>
-            <summary>Arrange blocks on the grid</summary>
-            <p id="builder-grid-help">Drag a block to a free grid cell. Drag its right edge to resize. Select a block to edit it below. Keyboard: arrow keys move a selected block; Shift + Left/Right resizes it. You can also enter exact placement in each block. Blocks stack on phones.</p>
-            <div class="builder-actions"><button type="button" class="btn" id="builder-stack">Stack all blocks</button><span>12 columns &middot; up to 60 rows</span></div>
-            <div class="builder-actions"><label>Blocks per row<select id="builder-row-columns"><option value="2">Two</option><option value="3">Three</option><option value="4">Four</option></select></label><button type="button" class="btn" id="builder-arrange-rows">Arrange side by side</button></div><p>Automatically gives blocks equal widths without overlaps. Page breaks stay full width. You can still adjust individual placement.</p>
-            <div class="builder-grid-scroll"><div class="builder-grid-labels" aria-hidden="true">{% for column in range(1, 13) %}<span>{{ column }}</span>{% endfor %}</div><div id="builder-placement-grid" aria-label="Block placement grid"></div></div>
-            <p id="builder-grid-status" role="status" aria-live="polite"></p>
-        </details>
-        <p class="builder-selection-help">Select a block on the grid or in the list to open its settings. Only one block opens at a time.</p>
-        <div id="builder-questions"></div>
-        <label>Width for new blocks<select id="builder-new-width"><option value="12">Full row</option><option value="6">Half row — two across</option><option value="4">Third row — three across</option><option value="3">Quarter row — four across</option></select></label>
-        <details class="builder-reusable-panel"><summary>Reusable blocks and ready-made sections</summary><p>Insert a venue checklist or participant section, or save your own blocks to reuse.</p><div class="builder-actions"><label>Section<select id="builder-section-preset"><option value="venue">Venue requirements checklist</option><option value="group">Group participants</option><option value="photos">Reference photos with captions</option></select></label><button type="button" class="btn" id="builder-insert-section">Insert section</button></div><div class="builder-actions"><button type="button" class="btn" id="builder-load-library">Load saved blocks</button><label>Saved group<select id="builder-block-library"><option value="">Load the library first</option></select></label><button type="button" class="btn" id="builder-insert-library">Insert saved group</button><button type="button" class="btn" id="builder-delete-library">Delete saved group</button></div><div class="builder-actions"><label>Save as<input id="builder-template-title" maxlength="150" placeholder="e.g. Party venue checks"></label><button type="button" class="btn" id="builder-save-block">Save selected block</button><button type="button" class="btn" id="builder-save-group">Save all blocks as a group</button></div><p id="builder-template-status" role="status"></p></details>
+        <legend>Fields</legend>
         <div class="builder-actions" id="builder-question-actions" hidden>
             <label>Category<select id="builder-add-category"><option value="">All blocks</option><option>Advanced fields</option><option>Choice questions</option><option>Contact details</option><option>Content and layout</option><option>Dates and times</option><option>Text and numbers</option><option>Uploads and signatures</option></select></label>
             <label>Block type<select id="builder-add-type">
@@ -70,21 +72,27 @@
                 <optgroup label="Text and numbers"><option value="textarea">Long answer</option><option value="number">Number</option><option value="text" selected>Short answer</option></optgroup>
                 <optgroup label="Uploads and signatures"><option value="signature">Drawn signature</option><option value="file">Private file upload</option></optgroup>
             </select></label>
-            <button type="button" class="btn" id="builder-add">Add block</button><span id="builder-count" role="status"></span>
+            <button type="button" class="btn" id="builder-add">Add field</button><span id="builder-count" role="status"></span>
+            <p id="builder-insert-position" role="status" hidden></p>
         </div>
+        <p class="builder-selection-help">Select a field here or in the preview to edit it.</p>
+        <div id="builder-questions"></div>
+        <details class="builder-reusable-panel"><summary>New field width</summary><label>Width for new blocks<select id="builder-new-width"><option value="12">Full row</option><option value="6">Half row — two across</option><option value="4">Third row — three across</option><option value="3">Quarter row — four across</option></select></label></details>
+        <details class="builder-reusable-panel"><summary>Reusable blocks and ready-made sections</summary><p>Insert a venue checklist or participant section, or save your own blocks to reuse.</p><div class="builder-actions"><label>Section<select id="builder-section-preset"><option value="venue">Venue requirements checklist</option><option value="group">Group participants</option><option value="photos">Reference photos with captions</option></select></label><button type="button" class="btn" id="builder-insert-section">Insert section</button></div><div class="builder-actions"><button type="button" class="btn" id="builder-load-library">Load saved blocks</button><label>Saved group<select id="builder-block-library"><option value="">Load the library first</option></select></label><button type="button" class="btn" id="builder-insert-library">Insert saved group</button><button type="button" class="btn" id="builder-delete-library">Delete saved group</button></div><div class="builder-actions"><label>Save as<input id="builder-template-title" maxlength="150" placeholder="e.g. Party venue checks"></label><button type="button" class="btn" id="builder-save-block">Save selected block</button><button type="button" class="btn" id="builder-save-group">Save all blocks as a group</button></div><p id="builder-template-status" role="status"></p></details>
         <div id="builder-raw"><label {% if not builder_fields %}hidden{% endif %}>Advanced block settings (JSON)<textarea name="fields_json" id="builder-schema" rows="10" {% if not builder_fields %}disabled{% endif %}>{{ builder_fields }}</textarea></label><label {% if builder_fields %}hidden{% endif %}>Questions<textarea name="fields" id="builder-fields" rows="6">{{ submitted.get('fields', '') if submitted else edit_fields }}</textarea></label><p>Enable JavaScript for the visual block editor and image uploads. The advanced settings preserve all block types.</p></div>
         </fieldset>
         <fieldset {% if locked %}disabled{% endif %}>
-        <legend>3. Availability</legend>
+        <legend>Publishing and availability</legend>
         <p>Optional dates use UK time, including daylight saving. Publishing is still required. Leave both blank to keep a published form open until you unpublish it.</p>
         <div class="builder-dates">
         <label>Opens<input type="datetime-local" name="starts_at" id="builder-start" value="{{ submitted.get('starts_at', '') if submitted else (local(edit_form.starts_at) if edit_form else '') }}"></label>
         <label>Closes<input type="datetime-local" name="ends_at" id="builder-end" value="{{ submitted.get('ends_at', '') if submitted else (local(edit_form.ends_at) if edit_form else '') }}"></label>
         </div>
         <button type="button" class="btn" id="builder-clear-dates" hidden>Clear dates</button>
+        {% if not locked %}<div class="builder-actions"><button type="button" class="btn" id="builder-check-from-publish" hidden>Check before publishing</button>{% if edit_form %}<button type="button" class="btn primary" id="builder-publish-selected" hidden>Publish saved draft</button>{% else %}<p>Save the draft before publishing.</p>{% endif %}</div>{% endif %}
         </fieldset>
         <fieldset {% if locked %}disabled{% endif %}>
-        <legend>4. Confirmation messages</legend>
+        <legend>Confirmation email</legend>
         <p>Personalise the receipt with {first_name}, {form_title} and {reference}. Booking emails also keep their standard request details and review status.</p>
         <label>Thank-you message<textarea name="confirmation_text" maxlength="2000" rows="3" placeholder="Thank you, {first_name}. We received your response to {form_title}.">{{ submitted.get('confirmation_text', '') if submitted else form_settings.get('confirmation_text', '') }}</textarea></label>
         <label>Receipt email subject<input name="email_subject" maxlength="150" value="{{ submitted.get('email_subject', '') if submitted else form_settings.get('email_subject', '') }}" placeholder="Your {form_title} response — {reference}"></label>
@@ -93,14 +101,37 @@
         </fieldset>
         {% include '_builder_workflows.html' %}
         <p id="builder-error" role="alert"></p>
-        <div class="builder-actions"><button class="btn primary" {% if locked %}disabled{% endif %}>{{ 'Save draft' if edit_form else 'Create draft' }}</button>{% if edit_form %}<a class="btn" href="{{ url_for('native_forms_admin') }}#your-forms">Back to your forms</a>{% endif %}<span id="builder-save-status" role="status"></span></div>
+        <div class="builder-actions builder-fallback-actions"><button class="btn primary" {% if locked %}disabled{% endif %}>{{ 'Save draft' if edit_form else 'Create draft' }}</button>{% if edit_form %}<a class="btn" href="{{ url_for('native_forms_admin') }}#your-forms">Back to your forms</a>{% endif %}</div>
     </form>
 </section>
-<section class="panel builder-preview" aria-label="Form preview">
-    <h2>Customer preview</h2><p>Try your wording and questions as a customer. Use the full preview for more room; standard booking and account details are described below.</p>
-    <div class="builder-actions" id="builder-preview-modes" hidden><button type="button" class="btn" id="builder-preview-desktop" aria-pressed="true">Desktop grid</button><button type="button" class="btn" id="builder-preview-mobile" aria-pressed="false">Phone stack</button></div>
-    <button type="button" class="btn builder-open-preview" hidden>Open full preview</button>
+<details class="panel builder-canvas" id="builder-advanced-layout">
+    <summary>Advanced field layout</summary>
+    <fieldset class="builder-canvas-controls" {% if locked %}disabled{% endif %}>
+        <div class="builder-grid-panel" id="builder-grid-panel" hidden>
+            <div class="builder-actions builder-field-toolbar" id="builder-field-toolbar" role="group" aria-label="Selected block actions" hidden>
+                <button type="button" class="btn" data-field-action="duplicate">Duplicate</button>
+                <button type="button" class="btn" data-field-action="narrow">Narrow</button>
+                <button type="button" class="btn" data-field-action="widen">Widen</button>
+                <button type="button" class="btn" data-field-action="delete">Delete</button>
+            </div>
+            <details>
+            <summary>Layout controls</summary>
+            <p id="builder-grid-help">Drag a block to a free grid cell. Drag its right edge to resize. Select a block to open its settings. Keyboard: arrow keys move a selected block; Shift + Left/Right resizes it. You can also enter exact placement in each block. Blocks stack on phones.</p>
+            <div class="builder-actions"><button type="button" class="btn" id="builder-stack">Stack all blocks</button><span>12 columns &middot; up to 60 rows</span></div>
+            <div class="builder-actions"><label>Blocks per row<select id="builder-row-columns"><option value="2">Two</option><option value="3">Three</option><option value="4">Four</option></select></label><button type="button" class="btn" id="builder-arrange-rows">Arrange side by side</button></div><p>Automatically gives blocks equal widths without overlaps. Page breaks stay full width. You can still adjust individual placement.</p>
+            </details>
+            <div class="builder-grid-scroll"><div class="builder-grid-labels" aria-hidden="true">{% for column in range(1, 13) %}<span>{{ column }}</span>{% endfor %}</div><div id="builder-placement-grid" aria-label="Block placement grid"></div></div>
+            <p id="builder-grid-status" role="status" aria-live="polite"></p>
+        </div>
+    </fieldset>
+</details>
+</div>
+<section class="panel builder-preview" aria-labelledby="builder-preview-heading">
+    <h2 id="builder-preview-heading">pre-live preview</h2>
+    <p>Updates as you edit. Preview answers are never submitted.</p>
+    <div class="builder-actions" id="builder-preview-modes" hidden><button type="button" class="btn primary" id="builder-canvas-add" aria-controls="builder-question-actions" {% if locked %}disabled{% endif %} hidden>Add field</button><button type="button" class="btn" id="builder-preview-desktop" aria-pressed="true">Desktop grid</button><button type="button" class="btn" id="builder-preview-mobile" aria-pressed="false">Phone stack</button><button type="button" class="btn builder-open-preview">Open full preview</button></div>
     <div id="builder-preview"><p>Enable JavaScript to see the live preview.</p></div>
+    <button type="button" class="btn" id="builder-edit-confirmation" hidden>Edit form confirmation &amp; email</button>
 </section>
 </div>
 <dialog id="builder-preview-dialog" aria-labelledby="builder-preview-dialog-title">
@@ -126,7 +157,7 @@
 <a class="btn" href="{{ url_for('form_insights',form_id=form.id) }}">Insights &amp; waiting list</a>
 {% if state == 'open' %}<a class="btn" href="{{ url_for('native_form_open', form_id=form.id) }}" target="_blank" rel="noopener">Open public form</a>{% endif %}
 {% if form.enabled %}<button type="button" class="btn builder-copy-link" data-url="{{ url_for('native_form_open', form_id=form.id, _external=True) }}" hidden>Copy link</button>{% endif %}
-<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ form.id }}"><button class="btn" name="action" value="toggle">{{ 'Unpublish' if form.enabled else 'Publish' }}</button><button class="btn" name="action" value="duplicate">Duplicate as draft</button></form>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ form.id }}"><button class="btn" name="action" value="toggle" {% if edit_form and edit_form.id == form.id and not form.enabled %}data-workspace-action="Publish" data-workspace-confirm="Publish the saved form and accept customer responses during its availability window?"{% endif %}>{{ 'Unpublish' if form.enabled else 'Publish' }}</button><button class="btn" name="action" value="duplicate">Duplicate as draft</button></form>
 </div>
 {% if form.id in deletable_drafts %}
 <details>

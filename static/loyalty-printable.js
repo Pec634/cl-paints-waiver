@@ -2,6 +2,8 @@
   const controls = document.getElementById('sign-controls');
   const sign = document.getElementById('loyalty-sign');
   const status = document.getElementById('editor-status');
+  const workspaceStatus = document.querySelector('[data-workspace-status]');
+  const markUnsaved = () => { workspaceStatus.textContent = 'Unsaved design changes'; };
   const print = document.getElementById('print-sign');
   const editor = document.querySelector('[data-sign-editor]') || document.body;
   const key = `cl-${editor.dataset.signKind || 'loyalty'}-sign-v1-${editor.dataset.eventId}`;
@@ -14,6 +16,32 @@
     fields.push('qrLayout');
     choices.qrLayout = ['grid', 'brick'];
   }
+
+  function connectCanvasSetting(element, field) {
+    if (!element) return;
+    const input = controls.elements[field];
+    const select = () => {
+      const group = input.closest('.printable-setting-group');
+      if (group) group.open = true;
+      sign.querySelector('[aria-pressed="true"][data-edit-printable]')?.setAttribute('aria-pressed', 'false');
+      element.setAttribute('aria-pressed', 'true');
+      input.focus();
+    };
+    element.dataset.editPrintable = '';
+    element.setAttribute('role', 'button');
+    element.setAttribute('aria-label', `Edit ${input.labels[0].firstChild.textContent.trim()}`);
+    element.setAttribute('aria-pressed', 'false');
+    element.tabIndex = 0;
+    element.addEventListener('click', select);
+    element.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      select();
+    });
+  }
+
+  sign.querySelectorAll('[data-sign-text]').forEach(element => connectCanvasSetting(element, element.dataset.signText));
+  if (!layout) connectCanvasSetting(sign.querySelector('#sign-qr'), 'qrSize');
 
   function updateReadiness() {
     const visible = layout ? images.filter(image => board.contains(image)) : images;
@@ -90,6 +118,7 @@
       selected = -1;
       updateSlots();
       feedback.textContent = `${labels.get(code)} moved to ${positionLabel(to)}.`;
+      markUnsaved();
       buttons[to].focus({preventScroll: true});
     }
 
@@ -158,6 +187,7 @@
       selected = -1;
       updateSlots();
       feedback.textContent = 'All available QR codes added.';
+      markUnsaved();
       updateReadiness();
     });
 
@@ -197,17 +227,22 @@
     }
   } catch (_) { /* Editing and printing remain available. */ }
   layout?.restore(saved?.qrSlots);
+  if (saved && typeof saved === 'object') workspaceStatus.textContent = 'Saved on this device';
   controls.addEventListener('submit', event => event.preventDefault());
-  controls.addEventListener('input', update);
-  controls.addEventListener('change', update);
+  controls.addEventListener('input', () => { update(); markUnsaved(); });
+  controls.addEventListener('change', () => { update(); markUnsaved(); });
   document.getElementById('save-sign').addEventListener('click', () => {
     const design = {};
     for (const name of fields) design[name] = name === 'logo' ? controls.elements[name].checked : controls.elements[name].value;
     if (layout) design.qrSlots = layout.save();
     try {
       localStorage.setItem(key, JSON.stringify(design));
+      workspaceStatus.textContent = 'Saved on this device';
       status.textContent = 'Design saved for this event on this device.';
-    } catch (_) { status.textContent = 'Could not save on this device. You can still print or save as PDF.'; }
+    } catch (_) {
+      workspaceStatus.textContent = 'Design could not be saved';
+      status.textContent = 'Could not save on this device. You can still print or save as PDF.';
+    }
   });
   document.getElementById('reset-sign').addEventListener('click', () => {
     controls.reset();
@@ -215,6 +250,7 @@
     update();
     updateReadiness();
     try { localStorage.removeItem(key); } catch (_) { /* Editing and printing remain available. */ }
+    workspaceStatus.textContent = 'Default design restored';
     if (!print.disabled) status.textContent = 'Default design restored.';
   });
   print.addEventListener('click', () => { if (!print.disabled) window.print(); });

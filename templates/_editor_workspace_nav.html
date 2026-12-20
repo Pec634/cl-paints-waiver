@@ -1,0 +1,17 @@
+{% if editor_groups and (editor_active_group or request.endpoint == 'editor_workspace') %}
+<div class="editor-navigation">
+    <nav class="editor-navigation-tabs" aria-label="Editor workspace areas">
+        <a href="{{ url_for('editor_workspace') }}" data-editor-tool="" {% if request.endpoint == 'editor_workspace' and not editor_active_group %}aria-current="page"{% endif %}>All editors</a>
+        {% for group in editor_groups %}
+        <a href="{{ group.tabs[0].url }}" data-editor-tool="{{ group.tabs[0].endpoint }}" data-editor-group-link="{{ group.tabs[0].endpoint }}" {% if group == editor_active_group %}aria-current="true"{% endif %}>{{ group.label }}</a>
+        {% endfor %}
+    </nav>
+    {% for group in editor_groups if request.endpoint != 'editor_workspace' and group == editor_active_group %}
+    <nav class="editor-navigation-tabs" aria-label="{{ group.label }} editors" data-editor-group="{{ group.tabs[0].endpoint }}" {% if group != editor_active_group %}hidden{% endif %}>
+        {% for tab in group.tabs %}
+        <a href="{{ tab.url }}" data-editor-tool="{{ tab.endpoint }}" data-editor-tab {% if tab.endpoint == editor_active_tab %}aria-current="page"{% endif %}>{{ tab.label }}</a>
+        {% endfor %}
+    </nav>
+    {% endfor %}
+</div>
+{% endif %}

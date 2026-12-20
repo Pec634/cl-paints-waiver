@@ -9,7 +9,8 @@
   <p>Edit the email for future till sales. Items, prices, payment details and sale references always come from the recorded sale. Saving does not send an email.</p>
   {% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}
   <div class="receipt-editor">
-    <form class="client-form" method="post" data-warn-unsaved>
+    <form class="client-form" method="post" data-warn-unsaved data-workspace-draft>
+      <p data-workspace-status role="status">{{ 'Changes could not be saved' if error else ('Unsaved preview' if preview_only else 'Saved receipt template') }}</p>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label>Subject <small>(sale number is added automatically)</small><input name="subject" maxlength="140" required value="{{ receipt.subject }}"></label>
       <label>Receipt heading<input name="heading" maxlength="100" required value="{{ receipt.heading }}"></label>
@@ -17,8 +18,8 @@
       <label>Closing message (optional)<textarea name="footer" rows="3" maxlength="600">{{ receipt.footer }}</textarea></label>
       <label>Accent colour<input type="color" name="accent" required value="{{ receipt.accent }}"></label>
       <div class="actions">
-        <button class="btn" type="submit" name="action" value="preview">Preview</button>
-        <button class="btn primary" type="submit" name="action" value="save">Save template</button>
+        <button class="btn" type="submit" name="action" value="preview" data-workspace-action="Preview">Preview</button>
+        <button class="btn primary" type="submit" name="action" value="save" data-workspace-action="Save template" data-workspace-confirm="Apply this shared template to future till receipt emails?">Save template</button>
       </div>
     </form>
     <section class="email-preview-pane" aria-labelledby="receipt-preview-heading">

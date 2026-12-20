@@ -1,0 +1,45 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Editor workspace | CL Paints{% endblock %}
+{% block content %}
+<h1>Editor workspace</h1>
+<div class="editor-workspace-search" data-search-url="{{ url_for('editor_workspace_search') }}" hidden>
+    <label for="editor-item-search">Find an editable item</label>
+    <input type="search" id="editor-item-search" autocomplete="off" aria-controls="editor-search-results" placeholder="Form, rule, event or editor">
+    <p id="editor-search-status" role="status"></p>
+    <ul id="editor-search-results" hidden></ul>
+</div>
+<div class="editor-workspace-grid" id="editor-workspace-overview" {% if editor_tool %}hidden{% endif %}>
+    {% for group in editor_groups %}
+    <section class="panel">
+        <h2>{{ group.label }}</h2>
+        <ul>
+            {% for tab in group.tabs %}
+            <li><a href="{{ tab.url }}" data-editor-tool="{{ tab.endpoint }}" data-editor-src="{{ tab.editor_url }}" data-editor-section="{{ group.tabs[0].endpoint }}">{{ tab.label }}</a></li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endfor %}
+</div>
+<div id="editor-workspace-editing" class="editor-workspace-editing" {% if not editor_tool %}hidden{% endif %}>
+    <div class="editor-workspace-picker">
+        {% for group in editor_groups %}
+        <nav class="editor-navigation-tabs" aria-label="{{ group.label }} editors" data-editor-group="{{ group.tabs[0].endpoint }}" {% if group != editor_active_group %}hidden{% endif %}>
+            <h2>{{ group.label }}</h2>
+            {% for tab in group.tabs %}
+            <a href="{{ tab.url }}" data-editor-tool="{{ tab.endpoint }}" data-editor-tab {% if tab.endpoint == editor_active_tab %}aria-current="page"{% endif %}>{{ tab.label }}</a>
+            {% endfor %}
+        </nav>
+        {% endfor %}
+    </div>
+    <div id="editor-workspace-editors">
+        <div class="editor-workspace-toolbar" id="editor-workspace-toolbar" hidden>
+            <div><strong id="editor-workspace-title"></strong><p id="editor-workspace-status" role="status"></p></div>
+            <div id="editor-workspace-actions" role="group" aria-label="Editor actions"></div>
+        </div>
+        {% if editor_tool %}
+        <iframe id="editor-workspace-frame" class="editor-workspace-frame" data-workspace-editor="{{ editor_tool.endpoint }}" title="{{ editor_tool.label }}" src="{{ editor_tool.editor_url }}"></iframe>
+        {% endif %}
+    </div>
+</div>
+<script src="{{ url_for('static', filename='editor-workspace.js') }}" defer></script>
+{% endblock %}

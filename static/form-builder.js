@@ -1,11 +1,14 @@
 (() => {
     'use strict';
     const form = document.getElementById('builder-form');
+    const publishSelected = document.getElementById('builder-publish-selected');
     const schema = document.getElementById('builder-schema');
     const raw = document.getElementById('builder-fields');
     const kind = document.getElementById('builder-kind');
     const questions = document.getElementById('builder-questions');
     const preview = document.getElementById('builder-preview');
+    const builder = document.getElementById('form-editor');
+    const viewSwitch = document.getElementById('builder-view-switch');
     const maxBlocks = 30;
     const types = {text: 'Short answer', textarea: 'Long answer', select: 'Dropdown', radio: 'Radio buttons', cards: 'Selectable cards', gallery: 'Image-choice gallery', multiselect: 'Multiple choice checkboxes', checkbox: 'Confirmation checkbox', number: 'Number', date: 'Date', time: 'Time', email: 'Email address', tel: 'Phone number', url: 'Website address', repeat: 'Repeating section', signature: 'Drawn signature', file: 'Private file upload', calculation: 'Calculated result', content: 'Text / instructions', heading: 'Section heading', image: 'Image', pagebreak: 'New page / step'};
     const displayTypes = ['content', 'heading', 'image', 'pagebreak'];
@@ -84,6 +87,38 @@
     if (visual) items.forEach((item, index) => { item.layout ||= {row: index + 1, column: 1, width: 12}; defaults(item,index); });
     const grid = document.getElementById('builder-placement-grid');
     const gridStatus = document.getElementById('builder-grid-status');
+    const fieldToolbar = document.getElementById('builder-field-toolbar');
+    const insertPosition = document.getElementById('builder-insert-position');
+    let insertionRow = null;
+    function openFieldPicker(row = null) {
+        insertionRow = row;
+        insertPosition.hidden = row === null;
+        insertPosition.textContent = row === null ? '' : `Insert before row ${row}`;
+        showSection(1);
+        document.getElementById('builder-add-type').focus();
+    }
+    function updateFieldToolbar() {
+        const index = items.indexOf(selectedBlock);
+        fieldToolbar.hidden = index < 0 || form.dataset.locked === 'yes';
+        if (fieldToolbar.hidden) return;
+        const {column, width} = selectedBlock.layout;
+        fieldToolbar.querySelector('[data-field-action="duplicate"]').disabled = items.length >= maxBlocks;
+        fieldToolbar.querySelector('[data-field-action="narrow"]').disabled = width <= 1 || selectedBlock.type === 'pagebreak';
+        fieldToolbar.querySelector('[data-field-action="widen"]').disabled = column + width >= 13;
+    }
+    fieldToolbar.addEventListener('click', event => {
+        const action = event.target.closest('[data-field-action]')?.dataset.fieldAction;
+        if (!action || !selectedBlock || form.dataset.locked === 'yes') return;
+        if (action === 'duplicate' || action === 'delete') {
+            if (action === 'delete' && !items.some(item => dependencies(item).includes(selectedBlock.label)) &&
+                !window.confirm('Delete this block from the form draft?')) return;
+            const card = questions.querySelector(`[data-block-index="${items.indexOf(selectedBlock)}"]`);
+            card?.querySelector(`[data-block-action="${action}"]`)?.click();
+            return;
+        }
+        const {layout} = selectedBlock;
+        placeBlock(selectedBlock, {...layout, width: layout.width + (action === 'widen' ? 1 : -1)}, true);
+    });
     function layoutError(blocks) {
         const occupied = new Set();
         for (const item of blocks) {
@@ -130,6 +165,10 @@
     });
     function selectBlock(item, scroll = true) {
         selectedBlock = item;
+        preview.querySelectorAll('[data-preview-index]').forEach(block => {
+            block.classList.toggle('builder-preview-selected', items[Number(block.dataset.previewIndex)] === item);
+        });
+        updateFieldToolbar();
         document.querySelectorAll('[data-block-index]').forEach(control => control.classList.toggle('builder-grid-selected', items[Number(control.dataset.blockIndex)] === item));
         questions.querySelectorAll('.builder-question').forEach(control => {
             const selected = items[Number(control.dataset.blockIndex)] === item;
@@ -158,7 +197,7 @@
             tile.append(node('strong', item.label || types[item.type]), node('small', `Row ${item.layout.row} · Col ${item.layout.column} · Width ${item.layout.width}/12`));
             tile.setAttribute('aria-label', `${item.label || types[item.type]}, row ${item.layout.row}, column ${item.layout.column}, width ${item.layout.width} of 12. Select to edit.`);
             tile.setAttribute('aria-describedby', 'builder-grid-help');
-            tile.addEventListener('click', () => selectBlock(item));
+            tile.addEventListener('click', () => { showSection(1); selectBlock(item); });
             tile.addEventListener('dragstart', event => {
                 draggedBlock = item; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index));
             });
@@ -193,6 +232,17 @@
             handle.addEventListener('click', event => event.stopPropagation());
             tile.append(handle); grid.append(tile);
         });
+        if (form.dataset.locked !== 'yes' && items.length < maxBlocks) {
+            const occupiedRows = [...new Set(items.map(item => item.layout.row))];
+            for (const row of occupiedRows) {
+                const insert = button('+', () => openFieldPicker(row));
+                insert.className = 'builder-insert-point';
+                insert.style.gridRow = row;
+                insert.setAttribute('aria-label', `Insert block before row ${row}`);
+                grid.append(insert);
+            }
+        }
+        updateFieldToolbar();
     }
     grid.addEventListener('dragover', event => {
         if (!draggedBlock) return;
@@ -214,6 +264,8 @@
     function serialize() { if (visual) schema.value = JSON.stringify(items); }
     function changed() {
         dirty = true;
+        document.querySelector('[data-workspace-action="Publish"]')?.setAttribute('disabled', '');
+        if (publishSelected) publishSelected.disabled = true;
         document.getElementById('builder-save-status').textContent = 'Unsaved changes';
         serialize(); updatePreview(); if (visual) renderGrid();
         if (history && !restoring) rememberEdit();
@@ -228,6 +280,7 @@
         const help = guidance[kind.value];
         document.getElementById('builder-kind-help').textContent = help[0];
         document.getElementById('builder-terms-help').textContent = help[1];
+        document.getElementById('builder-terms-label').textContent = kind.value === 'giveaway' ? 'Terms & conditions' : 'Rules, permissions or booking information';
         document.getElementById('builder-terms').required = kind.value !== 'booking';
         preview.replaceChildren();
         preview.append(node('h3', document.getElementById('builder-title').value || 'Your form title'));
@@ -245,6 +298,13 @@
             if (!features.matches(condition, visibleValues)) return;
             const block = node('div', undefined, `native-block native-block-${item.type}`);
             block.dataset.previewIndex=index; block.dataset.previewPage=step;
+            block.classList.toggle('builder-preview-selected', selectedBlock === item);
+            if (form.dataset.locked !== 'yes') {
+                const edit = button('Edit field', () => { showSection(1); selectBlock(item); });
+                edit.classList.add('builder-preview-edit');
+                edit.setAttribute('aria-label', `Edit ${item.label || types[item.type]}`);
+                block.append(edit);
+            }
             block.style.setProperty('--block-row', item.layout.row-starts.get(step)+1);
             block.style.setProperty('--block-column', item.layout.column);
             block.style.setProperty('--block-width', item.layout.width);
@@ -354,7 +414,14 @@
             previewGrid.append(block);
         });
         else preview.append(node('p', 'Correct the advanced block settings to use the visual editor.'));
-        preview.append(node('h4', kind.value === 'giveaway' ? 'Giveaway rules' : kind.value === 'photo' ? 'Photography / video permissions' : kind.value === 'enquiry' ? 'Contact permission' : 'Seasonal booking information'));
+        const termsHeading = kind.value === 'giveaway' ? 'Giveaway rules' : kind.value === 'photo' ? 'Photography / video permissions' : kind.value === 'enquiry' ? 'Contact permission' : 'Seasonal booking information';
+        const termsTitle = node('h4');
+        termsTitle.append(button(termsHeading, () => {
+            if (document.getElementById('builder-preview-dialog').open) document.getElementById('builder-preview-dialog').close();
+            showSection(0);
+            document.getElementById('builder-terms').focus();
+        }));
+        preview.append(termsTitle);
         preview.append(node('p', document.getElementById('builder-terms').value || 'Your rules or information will appear here.', 'builder-preserve'));
         preview.append(node('p', 'Customers confirm they have read and agree to this wording.'));
         if (kind.value==='booking') {
@@ -559,6 +626,8 @@
             const label = setting(item, displayTypes.includes(item.type) ? 'Block title' : 'Question wording', 'label');
             label.control.required = true;
             card.append(label.label);
+            const advanced = node('details', undefined, 'builder-advanced-field');
+            advanced.append(node('summary', 'Advanced field settings'));
             const placement = node('div', undefined, 'builder-placement-controls');
             for (const [key, title, max] of [['row', 'Grid row', 60], ['column', 'Start column', 12], ['width', 'Width (columns)', 12]]) {
                 const positionLabel = node('label', title);
@@ -569,7 +638,7 @@
                 });
                 positionLabel.append(positionInput); placement.append(positionLabel);
             }
-            card.append(placement);
+            advanced.append(placement);
             card.append(selection('Block type', item.type, types, value => {
                 item.type = value;
                 defaults(item,index);
@@ -622,7 +691,7 @@
                     const layoutOptions = node('div', undefined, 'builder-option-settings');
                     layoutOptions.append(selection('Option columns', String(item.option_columns || (['cards','gallery'].includes(item.type) ? 2 : 1)), {'1': 'One column', '2': 'Two columns', '3': 'Three columns'}, value => { item.option_columns = Number(value); changed(); }));
                     layoutOptions.append(selection('Option spacing', item.option_spacing || 'comfortable', {compact: 'Compact', comfortable: 'Comfortable', spacious: 'Spacious'}, value => { item.option_spacing = value; changed(); }));
-                    card.append(layoutOptions);
+                    advanced.append(layoutOptions);
                 }
                 const optionsLabel = node('label', 'Choices (one per line, up to 20)');
                 const options = node('textarea'); options.rows = 4; options.value = (item.options || []).join('\n'); options.required = true;
@@ -670,7 +739,9 @@
                 ruleControls.replaceChildren(ruleEditor(item, 'show_if', index, 'Show this block when…'));
                 if (!display && item.type !== 'calculation') ruleControls.append(ruleEditor(item, 'required_if', index, 'Require an answer when…'));
             };
-            conditionRefreshers.push(refreshCondition); refreshCondition(); card.append(ruleControls);
+            conditionRefreshers.push(refreshCondition); refreshCondition();
+            advanced.append(ruleControls);
+            card.append(advanced);
             const actions = node('div', undefined, 'builder-actions');
             const move = offset => {
                 const layouts = items.map(block => ({...block.layout}));
@@ -678,16 +749,18 @@
                 commitLayouts(layouts, item);
             };
             actions.append(button('Move up', () => move(-1), index === 0), button('Move down', () => move(1), index === items.length - 1));
-            actions.append(button('Duplicate block', () => {
+            const duplicateBlock = button('Duplicate block', () => {
                 let number = 1, label;
                 do { label = `${item.label.slice(0, 130)} (copy ${number++})`; } while (items.some(other => other.label === label));
                 const row = Math.max(0, ...items.map(block => block.layout.row)) + 1;
                 if (row > 60) { gridStatus.textContent = 'Stack blocks or free a row before duplicating.'; return; }
                 const copy = {...JSON.parse(JSON.stringify(item)), label, layout: {...item.layout, row}};
                 items.push(copy); selectedBlock = copy; renderQuestions(items.length - 1); changed();
-            }, items.length >= maxBlocks));
-            actions.append(button('Remove block', () => {
-                if (items.some(other => dependencies(other).includes(item.label)) && !window.confirm('Other blocks use this question in their rules or calculations. Remove the question and its references?')) return;
+            }, items.length >= maxBlocks);
+            duplicateBlock.dataset.blockAction = 'duplicate';
+            const removeBlock = button('Remove block', () => {
+                const referenced = items.some(other => dependencies(other).includes(item.label));
+                if (referenced && !window.confirm('Other blocks use this question in their rules or calculations. Remove the question and its references?')) return;
                 items.forEach(other => {
                     for(const key of ['show_if','required_if']) {
                         const rules=features.rules(other[key]).filter(rule=>rule.field!==item.label);
@@ -696,7 +769,9 @@
                     if(other.calculation) other.calculation.sources=other.calculation.sources.filter(label=>label!==item.label);
                 });
                 items.splice(index, 1); renderQuestions(Math.min(index, items.length - 1)); changed();
-            }));
+            });
+            removeBlock.dataset.blockAction = 'delete';
+            actions.append(duplicateBlock, removeBlock);
             card.append(actions);
             const settings = node('fieldset', undefined, 'builder-block-settings');
             settings.id = `builder-block-settings-${index}`;
@@ -709,6 +784,7 @@
         if (!items.length) questions.append(node('p', 'Choose a question or content type below, then select Add block.'));
         document.getElementById('builder-count').textContent = `${items.length} / ${maxBlocks} blocks`;
         document.getElementById('builder-add').disabled = items.length >= maxBlocks;
+        document.getElementById('builder-canvas-add').disabled = items.length >= maxBlocks || form.dataset.locked === 'yes';
         renderGrid();
         if (focusIndex >= 0) questions.querySelectorAll('.builder-question')[focusIndex]?.querySelector('input').focus();
     }
@@ -731,6 +807,23 @@
         if (items.length >= maxBlocks) return;
         const type=document.getElementById('builder-add-type').value;
         const width=type==='pagebreak'?12:Number(document.getElementById('builder-new-width').value);
+        if (insertionRow !== null) {
+            if (items.some(item => item.layout.row === 60)) {
+                gridStatus.textContent = 'Free the last row before inserting a block.';
+                return;
+            }
+            const row = insertionRow;
+            const index = items.findIndex(item => item.layout.row >= row);
+            for (const item of items) if (item.layout.row >= row) item.layout.row++;
+            const block = {label: '', type, required: false, layout: {row, column: 1, width}};
+            const position = index === -1 ? items.length : index;
+            items.splice(position, 0, block);
+            defaults(block, position);
+            insertionRow = null;
+            insertPosition.hidden = true;
+            renderQuestions(position); changed();
+            return;
+        }
         let row=Math.max(1,...items.map(item=>item.layout.row));
         const lastRow=items.filter(item=>item.layout.row===row);
         let column=Math.max(1,...lastRow.map(item=>item.layout.column+item.layout.width));
@@ -859,28 +952,69 @@
     });
     const tabs = document.getElementById('builder-section-tabs');
     const sections = [...form.children].filter(element => element.tagName === 'FIELDSET');
-    const sectionNames = ['Details', 'Blocks', 'Schedule', 'Receipts', 'Booking tools'];
+    const sectionNames = ['Form details', 'Build', 'Publish', 'Confirmation email', 'Booking tools'];
     const tabButtons = [];
+    const setView = view => {
+        builder.dataset.builderDisplay = view;
+        viewSwitch.querySelectorAll('[data-builder-view]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.builderView === view));
+        });
+    };
     const showSection = index => {
+        setView('edit');
         sections.forEach((section, i) => { section.hidden = i !== index; });
         tabButtons.forEach((tab, i) => { tab.setAttribute('aria-pressed', String(i === index)); });
         document.getElementById('builder-current-section').textContent = sectionNames[index];
     };
     if (visual) {
         tabs.hidden = false; document.getElementById('builder-toolbar').hidden = false;
-        sections.forEach((section, index) => {
+        const publishCheck = document.getElementById('builder-check-from-publish');
+        if (publishCheck) {
+            publishCheck.hidden = false;
+            publishCheck.addEventListener('click', () => document.getElementById('builder-publish-check').click());
+        }
+        if (publishSelected) {
+            publishSelected.hidden = false;
+            publishSelected.addEventListener('click', () => {
+                const original = document.querySelector('[data-workspace-action="Publish"]');
+                if (original && !original.disabled && window.confirm(original.dataset.workspaceConfirm)) original.click();
+            });
+        }
+        viewSwitch.hidden = false;
+        viewSwitch.addEventListener('click', event => {
+            const button = event.target.closest('[data-builder-view]');
+            if (button) setView(button.dataset.builderView);
+        });
+        const canvasAdd = document.getElementById('builder-canvas-add');
+        canvasAdd.hidden = false;
+        canvasAdd.addEventListener('click', () => openFieldPicker());
+        const confirmation = document.getElementById('builder-edit-confirmation');
+        const emailSubject = form.elements.namedItem('email_subject');
+        confirmation.hidden = false;
+        confirmation.addEventListener('click', () => {
+            showSection(sections.indexOf(emailSubject.closest('fieldset')));
+            if (emailSubject.matches(':disabled')) document.getElementById('builder-current-section').scrollIntoView({block: 'nearest'});
+            else emailSubject.focus();
+        });
+        for (const index of [1, 0, 3, 2, 4]) {
+            const section = sections[index];
             section.id = `builder-section-${index}`;
             const tab = button(sectionNames[index], () => showSection(index));
-            tab.setAttribute('aria-controls', section.id); tabButtons.push(tab); tabs.append(tab);
-        });
+            tab.setAttribute('aria-controls', section.id); tabButtons[index] = tab; tabs.append(tab);
+        }
         showSection(items.length ? 1 : 0);
         form.addEventListener('invalid', event => {
             const index = sections.findIndex(section => section.contains(event.target));
-            if (index >= 0) showSection(index);
+            if (index >= 0) {
+                showSection(index);
+                const advanced = event.target.closest('details');
+                if (advanced) advanced.open = true;
+            }
         }, true);
         preview.addEventListener('click',event=>{
+            if (event.target.closest('a,button,input,label,select,textarea') || preview.closest('dialog')) return;
             const block=event.target.closest('[data-preview-index]');
-            if (block) {selectBlock(items[Number(block.dataset.previewIndex)],false);showSection(1);}
+            if (block && form.dataset.locked !== 'yes') {showSection(1);selectBlock(items[Number(block.dataset.previewIndex)]);}
         });
     }
     const templateStatus = document.getElementById('builder-template-status');
@@ -1040,7 +1174,11 @@
                 const fixedKind=node('input');fixedKind.type='hidden';fixedKind.name='kind';fixedKind.value=body.get('kind');kind.value=fixedKind.value;form.append(fixedKind);kind.disabled=true;
                 const location=new URL(window.location.href);location.searchParams.set('edit',data.id);window.history.replaceState(null,'',location);
             }
-            if(state===editSnapshot()){dirty=false;document.getElementById('builder-save-status').textContent='Draft saved';}
+            if(state===editSnapshot()){
+                dirty=false;document.getElementById('builder-save-status').textContent='Draft saved';
+                document.querySelector('[data-workspace-action="Publish"]')?.removeAttribute('disabled');
+                if (publishSelected) publishSelected.disabled = false;
+            }
             autosaveStatus.textContent='Saved at '+new Date(data.saved_at).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',second:'2-digit'})+' UK time';
         } catch(error){autosaveStatus.textContent=error.message || 'Autosave unavailable. Use Save draft.';}
         finally {autosaving=false;if(manualSaveRequested){manualSaveRequested=false;if(autoSaved)form.requestSubmit();}else if(dirty && state!==editSnapshot()){clearTimeout(autosaveTimer);autosaveTimer=setTimeout(autosaveDraft,1800);}}

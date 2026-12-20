@@ -205,6 +205,42 @@ class EventMoodboardTest(unittest.TestCase):
         self.assertIn((root + '/print').encode(), events.data)
         self.assertIn(f'/moodboard/event/{self.event.id}'.encode(), events.data)
 
+    def test_workspace_opens_existing_printable_editors_with_their_options(self):
+        with self.client.session_transaction() as session:
+            session['admin_authenticated'] = True
+        tool = 'event_printables'
+        workspace = self.client.get('/admin/edit', query_string={'tool': tool})
+        self.assertEqual(workspace.status_code, 200)
+        self.assertIn(b'src="/admin/events/printables"', workspace.data)
+        picker = self.client.get('/admin/events/printables', query_string={'event_id': self.event.id})
+        for label in (b'Waiver sign', b'Combined QR sign', b'A4 moodboard sheets', b'Individual moodboard photos'):
+            self.assertIn(label, picker.data)
+        target = f'/admin/events/{self.event.id}/moodboard/print?layout=sign'
+        editor = self.client.get(target)
+        self.assertIn(b'data-editor-workspace-url="/admin/edit?tool=event_printables', editor.data)
+        workspace = self.client.get('/admin/edit', query_string={'tool': tool, 'editor': target})
+        self.assertEqual(workspace.status_code, 200)
+        self.assertIn(f'src="{target}"'.encode(), workspace.data)
+        for target in ('//example.com/admin/print', '/admin/settings', '/admin/events/../settings'):
+            self.assertEqual(self.client.get('/admin/edit', query_string={'tool': tool, 'editor': target}).status_code, 404)
+
+    def test_workspace_moodboard_picker_can_copy_saved_designs(self):
+        with self.client.session_transaction() as session:
+            session['admin_authenticated'] = True
+            session['client_csrf'] = 'editor-token'
+        page = self.client.get('/admin/moodboard/events', query_string={
+            'event_id': self.event.id, 'moodboard_history_id': self.event.id,
+        })
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(f'href="/admin/events/{self.event.id}/moodboard"'.encode(), page.data)
+        self.assertIn(b'name="return_to" value="moodboard_editor"', page.data)
+        response = self.client.post(f'/admin/events/{self.event.id}/moodboard/copy', data={
+            'csrf_token': 'editor-token', 'destination_event_id': self.other.id,
+            'return_to': 'moodboard_editor', 'replace': 'yes',
+        })
+        self.assertEqual(response.location, f'/admin/moodboard/events?moodboard_history_id={self.other.id}#event-moodboard-history')
+        self.assertEqual(self.saved_designs(self.other), ['Butterfly'])
+
     def sign_context(self):
         path = f'/admin/events/{self.event.id}/moodboard/print?layout=sign'
         with patch.object(main, 'render_template', wraps=main.render_template) as render:

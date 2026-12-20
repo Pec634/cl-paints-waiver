@@ -1,6 +1,7 @@
 (async () => {
   'use strict';
   const endpoint=document.getElementById('live-workflow').dataset.api;
+  const saveStatus=document.getElementById('workflow-save-status');
   const feedback=(message)=>{
     const box=document.getElementById('demo-feedback');
     box.hidden=false;box.textContent=message;
@@ -13,16 +14,20 @@
     const received=await response.json();
     if(!response.ok)throw Error(received.error||'The workflow settings could not be saved.');
     csrf=received.csrf;state.rules=received.rules.map(row=>({...row,trigger:row.triggers[0]}));state.live=received.history;
+    return received;
   };
   try {await api();} catch(error){feedback(error.message);return;}
   const save=async(data,onSuccess)=>{
     if(busy)return;
     busy=true;
-    try {await api(data);onSuccess();renderHistory();}
-    catch(error){feedback(error.message);}
+    try {const received=await api(data);onSuccess(received);renderHistory();}
+    catch(error){feedback(error.message);saveStatus.textContent='Changes could not be saved';}
     finally {busy=false;}
   };
   const form=document.getElementById('rule-editor'), list=document.querySelector('.email-rule-list');
+  const markUnsaved=()=>{saveStatus.textContent='Unsaved changes';};
+  form.addEventListener('input',markUnsaved);
+  form.addEventListener('change',markUnsaved);
   const fields=['title','trigger','wait','unit','subject','body'];
   const defaults=Object.fromEntries(fields.map(field=>[field,form.elements[field].value]));
   const label=(field,value)=>Array.from(form.elements[field].options).find(o=>o.value===value)?.textContent||value;
@@ -183,10 +188,12 @@
   const canvas=document.getElementById('workflow-canvas');
   const svg=document.getElementById('workflow-wires');
   const ns='http://www.w3.org/2000/svg';
-  let edges=[], wireFrame, arranging=false, layout={};
+  let edges=[], wireFrame, layout={}, activeStep=null;
   const viewport=document.getElementById('workflow-viewport');
-  const arrangeButton=document.getElementById('workflow-arrange');
   const resetLayout=document.getElementById('workflow-reset-layout');
+  const undoLayout=document.getElementById('workflow-undo');
+  const redoLayout=document.getElementById('workflow-redo');
+  const previousLayouts=[], nextLayouts=[];
   const layoutStatus=document.getElementById('workflow-layout-status');
   const offsets=new WeakMap();
   const paintWires=()=>{
@@ -235,13 +242,18 @@
     if(write){if(x||y)layout[key]=[x,y];else delete layout[key];refreshLayoutControls();}
   };
   const refreshLayoutControls=()=>{
-    viewport.classList.toggle('is-arrange',arranging);
-    viewport.classList.toggle('has-layout',Object.keys(layout).length>0);
-    arrangeButton.setAttribute('aria-pressed',String(arranging));
-    arrangeButton.textContent=arranging?'Done arranging':'Arrange layout';
-    resetLayout.hidden=!arranging&&Object.keys(layout).length===0;
+    resetLayout.hidden=Object.keys(layout).length===0;
     resetLayout.disabled=Object.keys(layout).length===0;
-    document.getElementById('workflow-arrange-help').hidden=!arranging;
+    undoLayout.disabled=previousLayouts.length===0;
+    redoLayout.disabled=nextLayouts.length===0;
+  };
+  const rememberLayout=before=>{
+    if(JSON.stringify(before)===JSON.stringify(layout))return;
+    previousLayouts.push(before);
+    if(previousLayouts.length>50)previousLayouts.shift();
+    nextLayouts.length=0;
+    refreshLayoutControls();
+    markUnsaved();
   };
   const positionLayout=()=>{
     workflow.querySelectorAll('[data-node-key]').forEach(box=>{
@@ -250,13 +262,19 @@
     });
     paintWires();
   };
-  arrangeButton.addEventListener('click',()=>{
-    arranging=!arranging;refreshLayoutControls();positionLayout();
-    layoutStatus.textContent=arranging?'Layout mode on.':'Layout mode off.';
-  });
+  const restoreLayout=(source,destination,message)=>{
+    if(!source.length)return;
+    destination.push(layout);
+    layout=source.pop();
+    refreshLayoutControls();positionLayout();layoutStatus.textContent=message;
+    markUnsaved();
+  };
+  undoLayout.addEventListener('click',()=>restoreLayout(previousLayouts,nextLayouts,'Layout change undone.'));
+  redoLayout.addEventListener('click',()=>restoreLayout(nextLayouts,previousLayouts,'Layout change redone.'));
   resetLayout.addEventListener('click',()=>{
-    layout={};refreshLayoutControls();positionLayout();viewport.scrollLeft=0;
-    layoutStatus.textContent='Default layout restored.';arrangeButton.focus();
+    const before=layout;
+    layout={};rememberLayout(before);positionLayout();viewport.scrollLeft=0;
+    layoutStatus.textContent='Default layout restored.';workflow.querySelector('.workflow-move')?.focus();
   });
   new ResizeObserver(positionLayout).observe(canvas);
   const makeMovable=(box,key,name)=>{
@@ -264,12 +282,14 @@
     const handle=el('button','workflow-move','⠿ Move');handle.type='button';
     handle.setAttribute('aria-label','Move '+name);
     handle.setAttribute('aria-describedby','workflow-arrange-help');
-    box.prepend(handle);
+    const controls=el('div','workflow-node-controls');
+    controls.append(handle);
+    box.prepend(controls);
     let gesture=null;
     handle.addEventListener('pointerdown',event=>{
-      if(!arranging||event.button!==0||!event.isPrimary)return;
+      if(event.button!==0||!event.isPrimary)return;
       const [x,y]=offsets.get(box)??[0,0];
-      gesture={id:event.pointerId,x,y,startX:event.clientX+viewport.scrollLeft,startY:event.clientY+window.scrollY};
+      gesture={id:event.pointerId,x,y,before:{...layout},startX:event.clientX+viewport.scrollLeft,startY:event.clientY+window.scrollY};
       handle.setPointerCapture(event.pointerId);box.classList.add('is-dragged');
     });
     handle.addEventListener('pointermove',event=>{
@@ -280,24 +300,50 @@
     });
     const finish=event=>{
       if(!gesture||gesture.id!==event.pointerId)return;
+      rememberLayout(gesture.before);
       gesture=null;box.classList.remove('is-dragged');layoutStatus.textContent=name+' moved.';paintWires();
     };
     for(const name of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(name,finish);
     handle.addEventListener('keydown',event=>{
       const delta={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[event.key];
-      if(!arranging||(!delta&&event.key!=='Home'))return;
+      if(!delta&&event.key!=='Home')return;
       event.preventDefault();const [x,y]=offsets.get(box)??[0,0];
+      const before={...layout};
       locate(box,key,delta?x+delta[0]:0,delta?y+delta[1]:0,true);
+      rememberLayout(before);
       layoutStatus.textContent=name+(delta?' moved.':' reset.');paintWires();
     });
   };
+  const deleteStepButton=(name,message,remove)=>{
+    const button=el('button','workflow-step-delete','Delete');
+    button.type='button';
+    button.setAttribute('aria-label','Delete '+name);
+    button.addEventListener('click',()=>{if(window.confirm(message))remove();});
+    return button;
+  };
+  const selectStep=(key,target)=>{
+    activeStep=key;
+    workflow.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');
+    workflow.querySelector('[data-node-key="'+key+'"] .workflow-step-edit')?.setAttribute('aria-current','true');
+    const settings=target.closest('.workflow-settings');
+    if(settings)settings.open=true;
+    (target.disabled?settings?.querySelector('summary'):target)?.focus();
+  };
+  let reportingInvalid=false;
+  form.addEventListener('invalid',event=>{
+    if(reportingInvalid)return;
+    reportingInvalid=true;
+    queueMicrotask(()=>{reportingInvalid=false;});
+    const settings=event.target.closest('.workflow-settings');
+    if(settings)settings.open=true;
+  },true);
   const drawWorkflow=()=>{
     const ids=selected(), relation=logic(), {wait,unit}=currentTime();
     const noDelay=wait!==''&&Number(wait)===0, hasDelay=Number(wait)>0;
     const time=hasDelay?wait+' '+(Number(wait)===1?unit.slice(0,-1):unit):'';
     const dateStart=relation==='and'?'the last selected event':relation==='or'?'each matching event':'the trigger';
     workflow.replaceChildren();edges=[];
-    const node=(tag,name,detail,target,kind,key=kind)=>{
+    const node=(tag,name,detail,target,kind,key=kind,deleteButton=null)=>{
       const box=el('div','workflow-node');
       box.dataset.kind=kind;
       if(result){
@@ -309,22 +355,39 @@
       heading.type='button';
       if(target){
         heading.title='Edit '+tag.toLowerCase();
-        heading.addEventListener('click',()=>{target.scrollIntoView({block:'center'});target.focus({preventScroll:true});});
+        if(key===activeStep)heading.setAttribute('aria-current','true');
+        heading.addEventListener('click',()=>selectStep(key,target));
       }
       box.append(el('span','workflow-kicker',tag),heading);
       if(detail)box.append(el('p','workflow-detail',detail));
-      makeMovable(box,key,name);return box;
+      makeMovable(box,key,name);
+      if(deleteButton)box.querySelector('.workflow-node-controls').append(deleteButton);
+      return box;
     };
     const triggers=el('div','workflow-trigger-row');
     const triggerInputs=[trigger,...extras.querySelectorAll('select')];
+    const deleteTriggerButton=(id,index)=>{
+      const name=label('trigger',id);
+      const control=index===0?document.getElementById('delete-first-trigger'):
+        triggerInputs[index].closest('.extra-trigger-row').querySelector('button');
+      return deleteStepButton(name,'Delete the trigger “'+name+'” from this rule?',()=>{
+        trigger.closest('.workflow-settings').open=true;
+        control.click();
+      });
+    };
     let eventNodes;
     if(ids.length>3){
       const grouped=node('Triggers',ids.length+' selected events','',trigger,'start');
       const labels=el('ul','workflow-checks');
-      ids.forEach(id=>labels.append(el('li','',label('trigger',id))));
+      ids.forEach((id,index)=>{
+        const item=el('li','',label('trigger',id));
+        item.append(deleteTriggerButton(id,index));
+        labels.append(item);
+      });
       grouped.append(labels);eventNodes=[grouped];
     } else {
-      eventNodes=ids.map((id,i)=>node('Trigger '+(ids.length>1?i+1:''),label('trigger',id),'',triggerInputs[i],'start','trigger-'+id));
+      eventNodes=ids.map((id,i)=>node('Trigger '+(ids.length>1?i+1:''),label('trigger',id),'',triggerInputs[i],
+        'start','trigger-'+id,ids.length>1?deleteTriggerButton(id,i):null));
     }
     triggers.append(...eventNodes);
     workflow.append(triggers);
@@ -337,12 +400,15 @@
     }
     const timing=node('Timing',noDelay?'Instant (no delay)':hasDelay?'Wait '+time:'Set a delay',
       noDelay?'Run the checks as soon as '+dateStart+' happens.'
-      :hasDelay?'The wait starts when '+dateStart+' happens.':'Choose when the checks should run.',preset,'time');
+      :hasDelay?'The wait starts when '+dateStart+' happens.':'Choose when the checks should run.',preset,'time','time',
+      hasDelay?deleteStepButton('delay','Remove the delay? The rule will run its checks immediately.',()=>{
+        preset.value='now';preset.dispatchEvent(new Event('change'));selectStep('time',preset);
+      }):null);
     if(hasDelay&&unit==='weeks')timing.append(el('small','workflow-timing-note','1 week = 7 days.'));
     if(hasDelay&&unit==='months')timing.append(el('small','workflow-timing-note','Calendar months, not blocks of 30 days.'));
     workflow.append(timing);previous.forEach(box=>edges.push([box,timing]));
     const checks=node('Decision','Are the send conditions met?','Check that a customer email address is available.',
-      ids.length>1?checkTrigger:container.querySelector('input')??form.elements.subject,'check');
+      ids.length>1?checkTrigger:document.querySelector('#workflow-condition-settings summary'),'check');
     const checksList=el('ul','workflow-checks');
     for(const id of ids){
       const names=(id===active?currentConditions():perTrigger[id]??defaultConditions[id]).map(key=>conditions[key]);
@@ -353,7 +419,7 @@
     const branches=el('div','workflow-branches');
     const send=node('Yes','Send email','All checks pass.',form.elements.subject,'send');
     const skip=node('No','Skip email','A check fails or there’s no email address.',
-      ids.length>1?checkTrigger:container.querySelector('input')??form.elements.subject,'skip');
+      ids.length>1?checkTrigger:document.querySelector('#workflow-condition-settings summary'),'skip');
     branches.append(send,skip);workflow.append(branches);
     edges.push([checks,send,'yes'],[checks,skip,'no']);
     refreshLayoutControls();positionLayout();
@@ -427,19 +493,23 @@
     const remove=el('button','btn','Delete trigger');remove.type='button';
     wrapper.append(select);row.append(wrapper,remove);extras.append(row);
     select.addEventListener('change',()=>{rememberChecks();syncTriggers(select.value);});
-    remove.addEventListener('click',()=>{rememberChecks();row.remove();syncTriggers();addTrigger.focus();});
+    remove.addEventListener('click',()=>{rememberChecks();row.remove();syncTriggers();markUnsaved();addTrigger.focus();});
     return select;
   };
   document.getElementById('delete-first-trigger').addEventListener('click',()=>{
     const next=extras.querySelector('.extra-trigger-row');if(!next)return;
     rememberChecks();const promoted=next.querySelector('select').value;
-    next.remove();trigger.value=promoted;syncTriggers(promoted);trigger.focus();
+    next.remove();trigger.value=promoted;syncTriggers(promoted);markUnsaved();trigger.focus();
   });
   mode.addEventListener('change',()=>{rememberChecks();syncTriggers();});
   addTrigger.addEventListener('click',()=>{
     const next=eventIds.find(id=>!selected().includes(id));
     if(!next)return;
-    rememberChecks();const select=addRow(next);syncTriggers(next);select.focus();
+    rememberChecks();const select=addRow(next);syncTriggers(next);markUnsaved();select.focus();
+  });
+  document.getElementById('workflow-add-trigger').addEventListener('click',()=>{
+    trigger.closest('.workflow-settings').open=true;
+    if(addTrigger.disabled)trigger.focus();else addTrigger.click();
   });
   checkTrigger.addEventListener('change',()=>{rememberChecks();active=checkTrigger.value;showOptions();});
   const normalise=rule=>{
@@ -454,7 +524,11 @@
   const fill=(rule)=>{
     rule=normalise(rule);
     editing=rule?.id??null;
-    layout=structuredClone(rule?.layout??{});arranging=false;
+    activeStep=null;
+    trigger.closest('.workflow-settings').open=true;
+    layout=structuredClone(rule?.layout??{});
+    previousLayouts.length=0;
+    nextLayouts.length=0;
     for(const field of fields)form.elements[field].value=(rule??defaults)[field];
     if(rule)setTiming(rule);else {preset.value='now';syncTiming();}
     form.querySelector('h3').textContent=rule?'Edit rule':'Add a rule';
@@ -464,6 +538,7 @@
     for(const id of (rule?.triggers??[]).slice(1))addRow(id);
     perTrigger=rule?.checks?structuredClone(rule.checks):rule?{[rule.trigger]:rule.conditions??defaultConditions[rule.trigger]}:{};
     syncTriggers(rule?.trigger);
+    saveStatus.textContent=rule?(rule.enabled?'Active email rule':'Paused email rule'):'New workflow draft';
   };
   trigger.addEventListener('change',()=>{rememberChecks();syncTriggers(trigger.value);});
   preset.addEventListener('change',()=>{clearResult();syncTiming();refreshSummary();document.querySelector('.email-rule-preview')?.remove();});
@@ -516,6 +591,7 @@
         if(!rule.enabled && !confirm('Enable this rule for new customer activity? It may send real emails.'))return;
         save({id:rule.id,action:rule.enabled?'pause':'enable'},()=>{
           draw();warnOverlaps();feedback(rule.enabled?'Rule paused.':'Rule enabled for new activity.');
+          if(editing===rule.id)saveStatus.textContent=rule.enabled?'Paused email rule':'Active email rule';
         });
       });
       button('Delete rule',()=>{
@@ -585,7 +661,12 @@
     verdict.dataset.state=status;verdict.hidden=false;
     verdict.textContent=states[status]+' (test)'+(due?' · '+due:'')+' · '+reason;
   };
-  document.getElementById('run-rule-test').addEventListener('click',runTest);
+  document.getElementById('run-rule-test').addEventListener('click',event=>{
+    const settings=event.currentTarget.closest('.workflow-settings');
+    if(settings)settings.open=true;
+    runTest();
+    verdict.scrollIntoView({block:'nearest'});
+  });
   form.addEventListener('submit',(e)=>{
     e.preventDefault();
     const draft=draftRule();
@@ -597,10 +678,13 @@
       preview.append(el('h4','','Sample email (not sent)'),el('strong','',expand(draft.subject)),el('p','',expand(draft.body)));
       form.append(preview);preview.scrollIntoView({block:'nearest'});return;
     }
-    save({...draft,action:'save',id:editing},()=>{
-      draw();fill(null);feedback('Workflow saved. A new rule remains paused until you enable it.');
+    if(state.rules.some(rule=>rule.id===editing&&rule.enabled)&&!confirm('Save changes to this active rule? They apply to future customer activity.'))return;
+    save({...draft,action:'save',id:editing},({saved_id})=>{
+      const saved=state.rules.find(rule=>rule.id===saved_id);
+      draw();fill(saved??null);feedback('Workflow saved. A new rule remains paused until you enable it.');
     });
   });
-  syncTriggers();
+  const requestedRule=state.rules.find(rule=>String(rule.id)===new URLSearchParams(location.search).get('edit'));
+  if(requestedRule)fill(requestedRule);else syncTriggers();
   draw();renderHistory();
 })();

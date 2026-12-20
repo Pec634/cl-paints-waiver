@@ -7,18 +7,42 @@
 {% include '_communications_nav.html' %}
 <p><a href="{{ url_for('communications_automated_emails') }}">Back to automatic email settings</a></p>
 <p id="demo-feedback" role="status" hidden></p>
+<p id="workflow-save-status" data-workspace-status role="status">New workflow draft</p>
 <div id="live-workflow" data-api="{{ url_for('workflow_email_data') }}">
 <section class="panel email-config-section" id="custom">
-  <div class="email-section-heading"><div><h2>Your custom rules</h2><p>Choose what starts the rule, when the email goes out, and any checks to make before sending.</p></div><a class="btn" href="#rule-editor">Add rule</a></div>
+  <div class="workflow-builder">
+  <aside class="workflow-rules" aria-label="Saved rules">
+  <div class="email-section-heading"><h2>Saved rules</h2><a class="btn" href="#rule-editor">New rule</a></div>
   <div class="email-rule-list">
     <p>No custom rules yet. New rules start paused so you can review them before enabling.</p>
   </div>
+  </aside>
+    <section class="workflow" id="workflow-diagram" aria-labelledby="workflow-heading">
+      <header class="workflow-top">
+        <div><h4 id="workflow-heading">Workflow diagram</h4><p>Follows your rule as you edit. Tap a box to jump to its settings.</p></div>
+      </header>
+      <div class="workflow-tools">
+        <button type="button" class="btn primary" id="workflow-add-trigger">Add trigger</button>
+        <button type="button" class="btn" id="workflow-undo" aria-label="Undo layout change" disabled>Undo</button>
+        <button type="button" class="btn" id="workflow-redo" aria-label="Redo layout change" disabled>Redo</button>
+        <button type="button" class="btn" id="workflow-reset-layout" hidden>Reset layout</button>
+      </div>
+      <p id="workflow-arrange-help">Drag a Move handle, or focus it and use the arrow keys.</p>
+      <span id="workflow-layout-status" class="workflow-sr-only" role="status"></span>
+      <div class="workflow-viewport" id="workflow-viewport">
+      <div class="workflow-canvas" id="workflow-canvas">
+        <svg class="workflow-wires" id="workflow-wires" aria-hidden="true"></svg>
+        <div class="workflow-map" id="workflow-steps" role="group" aria-label="Trigger, delay, checks and outcomes"></div>
+      </div></div>
+    </section>
   <form method="post" class="client-form email-rule-editor" id="rule-editor">
     <h3>Add a rule</h3>
-    <a class="workflow-jump" href="#workflow-diagram">View workflow diagram ↓</a>
+    <a class="workflow-jump" href="#workflow-diagram">View workflow diagram</a>
 
     <label>Rule name <input name="title" value="" maxlength="100" required placeholder="e.g. Website enquiry follow-up"></label>
-    <fieldset class="trigger-builder">
+    <details class="workflow-settings" name="workflow-settings" open>
+      <summary>Triggers</summary>
+      <fieldset class="trigger-builder">
       <legend>When to trigger</legend>
       <div class="trigger-intro">
         <p>Use When for one event. Add another trigger to choose OR or AND.</p>
@@ -82,6 +106,10 @@
       <p class="email-help" id="multiple-note" hidden></p>
       <p class="email-help">Rules receive only the customer name, email and reference. Dates of birth, health notes, signatures and photos aren’t available.</p>
       <p id="sale-note" class="email-help" hidden>Applies after a paid till sale, not a held basket. This does not replace or change your normal receipt email.</p>
+      </fieldset>
+    </details>
+    <details class="workflow-settings" name="workflow-settings">
+      <summary>Timing</summary>
       <label>When should the email go out?
         <select name="timing" aria-controls="custom-timing">
           <option value="now">Instant (no delay)</option>
@@ -97,13 +125,18 @@
         <label>How long to wait <input name="wait" type="number" inputmode="numeric" min="1" max="2160" step="1" value="1" required disabled></label>
         <label>Measure the wait in <select name="unit" disabled><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days" selected>Days</option><option value="weeks">Weeks</option><option value="months">Months</option></select></label>
       </div>
+    </details>
+    <details class="workflow-settings" name="workflow-settings" id="workflow-condition-settings">
+      <summary>Send conditions</summary>
       <div class="trigger-subgroup">
         <label id="check-trigger-label" hidden>Choose a trigger to set its checks and test it <select id="check-trigger"></select></label>
         <strong>Only send if all of these are true</strong>
         <div class="email-switches" id="trigger-conditions"></div>
         <p id="trigger-summary" class="trigger-summary" aria-live="polite"></p>
       </div>
-    </fieldset>
+    </details>
+    <details class="workflow-settings" name="workflow-settings">
+    <summary>Email content</summary>
     <label>Email subject <input name="subject" value="An update on your CL Paints request" maxlength="180" required></label>
     <label>Email message <textarea name="body" rows="6" maxlength="3000" required>Hello {name},
 
@@ -111,9 +144,11 @@ We’re still reviewing your request ({reference}). We’ll be in touch as soon 
 
 CL Paints</textarea></label>
     <p class="email-help">Use <code>{name}</code> and <code>{reference}</code> to personalise the message. These rules are for service messages, not promotions. Pausing cancels unsent emails; enabling applies to new activity only.</p>
+    </details>
     <p id="rule-overlap" class="rule-overlap" role="status" hidden></p>
+    <details class="workflow-settings" name="workflow-settings">
+    <summary>Test this rule</summary>
     <div class="trigger-test" id="test-rule">
-      <h4>Test this rule without sending</h4>
       <div class="email-two-column">
         <label>Sample trigger date and time (UK)
           <input type="datetime-local" id="test-start" aria-describedby="test-date-help">
@@ -134,29 +169,13 @@ CL Paints</textarea></label>
       </fieldset>
       <label>Test with a sample scenario <select name="scenario" id="trigger-scenario"></select></label>
       <small>Choose the state of the record at send time. This test uses sample data only.</small>
-      <div class="actions"><button class="btn" type="button" id="run-rule-test">Run test</button> <a href="#rule-history">View test history</a></div>
+      <div class="actions"><button class="btn" type="button" id="run-rule-test" data-workspace-action="Test">Run test</button> <a href="#rule-history">View test history</a></div>
       <p id="test-verdict" class="test-verdict" role="status" hidden></p>
     </div>
-    <section class="workflow" id="workflow-diagram" aria-labelledby="workflow-heading">
-      <header class="workflow-top">
-        <div><h4 id="workflow-heading">Workflow diagram</h4><p>Follows your rule as you edit. Tap a box to jump to its settings.</p></div>
-        <span class="workflow-badge">Rule map</span>
-      </header>
-      <div class="workflow-tools">
-        <button type="button" class="btn" id="workflow-arrange" aria-pressed="false" aria-controls="workflow-canvas">Arrange layout</button>
-        <button type="button" class="btn" id="workflow-reset-layout" hidden>Reset layout</button>
-      </div>
-      <p id="workflow-arrange-help" hidden>Drag a Move handle, or focus it and use the arrow keys. Swipe the grid sideways if you need more room. Moving boxes doesn’t change the rule.</p>
-      <span id="workflow-layout-status" class="workflow-sr-only" role="status"></span>
-      <div class="workflow-viewport" id="workflow-viewport">
-      <div class="workflow-canvas" id="workflow-canvas">
-        <svg class="workflow-wires" id="workflow-wires" aria-hidden="true"></svg>
-        <div class="workflow-map" id="workflow-steps" role="group" aria-label="Trigger, delay, checks and outcomes"></div>
-      </div></div>
-    </section>
-    <div class="actions"><button class="btn" name="action" value="preview">Preview email</button><button class="btn primary" name="action" value="save">Save paused rule</button></div>
-
+    </details>
+    <div class="actions"><button class="btn" name="action" value="preview" data-workspace-action="Preview">Preview email</button><button class="btn primary" name="action" value="save" data-workspace-action="Save rule">Save paused rule</button></div>
   </form>
+  </div>
 </section>
 <section class="panel email-config-section" id="rule-history">
   <h2>Sending history</h2>

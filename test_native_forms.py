@@ -17,6 +17,71 @@ class NativeFormsTest(unittest.TestCase):
 
     def tearDown(self):self.fixture.tearDown()
 
+    def test_editor_workspace_keeps_navigation_and_existing_permissions(self):
+        workspace = self.admin.get('/admin/edit')
+        self.assertEqual(workspace.status_code, 200)
+        for tool, path in (
+            ('native_forms_admin', '/admin/native-forms'),
+            ('workflow_email_page', '/admin/communications/workflow-editor'),
+            ('pos_receipt_template', '/admin/communications/templates/till-receipt'),
+            ('event_printables', '/admin/events/printables'),
+            ('event_moodboard_editor', '/admin/moodboard/events'),
+            ('admin_moodboard', '/admin/moodboard'),
+        ):
+            tab_url = f'/admin/edit?tool={tool}'
+            self.assertIn(f'href="{tab_url}"'.encode(), workspace.data)
+            tab = self.admin.get(tab_url)
+            self.assertEqual(tab.status_code, 200, tool)
+            self.assertIn(b'id="editor-workspace-frame"', tab.data)
+            self.assertIn(f'src="{path}"'.encode(), tab.data)
+            page = self.admin.get(path)
+            self.assertEqual(page.status_code, 200, path)
+            self.assertIn(b'aria-label="Editor workspace areas"', page.data)
+
+        for tool in ('admin_events', 'admin_bookings', 'admin_website_builder', 'creates_admin', 'admin_settings', 'staff_reports'):
+            self.assertNotIn(f'href="/admin/edit?tool={tool}"'.encode(), workspace.data)
+            self.assertEqual(self.admin.get('/admin/edit', query_string={'tool': tool}).status_code, 404)
+        self.assertNotIn(b'data-editor-workspace-url', self.admin.get('/admin/settings').data)
+
+        staff = main.pos_staff_models[0](username='form-editor', name='Form editor', password_hash='unused',
+                                       role='cashier', permissions_json=json.dumps(['forms']))
+        main.db.session.add(staff)
+        main.db.session.commit()
+        browser = main.app.test_client()
+        now = datetime.utcnow().timestamp()
+        with browser.session_transaction() as state:
+            state.update(pos_staff_id=staff.id, pos_last_activity=now, pos_signed_in_at=now)
+        workspace = browser.get('/admin/edit')
+        self.assertEqual(workspace.status_code, 200)
+        self.assertIn(b'href="/admin/edit?tool=native_forms_admin"', workspace.data)
+        self.assertNotIn(b'href="/admin/edit?tool=workflow_email_page"', workspace.data)
+        self.assertEqual(browser.get('/admin/edit?tool=workflow_email_page').status_code, 404)
+        self.assertEqual(browser.get('/admin/communications/workflow-editor').status_code, 403)
+        self.assertEqual(browser.post('/admin/communications/workflow-data', json={}).status_code, 403)
+
+    def test_editor_search_finds_records_and_filters_them_by_permission(self):
+        form = self.create('giveaway')
+        form.title = 'Summer giveaway entry'
+        main.db.session.add(main.Event(name='Summer fair', status='Open'))
+        main.db.session.add(main.workflow_email_models[0](title='Summer reminder', subject='Reminder', body='Hello', config={}))
+        main.db.session.commit()
+        admin_hits = self.admin.get('/admin/edit/search?q=summer').json['results']
+        self.assertIn('Summer giveaway entry', [hit['label'] for hit in admin_hits])
+        self.assertIn('Summer reminder', [hit['label'] for hit in admin_hits])
+        self.assertIn('Event printables', [hit['detail'] for hit in admin_hits])
+        for hit in admin_hits:
+            self.assertEqual(self.admin.get(hit['url']).status_code, 200, hit)
+        staff = main.pos_staff_models[0](username='form-searcher', name='Form searcher', password_hash='unused',
+                                       role='cashier', permissions_json=json.dumps(['forms']))
+        main.db.session.add(staff)
+        main.db.session.commit()
+        browser = main.app.test_client()
+        now = datetime.utcnow().timestamp()
+        with browser.session_transaction() as state:
+            state.update(pos_staff_id=staff.id, pos_last_activity=now, pos_signed_in_at=now)
+        hits = browser.get('/admin/edit/search?q=summer').json['results']
+        self.assertEqual([hit['label'] for hit in hits], ['Summer giveaway entry'])
+
     def create(self,kind,fields=None):
         form=Form(kind=kind,title='Test '+kind,terms='Actual consent or entry rules',enabled=True,
             fields_json=json.dumps(fields or []))

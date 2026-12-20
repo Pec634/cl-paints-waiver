@@ -4,7 +4,7 @@
 <label class="booking-field"><span>{{ label }}</span><input type="{{ type }}" name="{{ name }}" value="{{ settings[name] }}" {% if minimum != '' %}min="{{ minimum }}"{% endif %} {% if maximum != '' %}max="{{ maximum }}"{% endif %} {% if step %}step="{{ step }}"{% endif %} {% if type == 'number' %}required{% endif %} {% if type in ['text', 'email', 'url'] %}maxlength="255"{% endif %}></label>
 {% endmacro %}
 {% block body %}
-<div class="admin">{% include '_admin_sidebar.html' %}<main class="settings-main" data-settings-section="{{ request.form.get('section', '') }}">
+<div class="admin">{% include '_admin_sidebar.html' %}<main class="settings-main" data-settings-section="{{ request.form.get('section', '') }}">{% include '_editor_workspace_nav.html' %}
 {% if active_tab == 'email' %}{% include '_communications_nav.html' %}{% else %}<header class="top"><div><small>CL PAINTS MANAGEMENT SYSTEM</small><h1>Settings</h1><p>Manage your business details, booking rules and admin account.</p></div></header>{% endif %}
 {% for category, message in get_flashed_messages(with_categories=true) %}<p class="{{ 'booking-admin-error' if category == 'error' else 'booking-admin-notice' }}" role="status">{{ message }}</p>{% endfor %}
 {% if active_tab == 'general' %}<p class="report-note">Pricing changes apply to new booking requests. Existing bookings keep their saved event estimates and travel rules. Service credentials remain in your server configuration.</p>{% endif %}

@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}QR analytics | CL Paints{% endblock %}
 {% block body %}
-<div class="admin">{% include '_admin_sidebar.html' %}<main class="reports-main">
+<div class="admin">{% include '_admin_sidebar.html' %}<main class="reports-main">{% include '_editor_workspace_nav.html' %}
 <header class="top"><div><h1>QR code analytics</h1><p>See how often your tracked QR links are opened.</p></div><a class="btn" href="{{ url_for('admin_reports') }}">Business reports</a><a class="btn primary" href="{{ url_for('admin_settings') }}#qr-heading">Create QR code</a></header>
 {% for category, message in get_flashed_messages(with_categories=true) %}<p class="{{ 'booking-admin-error' if category == 'error' else 'booking-admin-notice' }}" role="status">{{ message }}</p>{% endfor %}
 <form method="get" class="panel client-form" data-report-preferences><div class="booking-fields"><label>Start date<input type="date" name="start" value="{{ start.isoformat() }}" required></label><label>End date<input type="date" name="end" value="{{ end.isoformat() }}" required></label><label>Search QR codes<input type="search" name="q" value="{{ query }}" maxlength="120" placeholder="Name, campaign or destination"></label><label>Show<select name="state">{% for value, label in [('active','Active codes'),('archived','Archived codes'),('all','All codes')] %}<option value="{{ value }}" {% if state == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></div><button class="btn primary">Apply filters</button></form>

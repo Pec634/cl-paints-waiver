@@ -89,7 +89,7 @@ class PosAccess:
     def authorize(self):
         denied=self.authorize_session()
         if denied is not None:return denied
-        if request.endpoint in ('staff_portal_home','pos_staff_logout'):return None
+        if request.endpoint in ('staff_portal_home','pos_staff_logout','editor_workspace','editor_workspace_search','event_printables'):return None
         if not self.allowed(request.endpoint):abort(403,'Your administrator has not enabled this area for your staff account.')
         if request.endpoint=='communications_templates' and request.method=='POST' and request.form.get('section') not in {
                 'notifications','email_bookings','email_booking_added','email_rewards','email_portal_enquiry','email_website_enquiry','email_design'}:

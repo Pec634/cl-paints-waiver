@@ -10,7 +10,7 @@ Event Moodboard | CL Paints
 
     {% include '_admin_sidebar.html' %}
 
-    <main>
+    <main>{% include '_editor_workspace_nav.html' %}
 
         <div class="top">
 
@@ -23,8 +23,8 @@ Event Moodboard | CL Paints
                 </p>
             </div>
 
-            <a class="btn" href="/admin/events">
-                Back to Events
+            <a class="btn" href="{{ url_for('event_moodboard_editor', event_id=event.id, view='archived' if event.status == 'Archived' else none) }}">
+                Event moodboards
             </a>
 
         </div>
@@ -36,7 +36,8 @@ Event Moodboard | CL Paints
             <div class="paint-actions">
                 <a class="btn" href="{{ url_for('event_moodboard', event_id=event.id) }}" target="_blank" rel="noopener">Preview event moodboard</a>
                 <a class="btn" href="{{ url_for('admin_event_moodboard_qr', event_id=event.id) }}" download="moodboard-event-{{ event.id }}.svg">Download QR code</a>
-                <a class="btn" href="{{ url_for('admin_event_moodboard_print', event_id=event.id) }}">Edit &amp; print A4 moodboard sheets</a>
+                {% set printable_editor = workspace_link('admin_event_moodboard_print', event_id=event.id) if workspace_link is defined else none %}
+                <a class="btn" href="{{ printable_editor or url_for('admin_event_moodboard_print', event_id=event.id) }}" {% if printable_editor %}data-workspace-related{% endif %}>Edit &amp; print A4 moodboard sheets</a>
                 <a class="btn" href="{{ url_for('admin_event_moodboard_print', event_id=event.id, layout='photos') }}">Print individual 7 × 5 photos</a>
                 <a class="btn" href="{{ url_for('admin_moodboard_orders', event_id=event.id) }}">Moodboard payments</a>
             </div>
@@ -63,7 +64,9 @@ Event Moodboard | CL Paints
                 <form
                     method="post"
                     action="/admin/events/{{ event.id }}/moodboard"
+                    data-workspace-draft
                 >
+                    <p data-workspace-status role="status">Saved event designs</p>
 
                     {% for design_type, group_title in [("large", "Large Paints"), ("small", "Small Paints")] %}
                     <section class="moodboard-category" aria-labelledby="event-{{ design_type }}-heading">
@@ -109,6 +112,8 @@ Event Moodboard | CL Paints
                         <button
                             class="btn"
                             type="submit"
+                            data-workspace-action="Save moodboard"
+                            data-workspace-confirm="Update the designs shown on this event’s public moodboard?"
                         >
                             Save Moodboard
                         </button>

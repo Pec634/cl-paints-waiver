@@ -1,0 +1,19 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Event moodboards | CL Paints{% endblock %}
+{% block content %}
+<h1>Event moodboards</h1>
+<div class="printable-workspace">
+    {% with event_picker_label = 'Show moodboard' %}{% include '_event_editor_picker.html' %}{% endwith %}
+    <section class="panel" aria-labelledby="moodboard-selection-title">
+        <h2 id="moodboard-selection-title">{{ event.name if event else 'Choose an event' }}</h2>
+        {% if event %}
+        <a class="btn primary" href="{{ url_for('admin_event_moodboard', event_id=event.id) }}">Edit event designs</a>
+        {% set printables = workspace_link('event_printables', event_id=event.id, view='archived' if archived else none) %}
+        {% if printables %}<a class="btn" href="{{ printables }}" data-workspace-related>Event printables</a>{% endif %}
+        {% else %}<p>Select an event to edit its moodboard.</p>{% endif %}
+    </section>
+</div>
+{% with moodboard_history_endpoint = 'event_moodboard_editor', archived_view = archived %}
+    {% include '_event_moodboard_history.html' %}
+{% endwith %}
+{% endblock %}

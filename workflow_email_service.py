@@ -225,13 +225,13 @@ def register(app,db,models,registry,settings,send,admin_required):
                     Thread(target=work,daemon=True,name='workflow-email').start()
                     started=True
 
-    def status_data():
+    def status_data(saved_id=None):
         rules=[dict(id=row.id,title=row.title,subject=row.subject,body=row.body,enabled=row.enabled,**row.config)
                for row in Rule.query.filter_by(archived=False).order_by(Rule.id.desc())]
         jobs=db.session.query(Run,Rule,Signal).join(Rule,Rule.id==Run.rule_id).join(Signal,Signal.id==Run.event_id)
         history=[dict(rule=rule.title,trigger=signal.trigger,due=run.due_at.isoformat()+'Z',status=run.status,reason=run.reason)
                  for run,rule,signal in jobs.order_by(Run.id.desc()).limit(50)]
-        result=jsonify(rules=rules,history=history,csrf=session.setdefault('workflow_email_csrf',token_urlsafe(32)))
+        result=jsonify(rules=rules,history=history,saved_id=saved_id,csrf=session.setdefault('workflow_email_csrf',token_urlsafe(32)))
         result.headers['Cache-Control']='private, no-store'
         return result
 
@@ -267,7 +267,8 @@ def register(app,db,models,registry,settings,send,admin_required):
             if not rule:
                 if Rule.query.filter_by(archived=False).count()>=50:
                     return jsonify(error='Delete an unused workflow before creating another.'),400
-                db.session.add(Rule(**content,config=config,enabled=False))
+                rule=Rule(**content,config=config,enabled=False)
+                db.session.add(rule)
             else:
                 rule.config=config
                 for key,value in content.items(): setattr(rule,key,value)
@@ -282,8 +283,8 @@ def register(app,db,models,registry,settings,send,admin_required):
                 rule.archived=action=='delete'
                 if action=='restore': rule.active_since=None
         else: abort(400)
-        if rule and (action=='save' or action in ('pause','delete')):
+        if rule and rule.id is not None and action in ('save','pause','delete'):
             Run.query.filter(Run.rule_id==rule.id,Run.status.in_(('waiting','failed'))).update(
                 {'status':'cancelled','reason':'Rule paused, deleted or edited.'},synchronize_session=False)
         db.session.commit()
-        return status_data()
+        return status_data(rule.id if action=='save' else None)

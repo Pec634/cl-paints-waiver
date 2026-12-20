@@ -19,7 +19,7 @@
     <button type="submit" class="btn primary" name="action" value="switches">Save on/off settings</button>
   </form>
 </section>
-<p><a class="btn primary" href="{{ url_for('workflow_email_page') }}">Open the workflow editor</a></p>
+<p><a class="btn primary" href="{{ url_for('workflow_email_page') }}#rule-editor">Build a rule with the workflow diagram</a></p>
 <section class="panel email-config-section" id="custom">
   <div class="email-section-heading"><div><h2>Your custom rules</h2><p>Send emails about new customer requests. Rules never run on older requests or replace your existing replies unless you turn those off.</p></div><a class="btn" href="{{ url_for('communications_automated_emails') }}#rule-editor">Add rule</a></div>
   <div class="email-rule-list">
@@ -36,8 +36,9 @@
       </article>
     {% else %}<p>No custom rules yet. New rules start paused so you can review them before enabling.</p>{% endfor %}
   </div>
-  <form method="post" action="{{ url_for('communications_automated_emails', edit=editing.id if editing else none) }}#rule-editor" class="client-form email-rule-editor" id="rule-editor">
+  <form method="post" action="{{ url_for('communications_automated_emails', edit=editing.id if editing else none) }}#rule-editor" class="client-form email-rule-editor" id="rule-editor" data-workspace-draft>
     <h3>{{ 'Edit rule' if editing else 'Add a rule' }}</h3>
+    <p data-workspace-status role="status">{{ ('Active email rule' if editing.enabled else 'Paused email rule') if editing else 'New rule draft' }}</p>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <label>Rule name <input name="title" value="{{ form.title }}" maxlength="100" required placeholder="e.g. Website enquiry follow-up"></label>
     <div class="email-two-column">
@@ -47,7 +48,7 @@
     <label>Email subject <input name="subject" value="{{ form.subject }}" maxlength="180" required></label>
     <label>Email message <textarea name="body" rows="6" maxlength="3000" required>{{ form.body }}</textarea></label>
     <p class="email-help">Use {% raw %}<code>{name}</code> and <code>{reference}</code>{% endraw %} to personalise the message. These rules are for service messages, not promotions. Pausing cancels unsent emails; enabling applies to new requests only.</p>
-    <div class="actions"><button class="btn" name="action" value="preview">Preview email</button><button class="btn primary" name="action" value="save">{{ 'Save changes' if editing else 'Save paused rule' }}</button>{% if editing %}<a class="btn" href="{{ url_for('communications_automated_emails') }}#rule-editor">Cancel edit</a>{% endif %}</div>
+    <div class="actions"><button class="btn" name="action" value="preview" data-workspace-action="Preview">Preview email</button><button class="btn primary" name="action" value="save" data-workspace-action="Save rule" {% if editing and editing.enabled %}data-workspace-confirm="Save changes to this active rule for future customer emails?"{% endif %}>{{ 'Save changes' if editing else 'Save paused rule' }}</button>{% if editing %}<a class="btn" href="{{ url_for('communications_automated_emails') }}#rule-editor">Cancel edit</a>{% endif %}</div>
     {% if preview %}<section class="email-rule-preview" aria-label="Sample automated email"><h4>Sample email (not sent)</h4><p><strong>{{ preview[0] }}</strong></p><p>{{ preview[1] }}</p></section>{% endif %}
   </form>
 </section>
