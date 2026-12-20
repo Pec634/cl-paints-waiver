@@ -108,8 +108,16 @@ class PosGiveawayTest(unittest.TestCase):
         self.assertTrue(entry.email_sent)
         self.assertEqual(main.PosSale.query.count(), 0)
 
-    def test_cashier_can_submit_using_the_linked_accounts_current_email(self):
-        form = self.giveaway()
+    def test_cashier_uses_the_selected_accounts_name_and_email_in_the_giveaway_modal(self):
+        name_label = 'Enter your first and last name'
+        age_label = 'I can confirm I am aged 18+'
+        marketing_label = 'I would like to receive marketing update.'
+        form = self.giveaway('VIP Giveaway', fields_json=json.dumps([
+            dict(label=name_label, type='text', required=True, placeholder='Joe Bloggs'),
+            dict(label=age_label, type='checkbox', required=True),
+            dict(label=marketing_label, type='checkbox', required=False),
+            dict(label='Name of person being painted', type='text', required=False),
+        ]))
         linked = self.fixture.account
         linked.first_name, linked.last_name = 'Saved', 'Profile'
         other = main.ClientAccount(email='historical@example.com', first_name='Another', last_name='Account')
@@ -121,7 +129,7 @@ class PosGiveawayTest(unittest.TestCase):
         main.db.session.add(staff)
         main.db.session.commit()
 
-        path = self.path(form)
+        path = self.path(form) + '&embedded=1'
         cashier = main.app.test_client()
         response = cashier.get(path)
         self.assertEqual(response.status_code, 302)
@@ -131,15 +139,27 @@ class PosGiveawayTest(unittest.TestCase):
             state.update(pos_staff_id=staff.id, pos_last_activity=now, pos_signed_in_at=now)
         page = cashier.get(path)
         data = self.entry_data(page)
+        self.assertIn(b'pos-giveaway-embedded', page.data)
+        self.assertIn(b'<dd>Saved Profile</dd>', page.data)
+        self.assertIn(b'type="hidden" name="custom_0" value="Saved Profile"', page.data)
+        self.assertNotIn(b'placeholder="Joe Bloggs"', page.data)
+        self.assertRegex(page.text, r'type="text" name="custom_3" value=""')
+        self.assertNotRegex(page.text, r'name="custom_[12]"[^>]*\bchecked\b')
         self.assertIn(linked.email.encode(), page.data)
         self.assertNotIn(other.email.encode(), page.data)
         with patch.object(main, 'send_client_email', return_value=True) as send:
-            cashier.post(path, data=data)
+            self.assertEqual(cashier.post(path, data=data).status_code, 422)
+            response = cashier.post(path, data=dict(data, custom_0='Wrong name', custom_1='yes'))
+            self.assertIn(b'Giveaway entry saved.', response.data)
             send.assert_called_once()
             self.assertEqual(send.call_args.args[0], linked.email)
         entry = Submission.query.filter_by(form_id=form.id).one()
         self.assertEqual((entry.client_id, entry.email, entry.name),
-                         (linked.id, linked.email, 'Test Client'))
+                         (linked.id, linked.email, 'Saved Profile'))
+        answers = json.loads(entry.answers_json)
+        self.assertEqual(answers[name_label], 'Saved Profile')
+        self.assertEqual(answers[age_label], 'yes')
+        self.assertFalse(answers.get(marketing_label))
         self.assertEqual((linked.first_name, linked.last_name), ('Saved', 'Profile'))
         with cashier.session_transaction() as state:
             self.assertNotIn('client_id', state)

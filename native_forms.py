@@ -152,6 +152,10 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
         owner = db.session.get(Account, waiver.responsible_account_id) if waiver.responsible_account_id else None
         adult = dict(first_name=waiver.responsible_first_name.strip(), last_name=waiver.responsible_last_name.strip(),
                      email=(owner.email if owner else waiver.responsible_email).strip())
+        if owner:
+            first_name, last_name = (owner.first_name or '').strip(), (owner.last_name or '').strip()
+            if first_name and last_name:
+                adult.update(first_name=first_name, last_name=last_name)
         form = None
         giveaways = []
         signer = Signer(app.secret_key, salt='pos-waiver-giveaway')
@@ -162,10 +166,12 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
                 'first name': adult['first_name'], 'given name': adult['first_name'],
                 'last name': adult['last_name'], 'surname': adult['last_name'],
                 'family name': adult['last_name'], 'name': full_name, 'full name': full_name,
+                'first and last name': full_name, 'first & last name': full_name,
             }
             prefilled = {}
             for index, field in enumerate(fields):
-                label = ' '.join(field['label'].casefold().replace('’', "'").split()).rstrip(' :*?')
+                label = ' '.join(field['label'].casefold().replace('’', "'").split()).rstrip(' :*?.')
+                label = label.removeprefix('please ').removeprefix('enter ')
                 for prefix in ('your ', "entrant's ", 'entrant ', "responsible adult's ", 'responsible adult '):
                     if label.startswith(prefix):
                         label = label.removeprefix(prefix)
