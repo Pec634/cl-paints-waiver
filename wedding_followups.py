@@ -104,6 +104,8 @@ def register(app, db, Job, Submission, Preference, settings, send_email, Setting
         return response
 
     def enqueue(entry):
+        if settings().get('wedding_followup_enabled', 'yes') != 'yes':
+            return None
         existing = Job.query.filter_by(submission_id=entry.id).first()
         if existing: return existing
         job = Job(submission_id=entry.id, due_at=entry.created_at + timedelta(hours=4))
@@ -111,6 +113,8 @@ def register(app, db, Job, Submission, Preference, settings, send_email, Setting
         return job
 
     def process(now=None):
+        if settings().get('wedding_followup_enabled', 'yes') != 'yes':
+            return
         now = now or datetime.utcnow()
         Job.query.filter(Job.status == 'sending', Job.attempted_at < now - timedelta(minutes=10)).update(
             {Job.status: 'review'}, synchronize_session=False)

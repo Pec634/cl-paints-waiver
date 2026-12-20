@@ -716,6 +716,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         return response
 
     def reminders(dry_run=True):
+        if settings().get('event_reminder_enabled', 'yes') != 'yes':
+            return []
         today=datetime.now(ZoneInfo('Europe/London')).date()
         days=int(settings().get('reminder_days','2'))
         base=settings().get('public_app_url','').rstrip('/')

@@ -1,0 +1,53 @@
+<!doctype html><html lang="en-GB"><head><meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+    <title>Email configuration preview | CL Paints</title>
+    <link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/portal-experience.css">
+    <link rel="stylesheet" href="/static/email-configuration.css"><link rel="stylesheet" href="/static/preview.css">
+    <script src="/static/email-configuration.js" defer></script><script src="/static/demo.js?v=9" defer></script></head>
+    <body data-view="index"><header class="demo-header"><div class="demo-brand">CL Paints <span>Admin preview</span></div>
+    <nav aria-label="Preview pages"><a href="/index.html" aria-current="page">Email configuration</a>
+    <a href="/rules.html" >Automated emails</a></nav></header>
+    <aside class="demo-banner"><div><strong>Private preview</strong><span>Sample data only. Nothing is sent or changed in the live portal.</span></div><button class="btn" id="demo-reset">Reset demo</button></aside>
+    <p class="demo-feedback" id="demo-feedback" role="status" hidden></p>
+    <main class="demo-main">
+
+
+
+<header><h1>Communications</h1><p>Review activity, manage conversations and configure your emails and phone alerts here.</p></header>
+
+<section aria-labelledby="email-config-title" class="email-config-start">
+  <div><h2 id="email-config-title">Email configuration</h2><p>Manage when emails send, what they say, and check what went out.</p></div>
+  <div class="email-config-grid">
+    <a href="/rules.html"><strong>Automated emails</strong><span>Turn emails on or off, or build a custom trigger.</span></a>
+    <a href="#" data-preview-unavailable><strong>Email templates</strong><span>Edit booking, enquiry, rewards and till receipt emails.</span></a>
+    <a href="/rules.html#rule-history"><strong>Sending history</strong><span>Check sent, queued and failed emails.</span></a>
+  </div>
+</section>
+<nav class="email-config-jumps" aria-label="Email configuration sections">
+  <a href="#enquiry-replies">Enquiry replies</a><a href="#event-reminders">Event reminders</a>
+  <a href="#booking-added">Staff-added bookings</a><a href="#wedding-followups">Wedding fairs</a><a href="#email-phone-alerts">Phone alerts</a>
+</nav>
+<details class="panel email-config-details" id="enquiry-replies"><summary>Automatic enquiry replies</summary><div class="email-config-detail-body"><p>For new website and client portal enquiries. Pricing takes priority over availability; other enquiries receive the general acknowledgement. Each enquiry receives at most one automatic reply and stays new for your review. These rules do not read your external email inbox.</p><form method="post" class="client-form"><input type="hidden" name="section" value="enquiry_automation"><input type="hidden" name="return_to" value="communications"><details class="email-reply-topic"><summary>Pricing enquiries <span>On</span></summary><div><label><input type="checkbox" name="auto_pricing_enabled" value="1" checked> Enable automatic reply</label><label>Matching words or phrases (separate with commas)<input name="auto_pricing_keywords" maxlength="500" required value="price, pricing, cost, costs, how much, rates, quote, quotation"></label><label>Reply message<textarea name="auto_pricing_body" rows="6" maxlength="2800" required>Thank you for your pricing enquiry. Our current hourly rate is £{hourly_rate}, with a minimum booking of {minimum_hours} hours (from £{minimum_price}, before any applicable travel charges). Final pricing depends on your event requirements and location. Please send your event date, location, duration and number of guests so we can advise. You can visit {website} for more information.</textarea></label></div></details><details class="email-reply-topic"><summary>Availability enquiries <span>On</span></summary><div><label><input type="checkbox" name="auto_availability_enabled" value="1" checked> Enable automatic reply</label><label>Matching words or phrases (separate with commas)<input name="auto_availability_keywords" maxlength="500" required value="available, availability, free on, book, booking"></label><label>Reply message<textarea name="auto_availability_body" rows="6" maxlength="2800" required>Thank you for your availability enquiry. Please send your event date, start time, location, duration and estimated number of guests. We will check availability and get back to you. Availability and your booking are subject to confirmation.</textarea></label></div></details><details class="email-reply-topic"><summary>General enquiries <span>On</span></summary><div><label><input type="checkbox" name="auto_other_enabled" value="1" checked> Enable automatic reply</label><label>Reply message<textarea name="auto_other_body" rows="6" maxlength="2800" required>Thank you for contacting CL Paints. We have received your enquiry and aim to respond within 48 hours.</textarea></label></div></details><p>Placeholders: {hourly_rate}, {minimum_hours}, {minimum_price}, {website}. Prices come from booking settings. Delivery results appear in Communications history; website replies also appear in the conversation.</p><button class="btn primary">Save automatic replies</button></form></div></details><details class="panel email-config-details" id="event-reminders"><summary>Automatic event reminders</summary><div class="email-config-detail-body"><form method="post" class="client-form"><input type="hidden" name="section" value="operations"><input type="hidden" name="return_to" value="communications"><input type="hidden" name="calendar_buffer_minutes" value="60"><label>Remind clients before an event (days)<input name="reminder_days" type="number" min="0" max="14" required value="2"></label><label>Public portal URL<input name="public_app_url" type="url" value="https://my.clpaints.com"></label><button class="btn primary">Save reminder settings</button></form><p>Automatic reminders require the daily scheduler. Phone push also needs configured push keys and a delivery worker.</p></div></details>
+<details class="panel email-config-details" id="booking-added"><summary>Bookings added by admin</summary><div class="email-config-detail-body"><p>Automatically sent to the client when you add a booking on their behalf.</p><form method="post" class="client-form"><input type="hidden" name="section" value="email_booking_added"><input type="hidden" name="return_to" value="communications"><label>Email subject<input name="notification_booking_added_subject" maxlength="200" required value="A booking has been added to your CL Paints account - {reference}"></label><label>Email message<textarea name="notification_booking_added_body" rows="8" maxlength="5000" required>Hello {name},
+
+{details}</textarea></label><p>Placeholders: {name}, {reference}, {details}. The details include the request to log in, review and sign. A link to the booking is included automatically.</p><button class="btn primary">Save booking-added email</button></form></div></details>
+<details class="panel email-config-details" id="wedding-followups"><summary>Wedding fair emails</summary><div class="email-config-detail-body"><p>Edit the subject and message sent four hours after a wedding fair enquiry, and preview your current pricing.</p><a class="btn" href="#" data-preview-unavailable>Edit wedding follow-up email</a></div></details>
+<div id="email-phone-alerts"><section class="panel" id="phone-notifications">
+<h2>Phone notifications</h2><p>Receive alerts on this device, even when the portal is closed. Private message text is kept off the lock screen.</p>
+<p>On iPhone or iPad, add this portal to your Home Screen, then open it from that icon. Notifications need your permission and a secure connection.</p>
+<fieldset><legend>Notify me about</legend>
+
+<label style="display:flex;align-items:center;gap:.65rem;margin:.6rem 0"><input type="checkbox" value="bookings" checked style="width:auto;margin:0">Bookings &amp; date changes</label>
+
+<label style="display:flex;align-items:center;gap:.65rem;margin:.6rem 0"><input type="checkbox" value="messages" checked style="width:auto;margin:0">Booking messages</label>
+
+<label style="display:flex;align-items:center;gap:.65rem;margin:.6rem 0"><input type="checkbox" value="payments" checked style="width:auto;margin:0">Payments &amp; invoices</label>
+
+<label style="display:flex;align-items:center;gap:.65rem;margin:.6rem 0"><input type="checkbox" value="updates" checked style="width:auto;margin:0">Enquiries, rewards &amp; event feedback</label>
+</fieldset><div class="client-action-row"><button type="button" class="btn" data-push-enable>Enable / save preferences</button><button type="button" class="btn" data-push-disable>Turn off on this device</button></div>
+<p data-push-status role="status" aria-live="polite">Checking phone notification availability…</p></section>
+</div>
+
+
+    </main></body></html>

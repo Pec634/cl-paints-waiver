@@ -19,6 +19,7 @@ DEFAULTS.update(EMAIL_DEFAULTS)
 DEFAULTS['login_reviews'] = json.dumps(DEFAULT_REVIEWS, ensure_ascii=False)
 DEFAULTS.update(website_giveaway_announcement='', admin_booking_email_enabled='yes')
 DEFAULTS.update(calendar_buffer_minutes='60', reminder_days='2', public_app_url='https://my.clpaints.com')
+DEFAULTS.update(event_reminder_enabled='yes', wedding_followup_enabled='yes')
 DEFAULTS.update(facebook_url='https://www.facebook.com/profile.php?id=61578784131483&locale=en_GB',
                 instagram_url='https://www.instagram.com/cl.paints_/',
                 trustpilot_url='https://uk.trustpilot.com/review/clpaints.com')

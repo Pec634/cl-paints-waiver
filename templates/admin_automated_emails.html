@@ -1,0 +1,62 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Automated emails | CL Paints{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='email-configuration.css') }}">
+{% include '_communications_nav.html' %}
+<p><a href="{{ url_for('communications_configuration') }}">Back to email configuration</a></p>
+{% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}
+<section class="panel email-config-section" id="existing">
+  <div class="email-section-heading"><div><h2>Existing automatic emails</h2><p>Choose which optional emails CL Paints sends. Account security and payment confirmations are not affected.</p></div></div>
+  <form method="post" class="client-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="email-switches">
+      {% for key,label in switches.items() %}
+        {% set enabled = config[key] in ['1','yes'] %}
+        <label class="email-switch"><input type="checkbox" name="{{ key }}" value="yes" {% if enabled %}checked{% endif %}><span>{{ label }}</span></label>
+      {% endfor %}
+    </div>
+    <p class="email-help">Turning off wedding follow-ups also cancels unsent wedding follow-ups. Confirmed event reminders need the daily scheduler.</p>
+    <button type="submit" class="btn primary" name="action" value="switches">Save on/off settings</button>
+  </form>
+</section>
+<section class="panel email-config-section" id="custom">
+  <div class="email-section-heading"><div><h2>Your custom rules</h2><p>Send emails about new customer requests. Rules never run on older requests or replace your existing replies unless you turn those off.</p></div><a class="btn" href="{{ url_for('communications_automated_emails') }}#rule-editor">Add rule</a></div>
+  <div class="email-rule-list">
+    {% for rule in rules %}
+      <article class="email-rule">
+        <div><h3>{{ rule.title }}</h3><p>{{ triggers[rule.trigger] }} · {{ delays[rule.delay] }}</p></div>
+        <span class="email-rule-state" data-active="{{ 'yes' if rule.enabled else 'no' }}">{{ 'On' if rule.enabled else 'Paused' }}</span>
+        <form method="post" class="email-rule-actions">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="rule_id" value="{{ rule.id }}">
+          <a class="btn" href="{{ url_for('communications_automated_emails', edit=rule.id) }}#rule-editor">Edit<span class="email-sr-only"> {{ rule.title }}</span></a>
+          <button class="btn" name="action" value="{{ 'pause' if rule.enabled else 'resume' }}">{{ 'Pause' if rule.enabled else 'Enable' }}</button>
+          {% if not rule.enabled %}<button class="btn" name="action" value="remove" title="Remove this paused rule and keep its sending history">Remove</button>{% endif %}
+        </form>
+      </article>
+    {% else %}<p>No custom rules yet. New rules start paused so you can review them before enabling.</p>{% endfor %}
+  </div>
+  <form method="post" action="{{ url_for('communications_automated_emails', edit=editing.id if editing else none) }}#rule-editor" class="client-form email-rule-editor" id="rule-editor">
+    <h3>{{ 'Edit rule' if editing else 'Add a rule' }}</h3>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label>Rule name <input name="title" value="{{ form.title }}" maxlength="100" required placeholder="e.g. Website enquiry follow-up"></label>
+    <div class="email-two-column">
+      <label>Send when <select name="trigger">{% for key,label in triggers.items() %}<option value="{{ key }}" {% if form.trigger==key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label>Wait before sending <select name="delay">{% for key,label in delays.items() %}<option value="{{ key }}" {% if form.delay|int==key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    </div>
+    <label>Email subject <input name="subject" value="{{ form.subject }}" maxlength="180" required></label>
+    <label>Email message <textarea name="body" rows="6" maxlength="3000" required>{{ form.body }}</textarea></label>
+    <p class="email-help">Use {% raw %}<code>{name}</code> and <code>{reference}</code>{% endraw %} to personalise the message. These rules are for service messages, not promotions. Pausing cancels unsent emails; enabling applies to new requests only.</p>
+    <div class="actions"><button class="btn" name="action" value="preview">Preview email</button><button class="btn primary" name="action" value="save">{{ 'Save changes' if editing else 'Save paused rule' }}</button>{% if editing %}<a class="btn" href="{{ url_for('communications_automated_emails') }}#rule-editor">Cancel edit</a>{% endif %}</div>
+    {% if preview %}<section class="email-rule-preview" aria-label="Sample automated email"><h4>Sample email (not sent)</h4><p><strong>{{ preview[0] }}</strong></p><p>{{ preview[1] }}</p></section>{% endif %}
+  </form>
+</section>
+<section class="panel email-config-section" id="rule-history">
+  <h2>Recent custom email activity</h2>
+  <p>Accepted means the email provider accepted it for sending. It doesn’t confirm inbox delivery.</p>
+  <ul class="email-history-list">{% for item,rule,job in jobs %}
+    {% set states = {'accepted':'Accepted', 'failed':'Failed', 'review':'Needs review', 'sending':'Sending', 'obsolete':'Skipped', 'pending':'Queued'} %}
+    {% set state = 'Accepted' if job and job.status == 'accepted' else 'Cancelled' if item.cancelled else states.get(job.status, 'Queued') if job else 'Queued' %}
+    <li><strong>{{ rule.title }}</strong> · #{{ item.id }} · {{ state }} · Due {{ item.due_at|pos_timestamp }}</li>
+  {% else %}<li>No activity yet.</li>{% endfor %}</ul>
+</section>
+{% endblock %}

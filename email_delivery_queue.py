@@ -16,9 +16,11 @@ CLAIM_TIMEOUT = timedelta(minutes=10)
 # Resend keeps keys for 24 hours. Allow time for the request to reach the provider.
 SAFE_REPLAY_TIME = timedelta(hours=23)
 LABELS = {'booking': 'Booking email', 'pos_sale': 'Till receipt',
-          'pos_refund': 'Till refund receipt', 'creates_paid': 'CL Creates payment confirmation'}
+          'pos_refund': 'Till refund receipt', 'creates_paid': 'CL Creates payment confirmation',
+          'custom_email_rule': 'Custom automated email'}
 RETRY_ENDPOINTS = {'booking': 'admin_booking_email_retries', 'pos_sale': 'pos_retry_receipt',
-                   'pos_refund': 'pos_refund_receipt_retry', 'creates_paid': 'creates_admin'}
+                   'pos_refund': 'pos_refund_receipt_retry', 'creates_paid': 'creates_admin',
+                   'custom_email_rule': 'communications_automated_emails'}
 LAST_RUN_SETTING = 'email_delivery_last_run'
 
 
@@ -106,18 +108,24 @@ class DeliveryQueue:
     def outstanding(self):
         return self.Job.query.filter(self.Job.status.in_(('pending', 'sending', 'failed', 'review')))
 
-    def process(self, limit=100):
-        for recover in self.recoveries:
-            recover()
+    def process(self, limit=100, *, kind=None, recover=True):
+        if recover:
+            for stage_pending in self.recoveries:
+                stage_pending()
         self.db.session.commit()
         Job = self.Job
         cutoff = now() - CLAIM_TIMEOUT
-        Job.query.filter(Job.status.in_(('sending', 'failed')), Job.first_attempt_at <= now() - SAFE_REPLAY_TIME,
-                         Job.attempted_at < cutoff).update({'status': 'review'}, synchronize_session=False)
+        stale = Job.query.filter(Job.status.in_(('sending', 'failed')), Job.first_attempt_at <= now() - SAFE_REPLAY_TIME,
+                                 Job.attempted_at < cutoff)
+        if kind:
+            stale = stale.filter(Job.kind == kind)
+        stale.update({'status': 'review'}, synchronize_session=False)
         self.db.session.commit()
         jobs = self.db.select(Job.id).where(or_(Job.status == 'pending',
             and_(Job.status == 'sending', Job.attempted_at < cutoff),
             and_(Job.status == 'failed', Job.attempts < 3, Job.attempted_at < cutoff)))
+        if kind:
+            jobs = jobs.where(Job.kind == kind)
         job_ids = self.db.session.scalars(jobs.order_by(Job.id).limit(limit)).all()
         for job_id in job_ids:
             self.run(self.db.session.get(Job, job_id), retry=True)

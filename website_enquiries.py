@@ -124,6 +124,10 @@ def register(app, db, models, settings, send_email, admin_required):
         try:
             enquiry = Enquiry(**dict(values, event_date=event_date), submission_token=token)
             db.session.add(enquiry)
+            db.session.flush()
+            stage_email = app.extensions.get('stage_custom_email_rules')
+            if stage_email:
+                stage_email('website', enquiry.id)
             db.session.commit()
         except SQLAlchemyError:
             db.session.rollback()

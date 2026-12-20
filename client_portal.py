@@ -374,6 +374,10 @@ def register_client_portal(app, db, Account, Code, Owner, Enquiry, Booking, sett
             else:
                 enquiry = Enquiry(client_id=account.id, subject=subject, message=message)
                 db.session.add(enquiry)
+                db.session.flush()
+                stage_email = app.extensions.get('stage_custom_email_rules')
+                if stage_email:
+                    stage_email('portal', enquiry.id)
                 db.session.commit()
                 notification = (
                     f'New client enquiry #{enquiry.id}\n\n'

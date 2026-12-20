@@ -1,0 +1,210 @@
+<!doctype html><html lang="en-GB"><head><meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+    <title>Automated emails preview | CL Paints</title>
+    <link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/portal-experience.css">
+    <link rel="stylesheet" href="/static/email-configuration.css"><link rel="stylesheet" href="/static/preview.css?v=9">
+    <script src="/static/email-configuration.js" defer></script><script src="/static/demo.js?v=9" defer></script></head>
+    <body data-view="rules"><header class="demo-header"><div class="demo-brand">CL Paints <span>Admin preview</span></div>
+    <nav aria-label="Preview pages"><a href="/index.html" >Email configuration</a>
+    <a href="/rules.html" aria-current="page">Automated emails</a></nav></header>
+    <aside class="demo-banner"><div><strong>Private preview</strong><span>Sample data only. Nothing is sent or changed in the live portal.</span></div><button class="btn" id="demo-reset">Reset demo</button></aside>
+    <p class="demo-feedback" id="demo-feedback" role="status" hidden></p>
+    <main class="demo-main">
+
+
+
+<header><h1>Communications</h1><p>Review activity, manage conversations and configure your emails and phone alerts here.</p></header>
+
+<p><a href="/index.html">Back to email configuration</a></p>
+
+<section class="panel email-config-section" id="existing">
+  <div class="email-section-heading"><div><h2>Existing automatic emails</h2><p>Choose which optional emails CL Paints sends. Account security and payment confirmations are not affected.</p></div></div>
+  <form method="post" class="client-form">
+
+    <div class="email-switches">
+
+
+        <label class="email-switch"><input type="checkbox" name="auto_pricing_enabled" value="yes" checked><span>Pricing enquiry replies</span></label>
+
+
+        <label class="email-switch"><input type="checkbox" name="auto_availability_enabled" value="yes" checked><span>Availability enquiry replies</span></label>
+
+
+        <label class="email-switch"><input type="checkbox" name="auto_other_enabled" value="yes" checked><span>General enquiry replies</span></label>
+
+
+        <label class="email-switch"><input type="checkbox" name="event_reminder_enabled" value="yes" checked><span>Confirmed event reminders</span></label>
+
+
+        <label class="email-switch"><input type="checkbox" name="wedding_followup_enabled" value="yes" checked><span>Wedding fair follow-ups</span></label>
+
+
+        <label class="email-switch"><input type="checkbox" name="admin_booking_email_enabled" value="yes" checked><span>New booking and booking message alerts to CL Paints</span></label>
+
+    </div>
+    <p class="email-help">Turning off wedding follow-ups also cancels unsent wedding follow-ups. Confirmed event reminders need the daily scheduler.</p>
+    <button type="submit" class="btn primary" name="action" value="switches">Save on/off settings</button>
+  </form>
+</section>
+<section class="panel email-config-section" id="custom">
+  <div class="email-section-heading"><div><h2>Your custom rules</h2><p>Choose what starts the rule, when the email goes out, and any checks to make before sending.</p></div><a class="btn" href="/rules.html#rule-editor">Add rule</a></div>
+  <div class="email-rule-list">
+    <p>No custom rules yet. New rules start paused so you can review them before enabling.</p>
+  </div>
+  <form method="post" class="client-form email-rule-editor" id="rule-editor">
+    <h3>Add a rule</h3>
+    <a class="workflow-jump" href="#workflow-diagram">View workflow diagram ↓</a>
+
+    <label>Rule name <input name="title" value="" maxlength="100" required placeholder="e.g. Website enquiry follow-up"></label>
+    <fieldset class="trigger-builder">
+      <legend>When to trigger</legend>
+      <div class="trigger-intro">
+        <p>Use When for one event. Add another trigger to choose OR or AND.</p>
+        <div class="trigger-examples"><button type="button" class="btn" id="deposit-example">Try a deposit reminder</button> <button type="button" class="btn" id="sale-example">Try a till sale</button> <button type="button" class="btn" id="multi-example">Try OR</button> <button type="button" class="btn" id="and-example">Try AND</button></div>
+      </div>
+      <label>First trigger
+        <select name="trigger">
+          <optgroup label="Enquiries and messages">
+            <option value="website">A website enquiry arrives</option>
+            <option value="portal">A client portal enquiry arrives</option>
+            <option value="booking-message">A client sends a booking message</option>
+          </optgroup>
+          <optgroup label="Client accounts">
+            <option value="account-created">A client account is created</option>
+          </optgroup>
+          <optgroup label="Bookings and events">
+            <option value="booking">A booking request is submitted</option>
+            <option value="confirmed">A booking is confirmed</option>
+            <option value="date-proposed">A replacement date is proposed</option>
+            <option value="date-accepted">A replacement date is accepted</option>
+            <option value="date-declined">A replacement date is declined</option>
+            <option value="cancelled">A booking is cancelled</option>
+            <option value="completed">An event is completed</option>
+          </optgroup>
+          <optgroup label="Invoices and payments">
+            <option value="invoice">An invoice is created</option>
+            <option value="deposit">A deposit is requested</option>
+            <option value="booking-payment">A booking payment is recorded</option>
+          </optgroup>
+          <optgroup label="Till sales">
+            <option value="sale">A till sale is completed</option>
+            <option value="sale-refund">A till refund is recorded</option>
+          </optgroup>
+          <optgroup label="Waivers and forms">
+            <option value="waiver">A waiver is submitted</option>
+            <option value="form">A customer form is submitted</option>
+          </optgroup>
+          <optgroup label="Giveaways and rewards">
+            <option value="giveaway-entry">A giveaway entry is recorded</option>
+            <option value="voucher">A winner’s voucher is issued</option>
+            <option value="loyalty">A loyalty visit is recorded</option>
+            <option value="reward">A referral reward is redeemed</option>
+          </optgroup>
+          <optgroup label="CL Creates orders">
+            <option value="order">An order is placed</option>
+            <option value="order-paid">An order is paid</option>
+            <option value="order-shipped">An order is shipped</option>
+            <option value="order-collection">An order is ready for collection</option>
+          </optgroup>
+        </select>
+      </label>
+      <div class="actions" id="first-trigger-actions" hidden><button type="button" class="btn" id="delete-first-trigger">Delete first trigger</button></div>
+      <div id="extra-triggers"></div>
+      <div class="actions"><button type="button" class="btn" id="add-trigger">+ Add another trigger</button></div>
+      <label id="trigger-mode-label" hidden>How should the triggers work together?
+        <select id="trigger-mode" aria-describedby="multiple-note">
+          <option value="or">OR: any selected event</option>
+          <option value="and">AND: all selected events for the same record</option>
+        </select>
+      </label>
+      <p class="email-help" id="multiple-note" hidden></p>
+      <p class="email-help">These are sample triggers, not active connections. Private details like dates of birth, health notes, signatures and photos aren’t available in email rules.</p>
+      <p id="sale-note" class="email-help" hidden>Applies after a paid till sale, not a held basket. This does not replace or change your normal receipt email.</p>
+      <label>When should the email go out?
+        <select name="timing" aria-controls="custom-timing">
+          <option value="now">Instant (no delay)</option>
+          <option value="1-hour">1 hour later</option>
+          <option value="1-day">1 day later</option>
+          <option value="3-days">3 days later</option>
+          <option value="1-week">1 week later</option>
+          <option value="1-month">1 month later</option>
+          <option value="custom">Set my own delay</option>
+        </select>
+      </label>
+      <div id="custom-timing" class="email-two-column" hidden>
+        <label>How long to wait <input name="wait" type="number" inputmode="numeric" min="1" max="2160" step="1" value="1" required disabled></label>
+        <label>Measure the wait in <select name="unit" disabled><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days" selected>Days</option><option value="weeks">Weeks</option><option value="months">Months</option></select></label>
+      </div>
+      <div class="trigger-subgroup">
+        <label id="check-trigger-label" hidden>Choose a trigger to set its checks and test it <select id="check-trigger"></select></label>
+        <strong>Only send if all of these are true</strong>
+        <div class="email-switches" id="trigger-conditions"></div>
+        <p id="trigger-summary" class="trigger-summary" aria-live="polite"></p>
+      </div>
+    </fieldset>
+    <label>Email subject <input name="subject" value="An update on your CL Paints request" maxlength="180" required></label>
+    <label>Email message <textarea name="body" rows="6" maxlength="3000" required>Hello {name},
+
+We’re still reviewing your request ({reference}). We’ll be in touch as soon as we can.
+
+CL Paints</textarea></label>
+    <p class="email-help">Use <code>{name}</code> and <code>{reference}</code> to personalise the message. These rules are for service messages, not promotions. Pausing cancels unsent emails; enabling applies to new activity only.</p>
+    <p id="rule-overlap" class="rule-overlap" role="status" hidden></p>
+    <div class="trigger-test" id="test-rule">
+      <h4>Test this rule without sending</h4>
+      <div class="email-two-column">
+        <label>Sample trigger date and time (UK)
+          <input type="datetime-local" id="test-start" value="2026-12-21T10:00" aria-describedby="test-date-help">
+        </label>
+        <label>Extra test scenario
+          <select id="test-delivery">
+            <option value="normal">Run normal checks</option>
+            <option value="duplicate">The same message was already sent for this record</option>
+            <option value="cancelled">This queued email was cancelled before sending</option>
+            <option value="failed">The email provider rejects the message</option>
+          </select>
+        </label>
+      </div>
+      <small id="test-date-help">For AND, use the time the last selected event happened.</small>
+      <fieldset id="sample-events" hidden>
+        <legend>Which events have happened for the same sample record?</legend>
+        <div id="sample-event-boxes" class="email-switches"></div>
+      </fieldset>
+      <label>Test with a sample scenario <select name="scenario" id="trigger-scenario"></select></label>
+      <small>Choose the state of the record at send time. This test uses sample data only.</small>
+      <div class="actions"><button class="btn" type="button" id="run-rule-test">Run test</button> <a href="#rule-history">View test history</a></div>
+      <p id="test-verdict" class="test-verdict" role="status" hidden></p>
+    </div>
+    <section class="workflow" id="workflow-diagram" aria-labelledby="workflow-heading">
+      <header class="workflow-top">
+        <div><h4 id="workflow-heading">Workflow diagram</h4><p>Follows your rule as you edit. Tap a box to jump to its settings.</p></div>
+        <span class="workflow-badge">Preview only</span>
+      </header>
+      <div class="workflow-tools">
+        <button type="button" class="btn" id="workflow-arrange" aria-pressed="false" aria-controls="workflow-canvas">Arrange layout</button>
+        <button type="button" class="btn" id="workflow-reset-layout" hidden>Reset layout</button>
+      </div>
+      <p id="workflow-arrange-help" hidden>Drag a Move handle, or focus it and use the arrow keys. Swipe the grid sideways if you need more room. Moving boxes doesn’t change the rule.</p>
+      <span id="workflow-layout-status" class="workflow-sr-only" role="status"></span>
+      <div class="workflow-viewport" id="workflow-viewport">
+      <div class="workflow-canvas" id="workflow-canvas">
+        <svg class="workflow-wires" id="workflow-wires" aria-hidden="true"></svg>
+        <div class="workflow-map" id="workflow-steps" role="group" aria-label="Trigger, delay, checks and outcomes"></div>
+      </div></div>
+    </section>
+    <div class="actions"><button class="btn" name="action" value="preview">Preview email</button><button class="btn primary" name="action" value="save">Save paused rule</button></div>
+
+  </form>
+</section>
+<section class="panel email-config-section" id="rule-history">
+  <h2>Sending history</h2>
+  <p>Test runs only. No real emails are sent from this preview.</p>
+  <div class="history-toolbar"><label>Show <select id="test-history-filter">
+    <option value="all">All outcomes</option><option value="sent">Sent</option><option value="skipped">Skipped</option>
+    <option value="cancelled">Cancelled</option><option value="failed">Failed</option><option value="waiting">Waiting</option>
+  </select></label></div>
+  <ul class="email-history-list" id="test-history"></ul>
+</section>
+
+    </main></body></html>

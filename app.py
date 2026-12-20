@@ -2308,6 +2308,9 @@ def booking_request():
                     if linked != 1:
                         raise ValueError('This enquiry already has a linked booking. Open it from the enquiry.')
                 app.extensions['booking_created_share_link'](booking)
+            else:
+                db.session.flush()
+                app.extensions['stage_custom_email_rules']('booking', booking.id)
             db.session.commit()
             if seasonal_form:
                 session['native_booking_confirmation'] = {'reference': booking.public_reference, 'message': confirmation(app.extensions['native_form_records']['settings'](seasonal_form), first_name, seasonal_form.title, booking.public_reference).get('confirmation_text', '')}
@@ -3663,6 +3666,11 @@ register_equipment(app, db, equipment_models, admin_required, Booking)
 
 from enquiry_automation import register as register_enquiry_automation
 register_enquiry_automation(app, db, website_enquiry_models[1], tool_models[3], notification_models[1], get_business_settings, lambda *args: send_client_email(*args))
+from automated_emails import define_models as define_automated_email_models, register as register_automated_emails
+automated_email_models = define_automated_email_models(db)
+register_automated_emails(app, db, automated_email_models, BusinessSetting, Booking, website_enquiry_models[0],
+    ClientEnquiry, ClientAccount, tool_models[3], WeddingFollowup, get_business_settings,
+    lambda *args: send_client_email(*args), admin_required)
 
 from wedding_followups import register as register_wedding_followups
 register_wedding_followups(app, db, WeddingFollowup, native_form_models[1], marketing_models[0],
@@ -3724,10 +3732,16 @@ def initialize_creates_library():
     app.extensions['initialize_creates_examples']()
 
 
+def migrate_automated_emails():
+    for model in automated_email_models:
+        model.__table__.create(db.engine, checkfirst=True)
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
     ('0003_creates_library', initialize_creates_library),
+    ('0004_automated_emails', migrate_automated_emails),
 ))
 
 
