@@ -160,7 +160,7 @@
             summaryReference: result.waiver_reference,
             summaryResponsibleAdult: adult,
             summaryEmail: data.responsible_email,
-            summaryPeopleCount: people.length === 1 ? '1 person' : people.length + ' people',
+            summaryPeopleCount: String(people.length),
             summaryCompletedDate: result.signed_date,
             summaryExpiryDate: result.expiry_date
         };
@@ -168,14 +168,22 @@
             if (value) document.getElementById(id).textContent = value;
         }
         const summary = document.getElementById('summaryParticipants');
+        const participantNames = document.getElementById('confirmationParticipants');
         summary.replaceChildren();
+        participantNames.replaceChildren();
         people.forEach((person, index) => {
+            const name = person.first_name + ' ' + person.last_name;
+            const participant = name + ' · Age ' + person.age;
+            const listItem = document.createElement('li');
+            listItem.textContent = participant;
+            participantNames.append(listItem);
+
             const row = document.createElement('div');
             row.className = 'summary-row';
             const label = document.createElement('span');
             label.textContent = 'Person ' + (index + 1);
             const detail = document.createElement('strong');
-            detail.textContent = person.first_name + ' ' + person.last_name + ' / Age ' + person.age;
+            detail.textContent = participant;
             row.append(label, detail);
             summary.append(row);
         });

@@ -3,6 +3,156 @@
     margin-block: .25rem .75rem;
 }
 
+.waiver-confirmation-top {
+    display: grid;
+    gap: .75rem;
+}
+
+.waiver-confirmation-top .waiver-valid {
+    padding: 1rem;
+    text-align: left;
+    background: #edf8f1;
+    border: 1px solid #bfd9c8;
+    border-radius: 14px;
+}
+
+.waiver-confirmation-status {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    color: #17432e;
+}
+
+.waiver-confirmation-status .tick {
+    flex: 0 0 1.8rem;
+    width: 1.8rem;
+    height: 1.8rem;
+    margin: 0;
+    background: #236141;
+    font-size: 1rem;
+}
+
+.waiver-confirmation-status h1 {
+    margin: 0;
+    font-size: 1.25rem;
+}
+
+.waiver-confirmation-reference {
+    display: grid;
+    gap: .15rem;
+    margin-block: .75rem .5rem;
+    overflow-wrap: anywhere;
+}
+
+.waiver-confirmation-reference span,
+.waiver-confirmation-meta {
+    font-size: .83rem;
+}
+
+.waiver-confirmation-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .9rem;
+}
+
+.waiver-confirmation-participants {
+    margin: .5rem 0 0;
+    padding-inline-start: 1.25rem;
+}
+
+.waiver-confirmation-reference strong {
+    font-size: 1.15rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.waiver-valid .waiver-confirmation-show {
+    margin-top: .5rem;
+    line-height: 1.4;
+}
+
+.waiver-confirmation-signup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .65rem 1rem;
+    margin: 0;
+    padding: 1rem;
+    border-radius: 14px;
+    background: #f8f5fb;
+}
+
+.waiver-confirmation-signup > div {
+    flex: 1 1 13rem;
+}
+
+.waiver-confirmation-signup h2 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.waiver-confirmation-signup p {
+    margin: .25rem 0 0;
+    line-height: 1.4;
+}
+
+.waiver-confirmation-signup .btn {
+    align-items: center;
+    min-height: 44px;
+    padding: .5rem .75rem;
+}
+
+.waiver-confirmation-booking {
+    margin-top: .75rem;
+}
+
+.waiver-confirmation-booking > div {
+    flex-basis: 10rem;
+}
+
+.waiver-confirmation-booking > .btn {
+    margin-inline-start: auto;
+    flex-shrink: 0;
+    max-width: 100%;
+}
+
+.waiver-review-collector {
+    display: block;
+    width: 100%;
+    height: 52px;
+    margin-top: .75rem;
+    border: 0;
+}
+
+.waiver-confirmation-details {
+    width: fit-content;
+    max-width: 100%;
+    margin: .75rem 0 0 auto;
+    padding: 0 .75rem;
+    color: #173e2a;
+    background: #fff;
+    border: 1px solid #bfd9c8;
+    border-radius: 10px;
+}
+
+.waiver-confirmation-details[open] {
+    width: 100%;
+    box-sizing: border-box;
+    padding-bottom: .75rem;
+}
+
+.waiver-confirmation-details > summary {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-block: .65rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.waiver-confirmation-top + .waiver-confirmation-signup {
+    margin-top: .75rem;
+}
+
 .waiver-remove-people {
     width: min(30rem, calc(100% - 2rem));
     max-height: calc(100dvh - 2rem);

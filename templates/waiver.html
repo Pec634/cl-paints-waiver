@@ -189,60 +189,76 @@
 </section>
 
 <section class="step" data-step="4">
-    <div class="waiver-valid">
-        <div class="tick">✓</div>
-        <h1 tabindex="-1">Waiver confirmed</h1>
-        <p>Face painting waiver successfully completed.</p>
-    </div>
+    <div class="waiver-confirmation-top">
+        <div class="waiver-valid">
+            <div class="waiver-confirmation-status"><div class="tick" aria-hidden="true">✓</div><h1 tabindex="-1">Waiver confirmed</h1></div>
+            {% if not pos_waiver %}<p class="waiver-confirmation-show">Show this screen to CL Paints staff before face painting.</p>{% endif %}
+            <div class="waiver-confirmation-reference">
+                <span>Waiver reference</span>
+                <strong id="summaryReference">Pending</strong>
+            </div>
+            <p class="waiver-confirmation-meta">
+                <span>People covered <strong id="summaryPeopleCount">—</strong></span>
+                <span>Valid until <strong id="summaryExpiryDate">—</strong></span>
+            </p>
+            <ul id="confirmationParticipants" class="waiver-confirmation-participants" aria-label="Participants covered"></ul>
+            <details class="waiver-summary waiver-confirmation-details"{% if pos_waiver %} open{% endif %}>
+                <summary>View waiver details</summary>
+                {% if current_event and not account_waiver %}<p class="confirmation-event">Event: <strong>{{ current_event.name }}</strong></p>{% endif %}
 
-    <div class="waiver-summary">
-        <h2>Waiver Overview</h2>
-        {% if not pos_waiver or current_event %}<p class="confirmation-event">
-        {% if account_waiver %}Your waiver is linked to your account. <a href="{{ url_for('loyalty.waivers') }}">View my waivers &amp; members</a>{% else %}Event: <strong>{{ current_event.name }}</strong>{% endif %}
-        </p>{% endif %}
+                <div class="summary-row">
+                    <span>Responsible Adult</span>
+                    <strong id="summaryResponsibleAdult">—</strong>
+                </div>
 
-        <div class="summary-row">
-    <span>Waiver Reference</span>
-    <strong id="summaryReference">Pending</strong>
-    </div>
+                <div class="summary-row">
+                    <span>Email</span>
+                    <strong id="summaryEmail">—</strong>
+                </div>
 
-        <div class="summary-row">
-            <span>Responsible Adult</span>
-            <strong id="summaryResponsibleAdult">—</strong>
-        </div>
+                <div id="summaryParticipants"></div>
 
-        <div class="summary-row">
-            <span>Email</span>
-            <strong id="summaryEmail">—</strong>
-        </div>
+                <div class="summary-row">
+                    <span>Date Completed</span>
+                    <strong id="summaryCompletedDate">—</strong>
+                </div>
 
-        <div class="summary-row">
-            <span>People Covered</span>
-            <strong id="summaryPeopleCount">—</strong>
-        </div>
-
-        <div id="summaryParticipants"></div>
-
-        <div class="summary-row">
-            <span>Date Completed</span>
-            <strong id="summaryCompletedDate">—</strong>
-        </div>
-
-        <div class="summary-row">
-            <span>Valid Until</span>
-            <strong id="summaryExpiryDate">—</strong>
+                <p class="muted">This waiver is valid for 12 months from the date completed, subject to the CL Paints Terms &amp; Conditions.</p>
+            </details>
         </div>
     </div>
 
-    {% if not pos_waiver %}<div class="notice">
-        <strong>Please show this screen to a member of CL Paints staff before face painting.</strong>
-        {% if current_event and not kiosk_item %}
-        <p><a href="{{ url_for('event_moodboard', event_id=current_event.id) }}" target="_blank" rel="noopener">Browse the event designs</a></p>
-        {% endif %}
-    </div>{% endif %}
-    <p class="muted center">
-        This waiver is valid for 12 months from the date completed, subject to the CL Paints Terms &amp; Conditions.
-    </p>
+    {% if account_waiver %}<p class="confirmation-event">Your waiver is linked to your account. <a href="{{ url_for('loyalty.waivers') }}">View my waivers &amp; members</a></p>{% endif %}
+
+    {% if not signing_account and not pos_waiver and not kiosk_item %}
+    <section class="panel waiver-confirmation-signup" aria-labelledby="waiver-account-heading">
+        <div>
+            <h2 id="waiver-account-heading">Become a CL Paints member</h2>
+            <p>Use the same email to find this waiver in your account.</p>
+        </div>
+        <a class="btn" href="{{ url_for('client.signup') }}">Create my account</a>
+    </section>
+    {% endif %}
+
+    {% if not pos_waiver and current_event and not kiosk_item %}
+    <a class="btn" href="{{ url_for('event_moodboard', event_id=current_event.id) }}" target="_blank" rel="noopener">Browse the event designs</a>
+    {% endif %}
+    {% if not pos_waiver and not kiosk_item %}
+    <section class="panel waiver-confirmation-signup waiver-confirmation-booking" aria-labelledby="waiver-booking-heading">
+        <div>
+            <h2 id="waiver-booking-heading">Make a booking</h2>
+            <p>Planning a birthday party, festival, or other event? Request face painting from CL Paints.</p>
+        </div>
+        <a class="btn" href="{{ url_for('booking_request') }}" target="_blank" rel="noopener">Request a booking <span>(new tab)</span></a>
+    </section>
+    <iframe
+        class="waiver-review-collector"
+        title="CL Paints Trustpilot Review Collector"
+        src="https://widget.trustpilot.com/trustboxes/56278e9abfbbba0bdcd568bc/index.html?businessunitId=69ad9da21a30a0453db20e90&amp;locale=en-GB&amp;styleHeight=52px&amp;styleWidth=100%25"
+        loading="lazy"
+        referrerpolicy="no-referrer"></iframe>
+    <p class="center"><a href="https://www.trustpilot.com/review/clpaints.com" target="_blank" rel="noopener noreferrer">Leave a review on Trustpilot (new tab)</a></p>
+    {% endif %}
     {% if pos_waiver and not pos_waiver_embedded %}<a class="btn primary" id="posWaiverReturn" href="{{ url_for('pos_home') }}">Find waiver in the till</a>{% endif %}
 </section>
 {% if pos_waiver or account_waiver or current_event.status in ['Open', 'Closing Soon'] %}

@@ -76,6 +76,25 @@ class LoyaltyTest(unittest.TestCase):
         main.db.session.commit()
         self.assertEqual(anonymous.get(f'/waiver/event/{event.id}').status_code, 410)
 
+    def test_public_waiver_confirmation_offers_account_signup_to_guests(self):
+        event, _ = self.event()
+        url = f'/waiver/event/{event.id}'
+        guest = main.app.test_client()
+        page = guest.get(url)
+        self.assertEqual(page.status_code, 200)
+        entry, confirmation = page.data.split(b'data-step="4"', 1)
+        self.assertNotIn(b'Create my account', entry)
+        self.assertIn(b'href="/client/signup">Create my account</a>', confirmation)
+        self.assertLess(confirmation.index(b'Waiver confirmed'), confirmation.index(b'Create my account'))
+        self.assertLess(confirmation.index(b'id="summaryReference"'), confirmation.index(b'Create my account'))
+        self.assertLess(confirmation.index(b'id="summaryExpiryDate"'), confirmation.index(b'Create my account'))
+        self.assertLess(confirmation.index(b'id="summaryPeopleCount"'), confirmation.index(b'Create my account'))
+        self.assertLess(confirmation.index(b'View waiver details'), confirmation.index(b'Create my account'))
+        self.assertIn(b'<details class="waiver-summary waiver-confirmation-details">', confirmation)
+        self.assertEqual(guest.get('/client/signup').status_code, 200)
+        self.assertNotIn(b'Create my account', self.client.get(url).data)
+        self.assertNotIn(b'Create my account', self.admin.get('/admin/pos/waivers/new').data)
+
     def test_only_selected_once_per_event_and_csrf(self):
         event, path = self.event()
         self.assertEqual(self.client.get(path).status_code, 200)
