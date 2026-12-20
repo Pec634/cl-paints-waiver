@@ -64,6 +64,8 @@ def register(app, db, Order, notify, business_settings, admin_required):
             synchronize_session=False)
         if changed:
             queue.stage('creates_paid', order.id)
+            emit=app.extensions.get('emit_workflow_event')
+            if emit: emit('order-paid',order.id)
         db.session.commit(); db.session.refresh(order)
         if changed:
             queue.send('creates_paid', order.id)

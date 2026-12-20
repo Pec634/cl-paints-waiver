@@ -303,12 +303,17 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                     if not plan:
                         plan = Plan(booking_id=booking.id)
                         db.session.add(plan)
+                    first_deposit=not plan.deposit and bool(deposit)
                     plan.deposit = deposit
                     plan.deposit_due = parse_date(request.form.get('deposit_due',''))
                     plan.balance_due = parse_date(request.form.get('balance_due',''))
                     balance_due = plan.balance_due or booking.event_date
                     if plan.deposit_due and balance_due and plan.deposit_due > balance_due:
                         raise ValueError('The deposit due date must be before the balance due date.')
+                    emit=app.extensions.get('emit_workflow_event')
+                    if emit and first_deposit:
+                        db.session.flush()
+                        emit('deposit',booking.id)
                 elif request.form.get('action') == 'entry':
                     token = request.form.get('entry_token','')
                     if token != session.get(f'payment_entry_{booking.id}'):

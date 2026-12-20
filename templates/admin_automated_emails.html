@@ -19,6 +19,7 @@
     <button type="submit" class="btn primary" name="action" value="switches">Save on/off settings</button>
   </form>
 </section>
+<p><a class="btn primary" href="{{ url_for('workflow_email_page') }}">Open the workflow editor</a></p>
 <section class="panel email-config-section" id="custom">
   <div class="email-section-heading"><div><h2>Your custom rules</h2><p>Send emails about new customer requests. Rules never run on older requests or replace your existing replies unless you turn those off.</p></div><a class="btn" href="{{ url_for('communications_automated_emails') }}#rule-editor">Add rule</a></div>
   <div class="email-rule-list">

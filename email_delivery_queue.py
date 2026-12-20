@@ -17,10 +17,10 @@ CLAIM_TIMEOUT = timedelta(minutes=10)
 SAFE_REPLAY_TIME = timedelta(hours=23)
 LABELS = {'booking': 'Booking email', 'pos_sale': 'Till receipt',
           'pos_refund': 'Till refund receipt', 'creates_paid': 'CL Creates payment confirmation',
-          'custom_email_rule': 'Custom automated email'}
+          'custom_email_rule': 'Custom automated email', 'workflow_email':'Workflow email'}
 RETRY_ENDPOINTS = {'booking': 'admin_booking_email_retries', 'pos_sale': 'pos_retry_receipt',
                    'pos_refund': 'pos_refund_receipt_retry', 'creates_paid': 'creates_admin',
-                   'custom_email_rule': 'communications_automated_emails'}
+                   'custom_email_rule': 'communications_automated_emails', 'workflow_email':'workflow_email_page'}
 LAST_RUN_SETTING = 'email_delivery_last_run'
 
 

@@ -342,6 +342,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if status == 'SUCCESSFUL':
             sale.transaction_code = provider_code
             sale.paid_at = reader_payment_time(data.get('timestamp'))
+            emit=app.extensions.get('emit_workflow_event')
+            if emit: emit('sale',sale.id)
             if loyalty:
                 loyalty.award(sale)
         else:

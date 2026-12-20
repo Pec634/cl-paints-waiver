@@ -2311,6 +2311,7 @@ def booking_request():
             else:
                 db.session.flush()
                 app.extensions['stage_custom_email_rules']('booking', booking.id)
+                app.extensions['emit_workflow_event']('booking', booking.id)
             db.session.commit()
             if seasonal_form:
                 session['native_booking_confirmation'] = {'reference': booking.public_reference, 'message': confirmation(app.extensions['native_form_records']['settings'](seasonal_form), first_name, seasonal_form.title, booking.public_reference).get('confirmation_text', '')}
@@ -3707,6 +3708,15 @@ from payment_reconciliation import register as register_payment_reconciliation
 register_payment_reconciliation(app, db, PaymentReconciliation)
 
 
+from workflow_email_service import define_models as define_workflow_models, register as register_workflow_emails
+workflow_email_models = define_workflow_models(db)
+_workflow_sources = [Booking,ClientAccount,ClientEnquiry,Waiver,BookingMessage,BookingInvoice,PosSale,PosRefund,
+    BookingRewardHistory,website_enquiry_models[0],tool_models[1],tool_models[3],booking_lifecycle_models[1],
+    booking_lifecycle_models[2],native_form_models[1],db._giveaway_voucher,loyalty_models[2],creates_models[0]]
+register_workflow_emails(app,db,workflow_email_models,{model.__name__:model for model in _workflow_sources},
+    get_business_settings,lambda *args:send_client_email(*args),admin_required)
+
+
 from database_migrations import link_waiver_events, register as register_migrations, upgrade_email_history, upgrade_legacy_schema
 
 
@@ -3737,11 +3747,18 @@ def migrate_automated_emails():
         model.__table__.create(db.engine, checkfirst=True)
 
 
+def migrate_workflow_emails():
+    with db.engine.begin() as connection:
+        for model in workflow_email_models:
+            model.__table__.create(connection, checkfirst=True)
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
     ('0003_creates_library', initialize_creates_library),
     ('0004_automated_emails', migrate_automated_emails),
+    ('0005_workflow_emails', migrate_workflow_emails),
 ))
 
 

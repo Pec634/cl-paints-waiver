@@ -77,6 +77,7 @@ for area, names in {
 OWNER_ONLY = frozenset(('pos_staff_manage','admin_dashboard','admin_settings','settings_qr_code',
     'backups','rewards.download_database_backup','rewards.import_legacy_data','import_rewards_transfer',
     'admin_global_search','communications_configuration','wedding_followup_settings',
+    'communications_automated_emails','workflow_email_page','workflow_email_data',
     'google_calendar_connect','google_calendar_callback','google_calendar_disconnect','admin_google_calendar'))
 SHARED_PRIVATE = frozenset(('invoice_document','participant_photo_image','native_media','native_field_file','sumup_payment_refresh'))
 
