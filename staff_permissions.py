@@ -63,7 +63,7 @@ for area, names in {
     'rewards': 'admin_rewards admin_create_referral_code admin_import_referral_codes admin_deactivate_referral_code',
     'calendar': 'admin_calendar delete_availability_block admin_shared_calendar admin_booking_drafts admin_booking_draft',
     'communications': 'communications_messages communications_history communications_outgoing email_history update_enquiry admin_booking_email_retries',
-    'email_templates': 'communications_templates email_preview',
+    'email_templates': 'communications_templates email_preview pos_receipt_template',
     'payments': 'admin_payments admin_payment_proof payments_overview invoice_document sumup_payment_refresh sumup_booking_receipt',
     'loyalty': 'reverse_loyalty',
     'notifications': 'admin_notification_centre admin_phone_notifications',

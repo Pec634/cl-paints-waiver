@@ -1,0 +1,32 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Till receipt email | CL Paints{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='email-composer.css') }}">
+{% include '_communications_nav.html' %}
+<p><a href="{{ url_for('communications_templates') }}">Back to email templates</a></p>
+<section class="panel" aria-labelledby="receipt-template-heading">
+  <h2 id="receipt-template-heading">Till receipt email</h2>
+  <p>Edit the email for future till sales. Items, prices, payment details and sale references always come from the recorded sale. Saving does not send an email.</p>
+  {% if error %}<p class="booking-admin-error" role="alert">{{ error }}</p>{% endif %}
+  <div class="receipt-editor">
+    <form class="client-form" method="post" data-warn-unsaved>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Subject <small>(sale number is added automatically)</small><input name="subject" maxlength="140" required value="{{ receipt.subject }}"></label>
+      <label>Receipt heading<input name="heading" maxlength="100" required value="{{ receipt.heading }}"></label>
+      <label>Opening message (optional)<textarea name="intro" rows="3" maxlength="600">{{ receipt.intro }}</textarea></label>
+      <label>Closing message (optional)<textarea name="footer" rows="3" maxlength="600">{{ receipt.footer }}</textarea></label>
+      <label>Accent colour<input type="color" name="accent" required value="{{ receipt.accent }}"></label>
+      <div class="actions">
+        <button class="btn" type="submit" name="action" value="preview">Preview</button>
+        <button class="btn primary" type="submit" name="action" value="save">Save template</button>
+      </div>
+    </form>
+    <section class="email-preview-pane" aria-labelledby="receipt-preview-heading">
+      <h3 id="receipt-preview-heading">Sample receipt</h3>
+      {% if preview_only %}<p role="status">Preview updated. Changes are not saved yet.</p>{% endif %}
+      <p><strong>Subject:</strong> {{ sample_subject }}</p>
+      <iframe id="pos-receipt-preview" title="Sample till receipt email" sandbox srcdoc="{{ sample_html }}"></iframe>
+    </section>
+  </div>
+</section>
+{% endblock %}

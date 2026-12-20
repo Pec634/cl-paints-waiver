@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from urllib.error import URLError
 from zoneinfo import ZoneInfo
 from waiver_eligibility import signed_waiver_status as waiver_status, valid_signed_waiver
+from pos_receipt_templates import render_receipt
 
 from flask import abort, flash, has_request_context, redirect, render_template, request, session, url_for, jsonify, Response
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -274,15 +275,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         db.session.refresh(sale)
         try:
             items = json.loads(sale.items_json)
-            lines = [f'CL Paints receipt — Sale #{sale.id}', f'Reference: {sale.reference}',
-                f'Paid: {format_sale_time(sale.paid_at)}', f'Payment: {sale.method}', '']
-            lines.extend(f"{item['quantity']} x {item['name']} @ £{item['price']}" for item in items)
-            lines.append(f'\nTotal paid: £{sale.amount:.2f}')
-            if sale.cash_tender is not None:
-                lines.extend([f'Cash received: £{sale.cash_tender:.2f}', f'Change: £{sale.change_due:.2f}'])
-            lines.extend(['', 'Thank you for visiting CL Paints.', 'Questions about your receipt? Contact info@clpaints.com with the sale reference.'])
-            accepted = send_email and send_email(sale.receipt_email, f'CL Paints receipt — Sale #{sale.id}',
-                '\n'.join(lines), app.jinja_env.get_template('pos_receipt_email.html').render(sale=sale, items=items))
+            subject, plain, html = render_receipt(app, sale, items)
+            accepted = send_email and send_email(sale.receipt_email, subject, plain, html)
         except Exception:
             app.logger.warning('POS receipt sending failed for sale %s', sale.id)
             accepted = False

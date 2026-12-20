@@ -3557,6 +3557,8 @@ from portal_passkeys import register as register_passkeys
 register_passkeys(app, db, PortalPasskey, PasskeyChallenge, ClientAccount, ClientLoginEvent, pos_staff_models[0], get_current_client)
 register_pos(app, db, PosSale, Waiver, Participant, pos_access.required, PosProduct, send_client_email, pos_loyalty,
     save_waiver=save_waiver)
+from pos_receipt_templates import register as register_pos_receipt_templates
+register_pos_receipt_templates(app, db, BusinessSetting, admin_required)
 from pos import reader_transaction as pos_reader_transaction
 register_refunds(app, db, PosSale, PosRefund, pos_access.required, pos_reader_transaction, send_client_email)
 from pos_operations import register as register_pos_operations
