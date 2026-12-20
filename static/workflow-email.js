@@ -36,17 +36,21 @@
     awaiting:'Enquiry is still awaiting a reply', review:'Booking is still under review',
     confirmed:'Booking is still confirmed', unpaid:'Deposit is still unpaid', open:'Booking is not cancelled',
     complete:'Event is marked complete', saleValid:'Sale hasn’t been refunded or voided',
+    alterationPending:'The client has not acknowledged this alteration',
   };
   const defaultConditions={website:['awaiting'],portal:['awaiting'],booking:['review','open'],
-    confirmed:['confirmed','open'],deposit:['unpaid','open'],completed:['complete','open'],sale:['saleValid']};
+    confirmed:['confirmed','open'],deposit:['unpaid','open'],completed:['complete','open'],sale:['saleValid'],
+    'booking-alteration':['alterationPending','open']};
   const available={
     website:['awaiting'],portal:['awaiting'],booking:['review','unpaid','open'],
     confirmed:['confirmed','unpaid','open'],deposit:['unpaid','confirmed','open'],completed:['complete','open'],sale:['saleValid'],
+    'booking-alteration':['alterationPending','open'],
   };
   const testCases={
     website:[['Still waiting for a reply',['awaiting']],['Already replied',[]]],
     portal:[['Still waiting for a reply',['awaiting']],['Already replied',[]]],
     booking:[['Awaiting review',['review','open','unpaid']],['Already confirmed',['open']],['Cancelled',[]]],
+    'booking-alteration':[['Awaiting client review',['alterationPending','open']],['Already acknowledged',['open']],['Booking cancelled',[]]],
     confirmed:[['Confirmed booking',['confirmed','open']],['Confirmed, deposit unpaid',['confirmed','open','unpaid']],['Cancelled',[]]],
     deposit:[['Deposit unpaid',['unpaid','open','confirmed']],['Deposit already paid',['open','confirmed']],['Booking cancelled',['unpaid']]],
     completed:[['Event completed',['complete','open']],['Not marked complete',['open']],['Cancelled',[]]],
@@ -174,7 +178,7 @@
   const sampleEvents=document.getElementById('sample-events');
   const eventBoxes=document.getElementById('sample-event-boxes');
   const sameRecordGroups=[
-    ['booking','confirmed','date-proposed','date-accepted','date-declined','cancelled','completed','deposit','invoice','booking-payment','booking-message'],
+    ['booking','confirmed','date-proposed','date-accepted','date-declined','cancelled','completed','deposit','invoice','booking-payment','booking-message','booking-alteration'],
     ['order','order-paid','order-shipped','order-collection']
   ];
   const canUseAnd=values=>sameRecordGroups.some(group=>values.every(id=>group.includes(id)))
@@ -437,6 +441,7 @@
     document.querySelector('.email-rule-preview')?.remove();
     container.replaceChildren();scenario.replaceChildren();
     document.getElementById('sale-note').hidden=!selected().includes('sale');
+    document.getElementById('alteration-note').hidden=!selected().includes('booking-alteration');
     for(const id of available[active]){
       const wrapper=el('label','email-switch'), box=el('input');
       box.type='checkbox';box.value=id;

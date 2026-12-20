@@ -10,7 +10,7 @@ UTC = timezone.utc
 GROUPS = {
     'website': 'website', 'portal': 'portal', 'account-created': 'account',
     **dict.fromkeys(('booking','confirmed','date-proposed','date-accepted','date-declined',
-        'cancelled','completed','deposit','invoice','booking-payment','booking-message'), 'booking'),
+        'cancelled','completed','deposit','invoice','booking-payment','booking-message','booking-alteration'), 'booking'),
     **dict.fromkeys(('sale','sale-refund'), 'sale'),
     **dict.fromkeys(('order','order-paid','order-shipped','order-collection'), 'order'),
     'waiver': 'waiver', 'form': 'form', 'giveaway-entry': 'giveaway-entry',
@@ -19,11 +19,11 @@ GROUPS = {
 CHECKS = {
     'website': {'awaiting'}, 'portal': {'awaiting'}, 'booking': {'review','unpaid','open'},
     'confirmed': {'confirmed','unpaid','open'}, 'deposit': {'unpaid','confirmed','open'},
-    'completed': {'complete','open'}, 'sale': {'saleValid'},
+    'completed': {'complete','open'}, 'sale': {'saleValid'}, 'booking-alteration': {'alterationPending','open'},
 }
 REQUIRED = {'website': {'awaiting'}, 'portal': {'awaiting'}, 'booking': {'review','open'},
             'confirmed': {'confirmed','open'}, 'deposit': {'unpaid','open'},
-            'completed': {'complete','open'}, 'sale': {'saleValid'}}
+            'completed': {'complete','open'}, 'sale': {'saleValid'}, 'booking-alteration': {'alterationPending','open'}}
 EXCLUSIVE = (frozenset(('sale','sale-refund')), frozenset(('date-accepted','date-declined')), frozenset(('order-shipped','order-collection')))
 UNITS = {'minutes': 525600, 'hours': 8760, 'days': 365, 'weeks': 52, 'months': 12}
 NODE_KEY = re.compile(r'(?:trigger-[a-z-]+|start|join|time|check|send|skip)\Z')

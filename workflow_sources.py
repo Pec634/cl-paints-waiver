@@ -97,7 +97,7 @@ class Resolver:
             if not flow or flow.status=='new': facts.add('awaiting')
             name,email,reference=account.first_name,account.email,f'Enquiry #{identity}'
         elif event in {'booking','confirmed','cancelled','deposit','completed','date-proposed','date-accepted',
-                       'date-declined','booking-payment','booking-message','invoice'}:
+                       'date-declined','booking-payment','booking-message','booking-alteration','invoice'}:
             booking=self.get('Booking',parent)
             if not booking: return None
             name,email,reference=booking.first_name,booking.email,booking.public_reference
@@ -112,6 +112,10 @@ class Resolver:
                 if payment['deposit']>payment['paid'] and payment['outstanding']>0: facts.add('unpaid')
             if event=='cancelled' and booking.status!='Cancelled':
                 facts.discard('recordCurrent')
+            if event=='booking-alteration':
+                change=self.get('BookingChange',identity)
+                if change and change.booking_id==parent and change.acknowledged_at is None:
+                    facts.add('alterationPending')
             sources={'date-proposed':('BookingDateProposal','Pending'),'date-accepted':('BookingDateProposal','Accepted'),
                      'date-declined':('BookingDateProposal','Declined'),'booking-payment':('PaymentEntry','payment'),
                      'booking-message':('BookingMessage','client'),'invoice':('BookingInvoice',None)}

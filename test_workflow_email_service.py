@@ -3,6 +3,7 @@ from datetime import datetime,timedelta
 from unittest.mock import patch
 
 import test_client_portal as fixtures
+from client_notifications import booking_snapshot
 from email_delivery_queue import now
 from workflow_email_service import KIND
 
@@ -67,6 +68,32 @@ class LiveWorkflowTest(unittest.TestCase):
         self.assertEqual(Claim.query.count(),1)
         self.assertCountEqual([row.status for row in Run.query.all()],['accepted','skipped'])
         self.assertTrue(any('Matching message' in row['reason'] for row in self.admin.get(DATA).json['history']))
+
+    def test_booking_alteration_workflow_reminds_client_only_while_review_is_pending(self):
+        rule=self.rule(triggers=('booking-alteration',))
+        self.cmd('enable',id=rule['id'])
+        booking=self.fixture.booking('guest@example.com', status='Accepted')
+        update=main.app.extensions['client_booking_updated']
+        with main.app.test_request_context():
+            def change(theme, requires_review):
+                before=booking_snapshot(booking, main.booking_schedule_events)
+                booking.theme=theme
+                update(booking,before,main.booking_schedule_events,request_acknowledgement=requires_review)
+
+            change('Routine update',False)
+            self.assertEqual(Signal.query.count(),0)
+            change('First alteration',True)
+            first=main.notification_models[0].query.order_by(main.notification_models[0].id.desc()).first()
+            first.acknowledged_at=now()
+            main.db.session.commit()
+            change('Second alteration',True)
+        with patch.object(main,'send_client_email',return_value=True) as send:
+            self.worker.process(kind=KIND)
+        send.assert_called_once()
+        args=send.call_args.args
+        self.assertEqual(args[0],'guest@example.com')
+        self.assertIn(f'/client/bookings/{booking.id}#booking-updates',args[2])
+        self.assertCountEqual([run.status for run in Run.query.all()],['skipped','accepted'])
 
     def test_pause_cancels_pending_and_no_backfill_on_enable(self):
         self.event('before')

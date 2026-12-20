@@ -210,6 +210,10 @@ def register_notifications(app, db, models, Booking, Account, Owner, current_cli
         details = '\n'.join(f'{key}: {value["before"]} → {value["after"]}' for key, value in changes.items())
         if request_acknowledgement:
             details += '\n\n' + BOOKING_ACKNOWLEDGEMENT
+            emit = app.extensions.get('emit_workflow_event')
+            if emit:
+                db.session.flush()
+                emit('booking-alteration', booking_change.id, booking.id)
         tracked = {'Awaiting Payment': 'payment', 'Accepted': 'confirmed'}.get(booking.status) if 'Status' in changes else None
         return notify(booking.email, booking.first_name, 'booking', booking.public_reference, details,
                       url_for('client.booking_detail', booking_id=booking.id, _external=True),

@@ -1,7 +1,7 @@
 """Transactional event capture and paused-by-default custom workflow emails."""
 from string import Formatter
 from threading import Lock, Thread, Event
-from flask import abort, has_request_context, jsonify, render_template, request, session
+from flask import abort, has_request_context, jsonify, render_template, request, session, url_for
 from secrets import compare_digest, token_urlsafe
 from sqlalchemy import event as sa_event
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -73,7 +73,7 @@ def validated_text(payload):
 def register(app,db,models,registry,settings,send,admin_required):
     Rule,Signal,Run,Claim=models
     queue=app.extensions['email_delivery_queue']
-    resolver=Resolver(db,app,registry)
+    resolver=Resolver(db,app,{**registry, 'BookingChange':app.extensions['portal_booking_change_model']})
 
     def capture(conn,event,identity,parent):
         if event not in GROUPS or not identity or not parent:
@@ -177,7 +177,14 @@ def register(app,db,models,registry,settings,send,admin_required):
         subject,body=rule.subject.format_map(values),rule.body.format_map(values)
         if signal.trigger in ('sale','sale-refund') and any(word in subject.casefold() for word in ('receipt','payment confirmation')):
             outcome(run,'skipped','The till handles receipts separately.');return None
-        identity=message_key(signal.record_key,recipient.email,subject,body)
+        alteration=next((item for item in signals if item.trigger=='booking-alteration'),None)
+        record_key=signal.record_key
+        if alteration:
+            with app.test_request_context('/',base_url=settings()['public_app_url']):
+                link=url_for('client.booking_detail',booking_id=alteration.record_id,_external=True,_anchor='booking-updates')
+            body+=f'\n\nReview your booking updates: {link}'
+            record_key=f'{record_key}/booking-alteration/{alteration.source_id}'
+        identity=message_key(record_key,recipient.email,subject,body)
         claim=db.session.get(Claim,identity)
         if not claim:
             try:
