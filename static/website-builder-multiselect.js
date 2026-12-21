@@ -31,7 +31,7 @@ window.createBuilderMultiSelect=({frame,field,editor,getEdits,device,checkpoint,
    clear();setMode(mode);const doc=frame.contentDocument,main=doc.getElementById('content');if(!main||!editor())return;
    doc.addEventListener('click',event=>{if(suppressClick){suppressClick=false;event.preventDefault();event.stopImmediatePropagation();}},true);
    doc.addEventListener('pointerdown',event=>{
-     suppressClick=false;if(event.button!==0||!main.contains(event.target)||event.target.closest('.builder-resize-handle'))return;
+     suppressClick=false;if(event.button!==0||!main.contains(event.target)||main.classList.contains('builder-placing-text')||event.target.closest('.builder-resize-handle'))return;
      const all=candidates(),hit=all.find(ref=>node(ref)===event.target||node(ref).contains(event.target));
      if(selected.length&&hit!==undefined&&selected.some(ref=>same(ref,hit))&&!event.shiftKey){
        event.preventDefault();event.stopImmediatePropagation();suppressClick=true;

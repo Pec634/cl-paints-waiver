@@ -68,3 +68,5 @@
  .builder-toolbar .builder-save-group{margin-left:0}
  .builder-toolbar .builder-exit{padding:6px}
 }
+.builder-placing-text,.builder-placing-text *{cursor:crosshair!important}
+.wb-edited-text,.wb-cell p,.wb-cell h2,.wb-cell blockquote{white-space:pre-line;overflow-wrap:anywhere}

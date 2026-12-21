@@ -125,7 +125,10 @@
      const original=originals[i],e=edits[keys[i]]||edits[i]||{},signature=JSON.stringify([e,previewDevice||(innerWidth<=700?'mobile':innerWidth<=1000?'tablet':'desktop')]),previous=applied.get(n);
      if(previous?.signature===signature)return;
      if(n.tagName==='IMG')preserveImageSlot(n,e);
-     if(n.tagName!=='IMG'){if('text' in e)setText(n,e.text);else if(previous?.text)n.innerHTML=original.html;}
+     if(n.tagName!=='IMG'){
+       if('text' in e){setText(n,e.text);n.classList.add('wb-edited-text');}
+       else if(previous?.text){n.innerHTML=original.html;n.classList.remove('wb-edited-text');}
+     }
      if(n.tagName==='IMG'){setAttribute(n,'src',e.photo?e.image:original.src);setAttribute(n,'srcset',e.photo?null:original.srcset);setAttribute(n,'alt',e.alt??original.alt);}
      if(n.tagName==='A')setAttribute(n,'href',e.link||original.href);decorate(n,e);if(n.tagName==='IMG'&&e.photo&&!e.image)n.hidden=true;
      applied.set(n,{signature,text:'text' in e});

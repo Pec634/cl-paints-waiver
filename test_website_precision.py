@@ -63,6 +63,48 @@ class PrecisionBrowserTest(unittest.TestCase):
             assert(cell().style.width==='321px','desktop size preserved');
             get('reset-position').click();assert(cell().style.width!=='321px','device reset');
             get('undo').click();assert(cell().style.width==='321px','undo restores exact dimensions');
+            const preview=frame.contentDocument, win=frame.contentWindow;
+            const heading=win.websiteEditor.nodes.find(node=>node.tagName==='H1');
+            const original=heading.textContent;
+            heading.dispatchEvent(new win.MouseEvent('dblclick',{bubbles:true}));
+            let textEditor=preview.getElementById('builder-inline-text');
+            assert(textEditor&&textEditor.value===original,'double-click opens inline editing');
+            textEditor.value='Updated heading';
+            textEditor.blur();
+            assert(heading.textContent==='Updated heading','inline editing updates the canvas');
+            get('undo').click();
+            assert(heading.textContent===original,'one undo restores the original text');
+            get('place-text').click();
+            const section=win.websiteEditor.sections[0];
+            const clickX=168, clickY=section.getBoundingClientRect().top+24;
+            const clickPageY=clickY+win.scrollY;
+            section.dispatchEvent(new win.MouseEvent('click',{bubbles:true,clientX:clickX,clientY:clickY}));
+            const addedRow=section.previousElementSibling;
+            assert(addedRow?.matches('.wb-row'),'text box is placed before the clicked section');
+            const placed=addedRow.firstElementChild.getBoundingClientRect();
+            assert(Math.abs(placed.left-clickX)<2&&Math.abs(placed.top+win.scrollY-clickPageY)<2,'the box starts at the click coordinates');
+            textEditor=preview.getElementById('builder-inline-text');
+            assert(textEditor&&textEditor.value==='Type your text here','placed box opens for editing');
+            textEditor.value='New text box';
+            textEditor.blur();
+            assert(addedRow.textContent==='New text box','placed text is rendered');
+            const cellText=addedRow.querySelector('p');
+            cellText.click();
+            const sidebar=get('text');
+            sidebar.focus();
+            sidebar.value='With';
+            input(sidebar);
+            sidebar.value='With a single undo step';
+            input(sidebar);
+            sidebar.blur();
+            get('undo').click();
+            assert(cellText.textContent==='New text box','undo restores the text before typing began');
+            window.dispatchEvent(new Event('pagehide'));
+            const remembered=JSON.parse(sessionStorage.getItem('website-builder-history:home'));
+            assert(remembered.edits._blocks.at(-1).cells[0].text==='New text box','current edit is retained');
+            assert(remembered.redo.at(-1)._blocks.at(-1).cells[0].text==='With a single undo step','redo survives leaving the page');
+            get('redo').click();
+            assert(cellText.textContent==='With a single undo step','redo restores the entire text edit');
         ''')
 
     def test_precision_dimensions_grid_and_reset(self):

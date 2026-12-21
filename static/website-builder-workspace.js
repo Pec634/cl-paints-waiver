@@ -52,7 +52,7 @@
  settings.forEach(panel=>panels.settings.append(panel));
  const sections=get('sections').closest('.panel');sections.open=true;panels.sections.append(sections);
  panels.design.append(design,advanced);
- panels.content.append(controls);
+ panels.content.append(get('place-text').closest('.panel'),controls);
  [...tools.children].forEach(panel=>panels.content.append(panel));
  tools.append(tabs,...Object.values(panels));show('content');
  const empty=document.createElement('p');empty.id='builder-selection-hint';empty.className='builder-selection-hint';empty.textContent='Select an item in the preview to edit it, or add content below.';panels.content.insertBefore(empty,controls);
