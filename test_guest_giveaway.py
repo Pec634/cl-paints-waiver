@@ -35,6 +35,11 @@ class GuestGiveawayTest(unittest.TestCase):
         self.assertEqual(entry.email, 'guest@example.com')
         self.assertEqual(entry.terms_snapshot, self.form.terms)
         self.assertEqual(send.call_args.args[0], 'guest@example.com')
+        client = main.db.session.get(main.ClientAccount, entry.client_id)
+        receipt = send.call_args.args[2]
+        self.assertIn(client.account_number, receipt)
+        self.assertIn('sign in with the email address you entered', receipt)
+        self.assertNotIn(f'F-{entry.id}', receipt)
         with self.guest.session_transaction() as state:
             self.assertNotIn('client_id', state)
         self.assertEqual(self.guest.get(f'/client/form-submissions/{entry.id}').status_code, 404)

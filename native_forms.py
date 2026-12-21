@@ -131,10 +131,22 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
             raise ValueError('Confirm that you accept the displayed rules or permissions.')
         return data, field_uploads
 
-    def send_confirmation(form, item, first_name):
-        messages = confirmation(records['settings'](form), first_name, form.title, f'F-{item.id}')
+    def send_confirmation(form, item, first_name, *, guest_giveaway=False):
+        reference = db.session.get(Account, item.client_id).account_number if guest_giveaway else f'F-{item.id}'
+        messages = confirmation(records['settings'](form), first_name, form.title, reference)
+        body = messages.get('email_body') or (
+            f'Hello {first_name},\n\nWe received your submission for {form.title}. '
+            f'{"Client number" if guest_giveaway else "Reference"}: {reference}.\n\n'
+            'This is not a booking confirmation or notification of a giveaway win.\n\nCL Paints'
+        )
+        if guest_giveaway:
+            if messages.get('email_body') and reference not in body:
+                body += f'\n\nYour CL Paints client number is {reference}.'
+            body += ('\n\nIf you want to use the client portal later, '
+                     'sign in with the email address you entered and use the verification code sent to your inbox. '
+                     'You keep the same client number.')
         item.email_sent = send_email(item.email, messages.get('email_subject') or f'CL Paints: {form.title} received',
-            messages.get('email_body') or f'Hello {first_name},\n\nWe received your submission for {form.title}. Reference: F-{item.id}.\n\nThis is not a booking confirmation or notification of a giveaway win.\n\nCL Paints')
+            body)
 
     def pos_giveaway_open(form):
         return form.kind == 'giveaway' and available(form) and db.session.get(db._giveaway_draw, form.id) is None
@@ -573,7 +585,7 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
             for content,mime,filename in uploads:db.session.add(Media(submission_id=item.id,content=content,mime=mime,filename=filename))
             records['clear_draft'](form);workflows['track'](form,completed=True);db.session.commit()
             if form.kind != 'enquiry':
-                send_confirmation(form,item,account.first_name)
+                send_confirmation(form, item, account.first_name, guest_giveaway=guest_giveaway)
             db.session.commit();session.pop('native_form_'+str(form.id),None)
             if guest_giveaway:
                 session['guest_giveaway_received'] = form.id
