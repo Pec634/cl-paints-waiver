@@ -64,6 +64,9 @@ class PosTest(unittest.TestCase):
             self.assertEqual(sale.booking_id, booking.id)
             self.assertEqual(response.location, self.admin.post(path, data=form).location)
             self.assertEqual(main.booking_schedule_events(booking)[0]['finish_time'], '14:00')
+            timing = self.admin.get('/admin/pos/event-timing').get_json()
+            tracked = next(row for row in timing['bookings'] if row['key'] == f'{booking.id}:0')
+            self.assertEqual((tracked['local_finish'], tracked['extra']), ('14:00',0))
             sale_path = f'/admin/pos/sales/{sale.id}'
             self.assertIn(b'sumupmerchant://pay', self.admin.post(sale_path + '/start', data=form).data)
             payment = dict(status='SUCCESSFUL', currency='GBP', amount='22.50',
@@ -76,6 +79,18 @@ class PosTest(unittest.TestCase):
         self.assertEqual(main.PosSale.query.count(), 1)
         self.assertEqual(main.tool_models[1].query.count(), 0)
         self.assertEqual(main.booking_schedule_events(booking)[0]['finish_time'], '14:30')
+        timing = self.admin.get('/admin/pos/event-timing')
+        self.assertEqual(timing.headers['Cache-Control'], 'no-store')
+        tracked = next(row for row in timing.get_json()['bookings'] if row['key'] == f'{booking.id}:0')
+        self.assertEqual((tracked['local_finish'], tracked['extra']), ('14:30',30))
+        self.assertEqual(main.app.test_client().get('/admin/pos/event-timing').status_code, 302)
+        event = main.Event(name='Linked display test', event_date=now.date(), booking_id=booking.id,
+                           booking_day_number=1, status='Open')
+        main.db.session.add(event);main.db.session.commit()
+        timing = self.admin.get('/admin/pos/event-timing').get_json()
+        self.assertEqual(timing['trading'][str(event.id)]['extra'],30)
+        self.assertEqual(timing['trading'][str(event.id)]['local_finish'],'14:30')
+        self.assertFalse(any(row['key']==f'{booking.id}:0' for row in timing['bookings']))
         self.assertIn(b'New finish 14:30', self.admin.get(sale_path).data)
         receipt = f'/client/booking-extension-receipts/{sale.id}'
         self.assertEqual(main.app.test_client().get(receipt).status_code, 302)
@@ -113,6 +128,9 @@ class PosTest(unittest.TestCase):
             self.assertIsNone(sale.booking_extension.confirmed_finish)
             self.assertIn(b'Review this booking before resuming', self.admin.get(sale_path).data)
             self.assertEqual(main.booking_schedule_events(booking)[0]['finish_time'], '14:00')
+            tracked = next(row for row in self.admin.get('/admin/pos/event-timing').get_json()['bookings']
+                           if row['key'] == f'{booking.id}:0')
+            self.assertEqual((tracked['local_finish'], tracked['extra']), ('14:00',0))
             self.assertIn(b'overlaps another booking', self.admin.get('/admin/payments?filter=finance_review').data)
 
     @unittest.skipUnless(EDGE.is_file(), 'Microsoft Edge is not installed')

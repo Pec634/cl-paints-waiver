@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='workflow-email.css') }}">
 <script src="{{ url_for('static', filename='workflow-email.js') }}" defer></script>
 {% include '_communications_nav.html' %}
-<p><a href="{{ url_for('communications_automated_emails') }}">Back to automatic email settings</a></p>
+<p><a href="{{ url_for('communications_automated_emails') }}">Back to automatic email settings</a> · <a href="{{ url_for('staff_check_rules') }}">Staff rota &amp; event checks</a></p>
 <p id="demo-feedback" role="status" hidden></p>
 <p id="workflow-save-status" data-workspace-status role="status">New workflow draft</p>
 <div id="live-workflow" data-api="{{ url_for('workflow_email_data') }}">

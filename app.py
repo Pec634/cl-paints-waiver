@@ -211,11 +211,16 @@ class Participant(db.Model):
         backref=db.backref("participants", lazy=True)
     )
 
+from event_countdown import event_start, parse_start, till_timer_catalog
+
+
 class Event(db.Model):
     __tablename__ = "event"
     id = db.Column(db.Integer, primary_key=True)
     booking_id = db.Column(db.Integer, db.ForeignKey("booking.id"), nullable=True)
     booking_day_number = db.Column(db.Integer, nullable=True)
+    start_time = db.Column(db.Time, nullable=True)
+    finish_time = db.Column(db.Time, nullable=True)
     event_address = db.Column(db.Text, nullable=True)
 
     name = db.Column(
@@ -718,6 +723,7 @@ def admin_dashboard():
             if event_date >= today:
                 upcoming.append({"booking": booking, "event": event, "date": event_date,
                                  "days_until": (event_date - today).days,
+                                 "starts": event_start(event_date, event.get("start_time")),
                                  "outstanding": payment["outstanding"]})
     upcoming.sort(key=lambda item: (item["date"], item["event"].get("start_time", "")))
     upcoming_visible = upcoming[:12]
@@ -2441,6 +2447,10 @@ def booking_schedule_events(booking):
     return extensions.apply_schedule(booking, schedule_events) if extensions else schedule_events
 
 
+app.extensions['event_till_timers'] = lambda events, today: till_timer_catalog(
+    events, Booking, booking_original_schedule, app.extensions.get('booking_extensions'), today)
+
+
 def send_booking_status_email(booking):
     if not RESEND_API_KEY:
         print("Booking status email was not sent: RESEND_API_KEY is not configured.")
@@ -3264,6 +3274,7 @@ def event_moodboard_editor():
 @app.get("/admin/events")
 @admin_required
 def admin_events():
+    session.setdefault("event_time_csrf", secrets.token_urlsafe(32))
     archived_view = request.args.get('view') == 'archived'
     events = Event.query.filter(Event.status == 'Archived' if archived_view else Event.status != 'Archived').order_by(Event.id.desc()).all()
     loyalty_event_id = request.args.get('loyalty_event_id', type=int)
@@ -3336,6 +3347,17 @@ def admin_event_from_booking():
     return admin_create_booking_events(booking_id)
 
 
+def read_standalone_event_times(event_date):
+    raw_start, raw_finish = (request.form.get(key, '').strip() for key in ('start_time', 'finish_time'))
+    start, finish = parse_start(raw_start), parse_start(raw_finish)
+    starts, ends = event_start(event_date, start), event_start(event_date, finish)
+    if raw_start and not starts:
+        abort(400, 'Enter a valid UK start time for the event date.')
+    if raw_finish and (not starts or not ends or ends <= starts):
+        abort(400, 'Enter a valid UK finish time later than the start on the same date.')
+    return start, finish
+
+
 @app.post("/admin/events/create")
 @admin_required
 def admin_create_event():
@@ -3348,10 +3370,13 @@ def admin_create_event():
     else None
 )
 
+    start, finish = read_standalone_event_times(event_date)
     if name:
         event = Event(
             name=name,
             event_date=event_date,
+            start_time=start,
+            finish_time=finish,
             status="Closed",
             is_current=False
         )
@@ -3362,6 +3387,20 @@ def admin_create_event():
         return redirect(url_for("admin_events", _anchor=f"event-{event.id}"))
 
     return redirect(url_for("admin_events"))
+
+
+@app.post("/admin/events/<int:event_id>/start-time")
+@admin_required
+def admin_event_start_time(event_id):
+    event = db.get_or_404(Event, event_id)
+    token = session.get('event_time_csrf')
+    if not token or not secrets.compare_digest(token, request.form.get('csrf_token', '')):
+        abort(400)
+    if event.booking_id or event.status == 'Archived':
+        abort(400, 'This event uses its booking time or is archived.')
+    event.start_time, event.finish_time = read_standalone_event_times(event.event_date)
+    db.session.commit()
+    return redirect(url_for('admin_events', _anchor=f'event-{event.id}'))
 
 
 @app.post("/admin/events/<int:event_id>/rename")
@@ -3753,6 +3792,11 @@ _workflow_sources = [Booking,ClientAccount,ClientEnquiry,Waiver,BookingMessage,B
 register_workflow_emails(app,db,workflow_email_models,{model.__name__:model for model in _workflow_sources},
     get_business_settings,lambda *args:send_client_email(*args),admin_required)
 
+from staff_event_checks import define_models as define_staff_check_models, register as register_staff_checks
+staff_check_models = define_staff_check_models(db)
+register_staff_checks(app, db, staff_check_models, staff_time_models, equipment_models,
+                      get_business_settings, lambda *args: send_client_email(*args), admin_required)
+
 from editor_workspace import can_open_event_printables, register as register_editor_workspace
 register_editor_workspace(app, admin_required, native_form_models[0], workflow_email_models[0],
                           automated_email_models[0], Event, marketing_models[1], qr_models[0], MoodboardImage)
@@ -3794,12 +3838,50 @@ def migrate_workflow_emails():
             model.__table__.create(connection, checkfirst=True)
 
 
+def migrate_staff_event_readiness():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        existing = {item['name'] for item in inspect(connection).get_columns('event')}
+        if 'start_time' not in existing:
+            connection.exec_driver_sql('ALTER TABLE event ADD COLUMN start_time TIME')
+        staff_columns = {item['name'] for item in inspect(connection).get_columns('staff_member')}
+        if 'alert_email' not in staff_columns:
+            connection.exec_driver_sql('ALTER TABLE staff_member ADD COLUMN alert_email VARCHAR(254)')
+            connection.exec_driver_sql('CREATE UNIQUE INDEX uq_staff_member_alert_email ON staff_member (alert_email)')
+        assignment_columns = {item['name'] for item in inspect(connection).get_columns('staff_assignment')}
+        for field in ('planned_start', 'planned_finish'):
+            if field not in assignment_columns:
+                connection.exec_driver_sql(f'ALTER TABLE staff_assignment ADD COLUMN {field} TIME')
+        for model in staff_check_models:
+            model.__table__.create(connection, checkfirst=True)
+
+
+def migrate_staff_check_selections():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        columns = {item['name'] for item in inspect(connection).get_columns('staff_check_rule')}
+        for field in ('recipient_ids', 'checklist_keys'):
+            if field not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE staff_check_rule ADD COLUMN {field} JSON')
+
+
+def migrate_till_event_finish():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        columns = {item['name'] for item in inspect(connection).get_columns('event')}
+        if 'finish_time' not in columns:
+            connection.exec_driver_sql('ALTER TABLE event ADD COLUMN finish_time TIME')
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
     ('0003_creates_library', initialize_creates_library),
     ('0004_automated_emails', migrate_automated_emails),
     ('0005_workflow_emails', migrate_workflow_emails),
+    ('0006_staff_event_readiness', migrate_staff_event_readiness),
+    ('0007_staff_check_selections', migrate_staff_check_selections),
+    ('0008_till_event_finish', migrate_till_event_finish),
 ))
 
 

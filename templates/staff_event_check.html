@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block title %}Event checks | CL Paints staff{% endblock %}
+{% block body %}
+<main class="staff-clock-page" id="portal-main" style="max-width:750px;margin:24px auto;padding:0 16px">
+<section class="panel">
+<h1>CL Paints staff checklist</h1>
+{% if sign_in %}
+<p>Open your personal staff clocking link first. Then choose the checklist under <strong>Upcoming event checks</strong>, or reopen this email link. Ask your manager for a new personal link if you no longer have it.</p>
+{% else %}
+<h2>{{ rule.title }}</h2><p>{{ event.name }} · {{ local(run.starts_at).strftime('%a %d %b %Y at %H:%M') }} UK</p>
+{% if event.venue %}<p>{{ event.venue }}</p>{% endif %}
+{% if run.response %}<p><strong>{{ 'Readiness confirmed' if run.response == 'Ready' else 'Issue recorded' }}</strong> at {{ local(run.response_at).strftime('%d %b at %H:%M') }} UK.</p>{% if run.note %}<p>{{ run.note }}</p>{% endif %}
+{% for group in groups %}<section id="checklist-{{ group.key }}"><h3>{{ group.title }}</h3><ul>{% for index, task in group['items'] %}<li>{{ task }} · {{ 'Done' if index|string in run.completed else 'Not checked' }}</li>{% endfor %}</ul></section>{% endfor %}
+{% else %}
+<form class="client-form" method="post" action="{{ url_for('staff_event_check', run_id=run.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% for group in groups %}
+  <fieldset id="checklist-{{ group.key }}"><legend>{{ group.title }}</legend>
+    {% for index, task in group['items'] %}<label><span><input type="checkbox" name="done" value="{{ index }}"> {{ task }}</span></label>{% endfor %}
+  </fieldset>
+  {% endfor %}
+  <label>{{ 'What needs attention?' if issue else 'Notes (required when reporting an issue)' }}<textarea name="note" rows="4" maxlength="1000"></textarea></label>
+  <div class="client-action-row"><button class="btn {{ 'primary' if not issue else '' }}" name="response" value="Ready">Confirm all checks done</button><button class="btn {{ 'primary' if issue else '' }}" name="response" value="Issue">Report an issue</button></div>
+</form>
+{% endif %}
+<p><a href="{{ url_for('staff_clock') }}">Return to staff clocking</a></p>
+{% endif %}
+</section>
+</main>
+{% endblock %}

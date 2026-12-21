@@ -604,6 +604,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             tile_columns=tile_layout.columns if tile_layout else 2,
             loyalty_events=public_events, loyalty_enabled=bool(loyalty),
             trading_events=till_events, till_event_id=linked['id'],
+            event_timers=till_timing(till_events, day), timer_day=day,
             pending_loyalty_reviews=ledger.Refund.query.filter_by(loyalty_review_status='Needs review').order_by(ledger.Refund.id.desc()).limit(50).all() if ledger else [],
             products=Product.query.order_by(Product.tile_position.is_(None), Product.tile_position,
                 Product.name, Product.id).all(),
@@ -616,6 +617,17 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             history_events=history_events, event_names=event_names, pending_page=pending_page,
             completed_sale=completed, timed_out_sale=timed_out,
             automatic_card_checks=background_verification_enabled())
+
+    def till_timing(events, today):
+        lookup = app.extensions.get('event_till_timers')
+        return lookup(events, today) if lookup else dict(trading={}, bookings=[])
+
+    @app.get('/admin/pos/event-timing')
+    @admin_required
+    def pos_event_timing():
+        events = ledger.events() if ledger else (loyalty.events() if loyalty else [])
+        today = datetime.now(ZoneInfo('Europe/London')).date().isoformat()
+        return jsonify(day=today, **till_timing(events, today))
 
     @app.post('/admin/pos/till-event')
     @admin_required

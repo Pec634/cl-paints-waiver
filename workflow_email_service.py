@@ -219,6 +219,11 @@ def register(app,db,models,registry,settings,send,admin_required):
                 try:
                     with app.test_request_context('/',base_url=settings()['public_app_url']):
                         stage_due();queue.process(kind=KIND,recover=False)
+                        staff_stage = app.extensions.get('staff_event_check_stage')
+                        if staff_stage:
+                            from staff_event_checks import KIND as STAFF_KIND
+                            staff_stage()
+                            queue.process(kind=STAFF_KIND, recover=False)
                 except Exception:
                     db.session.rollback()
                     app.logger.exception('Workflow email delivery check failed')

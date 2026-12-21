@@ -151,6 +151,8 @@ Event Management | CL Paints
                 >
 
 
+                <label>Event start time (UK, optional)<input name="start_time" type="time"></label>
+                <label>Event finish time (UK, optional)<input name="finish_time" type="time"></label>
                 <button class="btn" type="submit">
                     Create Event
                 </button>
@@ -193,6 +195,16 @@ Event Management | CL Paints
                                 <time class="event-row-date" datetime="{{ event.event_date.isoformat() }}">{{ event.event_date.strftime('%d/%m/%Y') }}</time>
                                 {% else %}
                                 <span class="event-row-date">No date</span>
+                                {% endif %}
+                                {% if not event.booking_id and event.event_date %}
+                                <details class="event-row-disclosure"><summary>{{ (event.start_time.strftime('%H:%M') ~ ('–' ~ event.finish_time.strftime('%H:%M') if event.finish_time else ' start')) if event.start_time else 'Set event times' }}</summary>
+                                  <form method="post" action="{{ url_for('admin_event_start_time', event_id=event.id) }}">
+                                    <input type="hidden" name="csrf_token" value="{{ session.event_time_csrf }}">
+                                    <label>Event start time (UK)<input type="time" name="start_time" value="{{ event.start_time.strftime('%H:%M') if event.start_time else '' }}"></label>
+                                    <label>Event finish time (UK)<input type="time" name="finish_time" value="{{ event.finish_time.strftime('%H:%M') if event.finish_time else '' }}"></label>
+                                    <button class="btn small">Save event times</button>
+                                  </form>
+                                </details>
                                 {% endif %}
                                 {% set finance = event_finances[event.id] %}{% include '_event_finances.html' %}
                             </td>
