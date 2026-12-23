@@ -1,0 +1,7 @@
+<nav class="client-action-row" aria-label="Bookings, clients and payments">
+    {% for endpoint, label in [('admin_bookings', 'Bookings'), ('admin_clients', 'Clients'), ('payments_overview', 'Payments overview')] %}
+    {% if not staff_portal or staff_can(endpoint) %}
+    <a class="btn{{ ' primary' if request.endpoint == endpoint else '' }}" href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endif %}
+    {% endfor %}
+</nav>

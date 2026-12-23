@@ -291,6 +291,12 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
         from form_publish_checks import checklist
         return checklist(form,records['settings'](form),lambda identity:db.session.get(db._native_form_image,identity) is not None)
 
+    def publish_form(form):
+        result = publish_checks(form)
+        if not result['ready']:
+            raise ValueError('Before publishing: ' + ' '.join(result['errors']))
+        form.enabled = True
+
     @app.get('/admin/native-forms/<int:form_id>/checklist')
     @admin_required
     def native_form_checklist(form_id):
@@ -338,23 +344,26 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
     @admin_required
     def native_forms_admin():
         submitted = None
+        reopen_editor = request.args.get('reopen') == '1'
         if request.method=='POST':
             check()
+            action = request.form.get('action')
+            reopen_editor = reopen_editor or action == 'save_and_reopen'
             try:
-                if request.form.get('action')=='preset':
+                if action=='preset':
                     preset=PRESETS.get(request.form.get('preset'))
                     if not preset:raise ValueError('Choose a listed template.')
                     form=Form(kind=preset['kind'],title=preset['title'],description=preset['description'],terms=preset['terms'],fields_json=json.dumps(preset['fields']))
                     db.session.add(form)
                     if request.form.get('preset') == 'wedding_fair':
                         db.session.flush(); records['set_settings'](form, {'wedding_followup': '4h'})
-                elif request.form.get('action')=='duplicate':
+                elif action=='duplicate':
                     source=db.get_or_404(Form,request.form.get('id',type=int))
                     form=Form(kind=source.kind,title=source.title[:143]+' (copy)',description=source.description,
                         terms=source.terms,fields_json=source.fields_json,enabled=False)
                     db.session.add(form)
                     db.session.flush();records['set_settings'](form,records['settings'](source))
-                elif request.form.get('action') == 'delete_draft':
+                elif action == 'delete_draft':
                     if request.form.get('confirm_delete') != 'yes':
                         raise ValueError('Confirm that you want to delete this draft.')
                     form = Form.query.filter_by(id=request.form.get('id', type=int)).with_for_update().first_or_404()
@@ -366,14 +375,13 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
                         raise ValueError('This draft has linked records and cannot be deleted.') from None
                     flash('Draft form deleted.', 'success')
                     return redirect(url_for('native_forms_admin'))
-                elif request.form.get('action')=='toggle':
+                elif action in ('toggle', 'close', 'close_and_edit'):
                     form=Form.query.filter_by(id=request.form.get('id',type=int)).with_for_update().first_or_404()
-                    if form.enabled:
+                    if action == 'toggle' and not form.enabled:
+                        publish_form(form)
+                    elif form.enabled:
                         records['record_version'](form)
-                    else:
-                        result=publish_checks(form)
-                        if not result['ready']:raise ValueError('Before publishing: '+' '.join(result['errors']))
-                    form.enabled=not form.enabled
+                        form.enabled = False
                 else:
                     kind=request.form.get('kind');title=request.form.get('title','').strip()
                     terms=request.form.get('terms','').strip();description=request.form.get('description','').strip()
@@ -401,33 +409,55 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
                     start=stamp(request.form.get('starts_at'));end=stamp(request.form.get('ends_at'))
                     if start and end and end<=start:raise ValueError('Closing time must follow opening time.')
                     form_id=request.form.get('id',type=int)
-                    form=db.get_or_404(Form,form_id) if form_id else Form(kind=kind)
-                    if request.form.get('action')=='autosave' and form_id:
-                        form=Form.query.filter_by(id=form_id).populate_existing().with_for_update().first()
+                    if action == 'save_and_reopen' and not form_id:
+                        abort(400)
+                    check_revision = form_id and (action in ('autosave', 'save_and_reopen') or reopen_editor)
+                    if check_revision:
+                        form=Form.query.filter_by(id=form_id).populate_existing().with_for_update().first_or_404()
                         if request.form.get('revision')!=revision(form):
-                            return jsonify(error='This draft changed in another tab. Reload before continuing; your current edits have not been overwritten.'),409
+                            error = 'This draft changed in another tab. Reload before continuing; your current edits have not been overwritten.'
+                            if action == 'autosave':
+                                return jsonify(error=error), 409
+                            raise ValueError(error)
+                    else:
+                        form=db.get_or_404(Form,form_id) if form_id else Form(kind=kind)
                     if form.enabled or form.kind!=kind:raise ValueError('Unpublish before editing; form type cannot change.')
                     form.title=title;form.description=description;form.terms=terms;form.fields_json=json.dumps(fields);form.starts_at=start;form.ends_at=end
                     db.session.add(form)
                     if records['settings'](form).get('wedding_followup') == '4h': settings_data['wedding_followup'] = '4h'
                     db.session.flush();records['set_settings'](form,settings_data)
+                    if action == 'save_and_reopen':
+                        publish_form(form)
                 records['record_version'](form)
                 db.session.commit()
-                action=request.form.get('action')
                 if action=='autosave':return jsonify(id=form.id,revision=revision(form),saved_at=datetime.utcnow().isoformat()+'Z')
+                if action == 'close':
+                    flash('Form closed to new responses.', 'success')
+                    if request.form.get('return_to') == 'offers':
+                        return redirect(url_for('forms_offers', _anchor='giveaway-entries' if form.kind == 'giveaway' else 'customer-forms'))
+                    return redirect(url_for('native_forms_admin', _anchor='your-forms'))
+                if action == 'close_and_edit':
+                    flash('Responses are paused. Save and reopen the form when you’re ready.', 'success')
+                    return redirect(url_for('native_forms_admin', edit=form.id, reopen=1, _anchor='form-editor'))
+                if action == 'save_and_reopen':
+                    flash('Changes saved and published. The public link uses the updated form during its availability window.', 'success')
+                    return redirect(url_for('native_forms_admin', _anchor='your-forms'))
                 if action=='toggle':
                     message='Published. Responses are accepted during the availability window.' if form.enabled else 'Unpublished. Responses are paused; you can now edit the draft.'
                 elif action=='duplicate':message='Created a draft copy. Set new opening and closing dates before publishing.'
+                elif reopen_editor:message='Draft saved. Use Save & reopen when you’re ready to accept responses again.'
                 else:message='Draft saved. Review it, then publish from Your forms when ready.'
                 flash(message,'success')
-                if request.form.get('action') in ('preset','duplicate') or not request.form.get('action'):
+                if not action and reopen_editor:
+                    return redirect(url_for('native_forms_admin', edit=form.id, reopen=1, _anchor='form-editor'))
+                if action in ('preset','duplicate') or not action:
                     return redirect(url_for('native_forms_admin',edit=form.id))
             except ValueError as error:
                 db.session.rollback()
-                if request.form.get('action')=='autosave':
+                if action=='autosave':
                     return jsonify(error=str(error)),400
                 flash(str(error),'error')
-                if not request.form.get('action'):submitted=request.form
+                if not action or action == 'save_and_reopen':submitted=request.form
             if submitted is None:return redirect(url_for('native_forms_admin'))
         edit_id=submitted.get('id',type=int) if submitted is not None else request.args.get('edit',type=int)
         edit_form=db.get_or_404(Form,edit_id) if edit_id else None
@@ -435,8 +465,11 @@ def register(app,db,models,Account,Booking,current_client,admin_required,send_em
         builder_fields=submitted.get('fields_json','') if submitted is not None else (edit_form.fields_json if edit_form else '[]')
         forms = Form.query.order_by(Form.id.desc()).all()
         draft_ids = {form.id for form in forms if not form.enabled}
+        builder_revision = revision(edit_form) if edit_form else ''
+        if reopen_editor and submitted is not None:
+            builder_revision = submitted.get('revision', '')
         return render_template('admin_native_forms.html',forms=forms,deletable_drafts=draft_ids - protected_forms(draft_ids),csrf=csrf(),edit_form=edit_form,submitted=submitted,available=available,now=datetime.utcnow(),builder_fields=builder_fields,
-            form_settings=records['settings'](edit_form) if edit_form else {},versions=records['versions'](edit_form) if edit_form else [],builder_revision=revision(edit_form) if edit_form else '',
+            form_settings=records['settings'](edit_form) if edit_form else {},versions=records['versions'](edit_form) if edit_form else [],builder_revision=builder_revision,reopen_editor=reopen_editor,
             edit_fields='\n'.join(f"{f['label']} | {f['type']} | {'required' if f['required'] else 'optional'}"+(' | '+', '.join(f['options']) if f.get('options') else '') for f in json.loads(edit_form.fields_json)) if edit_form else '',local=local)
 
     Settings, Version, *_ = db._native_extra_models

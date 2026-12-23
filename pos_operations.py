@@ -66,6 +66,8 @@ def register(app,db,models,Sale,Waiver,access,ledger):
         raw=request.get_json(silent=True) or {}
         try:
             items,_=parse_items(json.dumps(raw.get('items')))
+            if any('product_id' not in item for item in items):
+                raise ValueError('Only items from saved till tiles can be held.')
             label=str(raw.get('label','')).strip()
             if not label or len(label)>80: raise ValueError('Name this held basket (up to 80 characters).')
             payload={key:raw.get(key) for key in ('waiver','receipt_email','receipt_requested','trading_event_id','loyalty_event_id','loyalty_people')}

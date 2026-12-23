@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import os
+import re
 import secrets
 from zoneinfo import ZoneInfo
 from flask import abort, flash, redirect, request, session, url_for
@@ -66,12 +67,43 @@ def register(app,db,Correction,Booking,Entry,Change,Checkout,schedule,admin_requ
         if not booking or not correction_allowed(booking): return dict(historical_finances_available=False)
         return dict(historical_finances_available=True,historical_finances_version=revision(booking),
             historical_finances_token=session.setdefault(f'historical_finances_{booking.id}',secrets.token_hex(24)),
+            historical_extra_time_rate=app.extensions['booking_extensions'].rate(),
             historical_corrections=Correction.query.filter_by(booking_id=booking.id).order_by(Correction.id.desc()).all())
 
     def timeline(booking):
-        return [dict(at=row.recorded_at,label='Historical financial correction',actor=row.recorded_by,
+        return [dict(at=row.recorded_at,label='Manual payment correction' if 'payment_entry' in json.loads(row.before_json) else 'Historical financial correction',actor=row.recorded_by,
             details=row.reason) for row in Correction.query.filter_by(booking_id=booking.id).all()]
     app.extensions['historical_finances_timeline']=timeline
+
+    def can_correct_payment(entry):
+        return entry.kind == 'payment' and (
+            entry.token.startswith('historical-') or bool(re.fullmatch(r'[A-Za-z0-9_-]{43}', entry.token))
+        )
+
+    def correct_payment(booking, entry):
+        if not can_correct_payment(entry):
+            raise ValueError('Only manually recorded payments can be corrected here.')
+        if request.form.get('previous_amount') != str(entry.amount):
+            raise ValueError('This payment has changed. Review the current amount before correcting it.')
+        amount = money(request.form.get('amount', ''))
+        if not amount or amount == entry.amount:
+            raise ValueError('Enter a different positive payment amount.')
+        reason = request.form.get('reason', '').strip()
+        if not reason or len(reason) > 500:
+            raise ValueError('Enter a reason for changing the amount.')
+        if amount < entry.amount and amount + app.extensions['payment_summary'](booking)['paid'] < entry.amount:
+            raise ValueError('The corrected payments cannot be less than the recorded refunds.')
+        if unresolved_booking_checkouts(db, Checkout, booking.id).first():
+            raise ValueError('Reconcile the pending online payment before correcting this amount.')
+        db.session.add(Correction(booking_id=booking.id,token=secrets.token_hex(24),
+            reason=f'Payment #{entry.id} changed from £{entry.amount:.2f} to £{amount:.2f}. {reason}',
+            before_json=json.dumps(dict(payment_entry=entry.id, amount=str(entry.amount))),
+            after_json=json.dumps(dict(payment_entry=entry.id, amount=str(amount))),
+            recorded_by=recorded_actor(os.getenv('ADMIN_EMAIL') or 'CL Paints admin')))
+        entry.amount = amount
+
+    app.extensions['can_correct_manual_booking_payment'] = can_correct_payment
+    app.extensions['correct_manual_booking_payment'] = correct_payment
 
     @app.post('/admin/bookings/<int:booking_id>/historical-finances')
     @admin_required
@@ -93,6 +125,22 @@ def register(app,db,Correction,Booking,Entry,Change,Checkout,schedule,admin_requ
             reason=request.form.get('reason','').strip()
             if not reason or len(reason)>2000: raise ValueError('Enter a correction reason of up to 2,000 characters.')
             event_cost=money(request.form.get('event_cost',''))
+            extra_minutes = 0
+            if 'extra_time_blocks' in request.form or 'extra_time_minutes' in request.form:
+                if 'extra_time_blocks' in request.form:
+                    blocks = request.form.get('extra_time_blocks', type=int)
+                    extra_minutes = blocks * 15 if blocks is not None else None
+                else:
+                    extra_minutes = request.form.get('extra_time_minutes', type=int)
+                if extra_minutes is None or extra_minutes < 0 or extra_minutes % 15:
+                    raise ValueError('Enter extra time in 15-minute increments.')
+                rate = app.extensions['booking_extensions'].rate()
+                if extra_minutes and request.form.get('extra_time_rate') != f'{rate:.2f}':
+                    raise ValueError('The extra-time rate changed. Review the new rate and try again.')
+                extra_time = money(rate * (extra_minutes // 15))
+            else:
+                extra_time = money(request.form.get('extra_time_charge', '0'))
+            event_cost=money(str(event_cost+extra_time))
             travel=money(request.form.get('travel_charge',''))
             received=money(request.form.get('received_amount','0'))
             summary=app.extensions['payment_summary'](booking)
@@ -120,7 +168,8 @@ def register(app,db,Correction,Booking,Entry,Change,Checkout,schedule,admin_requ
                 for key in before.keys()|after.keys() if before.get(key)!=after.get(key)}
             db.session.add(Correction(booking_id=booking.id,token=token,reason=reason,
                 before_json=json.dumps(before_money),after_json=json.dumps(dict(event_cost=str(event_cost),travel=str(travel),
-                    added_payment=str(received),paid_date=str(paid_date or ''),method=method,reference=reference)),
+                    extra_time_minutes=extra_minutes,extra_time_charge=f'{extra_time:.2f}',added_payment=str(received),
+                    paid_date=str(paid_date or ''),method=method,reference=reference)),
                 recorded_by=recorded_actor(os.getenv('ADMIN_EMAIL') or 'CL Paints admin')))
             if changes: db.session.add(Change(booking_id=booking.id,changes_json=json.dumps(changes)))
             db.session.commit()

@@ -67,6 +67,42 @@ class HistoricalFinancesTest(unittest.TestCase):
         self.assertEqual(main.tool_models[1].query.count(),2)
         self.assertEqual(received.amount,Decimal('50'))
 
+    def test_extra_time_increases_corrected_total_without_recording_a_payment(self):
+        rate = main.app.extensions['booking_extensions'].rate()
+        before = self.data(event_cost='200.00', extra_time_blocks='1.5',
+                           extra_time_rate=f'{rate:.2f}', received_amount='0')
+        self.fixture.admin.post(self.path, data=before)
+        self.assertEqual(main.BookingFinancialCorrection.query.count(), 0)
+        self.fixture.admin.post(self.path, data=dict(before, extra_time_blocks='4', extra_time_rate='0.01'))
+        self.assertEqual(main.BookingFinancialCorrection.query.count(), 0)
+        self.fixture.admin.post(self.path, data=self.data(
+            event_cost='200.00', extra_time_blocks='4', extra_time_rate=f'{rate:.2f}', received_amount='0'))
+        summary = main.app.extensions['payment_summary'](self.booking)
+        self.assertEqual(summary['total'], Decimal('220') + rate * 4)
+        self.assertEqual(summary['paid'], Decimal('0'))
+        correction = main.BookingFinancialCorrection.query.one()
+        self.assertIn('"extra_time_minutes": 60', correction.after_json)
+        self.assertIn(f'"extra_time_charge": "{rate * 4:.2f}"', correction.after_json)
+
+    def test_manual_payment_amount_correction_keeps_audit_and_rejects_stale_or_synced_payments(self):
+        self.fixture.admin.post(self.path, data=self.data(received_amount='50'))
+        entry = main.tool_models[1].query.one()
+        self.assertIn(b'Correct amount', self.fixture.admin.get(self.page).data)
+        correction = dict(action='correct_payment', csrf_token='admin-token', entry_id=entry.id,
+                          amount='65.00', previous_amount='50.00', reason='Corrected bank transfer amount')
+        response = self.fixture.admin.post(self.page, data=correction)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(entry.amount, Decimal('65.00'))
+        self.assertEqual(main.tool_models[1].query.count(), 1)
+        audit = main.BookingFinancialCorrection.query.order_by(main.BookingFinancialCorrection.id.desc()).first()
+        self.assertIn('changed from £50.00 to £65.00', audit.reason)
+        self.fixture.admin.post(self.page, data=dict(correction, amount='70'))
+        self.assertEqual(entry.amount, Decimal('65.00'))
+        entry.token = 'sumup-verified'
+        main.db.session.commit()
+        self.fixture.admin.post(self.page, data=dict(correction, amount='70', previous_amount='65.00'))
+        self.assertEqual(entry.amount, Decimal('65.00'))
+
     def test_admin_csrf_stale_and_invalid_inputs_cannot_change_money(self):
         data=self.data()
         self.assertEqual(self.fixture.client.post(self.path,data=data).status_code,302)

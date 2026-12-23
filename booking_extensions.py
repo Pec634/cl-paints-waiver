@@ -11,6 +11,7 @@ from sqlalchemy.orm import joinedload
 
 UK = ZoneInfo('Europe/London')
 MAX_SAME_DAY_MINUTES = 24 * 60 - 15
+BILLED_TO_BOOKING = 'Added to booking'
 
 
 def define_model(db, Sale):
@@ -32,7 +33,7 @@ class BookingExtensions:
         self.app, self.db, self.Booking, self.Sale = app, db, Booking, Sale
         self.Extension = Sale.Extension
         self.settings = settings
-        app.jinja_env.globals['booking_extension_sales'] = lambda booking: self.paid(booking.id)
+        app.jinja_env.globals['booking_extension_sales'] = lambda booking: self.completed(booking.id)
         app.jinja_env.globals['extension_booking'] = lambda sale: db.session.get(Booking, sale.booking_id)
 
         @app.get('/client/booking-extension-receipts/<int:sale_id>')
@@ -51,9 +52,13 @@ class BookingExtensions:
             response.headers['Cache-Control'] = 'private, no-store'
             return response
 
-    def paid(self, booking_id):
+    def completed(self, booking_id):
         return self.Extension.query.options(joinedload(self.Extension.sale)).join(self.Sale).filter(
-            self.Sale.booking_id == booking_id, self.Sale.status == 'Paid').order_by(self.Sale.id).all()
+            self.Sale.booking_id == booking_id, self.Sale.status.in_(('Paid', BILLED_TO_BOOKING))
+        ).order_by(self.Sale.id).all()
+
+    def private_day(self, booking, day):
+        return (day.get('publicity_type') or booking.publicity_type) == 'Private'
 
     def finance_issues(self):
         issues = {}
@@ -68,14 +73,15 @@ class BookingExtensions:
     def apply_schedule(self, booking, events):
         if not booking.id:
             return events
-        for row in self.paid(booking.id):
+        for row in self.completed(booking.id):
             index = row.sale.event_index
             if not row.confirmed_finish or index is None or index >= len(events):
                 continue
             day = events[index]
             original = row.original_finish
             if day.get('date') == row.booking_day.isoformat() and str(day.get('finish_time', ''))[:5] == original.strftime('%H:%M'):
-                events[index] = dict(day, finish_time=row.confirmed_finish.strftime('%H:%M'))
+                events[index] = dict(day, finish_time=row.confirmed_finish.strftime('%H:%M'),
+                                     extension_billed=row.sale.status == BILLED_TO_BOOKING)
         return events
 
     def today(self):
@@ -128,7 +134,10 @@ class BookingExtensions:
                 raise ValueError('The extension overlaps another booking or unavailable time.')
         return start, end
 
-    def reserve(self, booking_id, index, minutes, quoted_amount):
+    def reserve(self, booking_id, index, minutes, quoted_amount, *, bill_later=False):
+        if bill_later and self.db.engine.dialect.name == 'sqlite':
+            self.Booking.query.filter_by(id=booking_id).update(
+                {self.Booking.status: self.Booking.status}, synchronize_session=False)
         booking = self.Booking.query.filter_by(id=booking_id).with_for_update().first()
         if not booking or minutes is None or not 15 <= minutes <= MAX_SAME_DAY_MINUTES or minutes % 15:
             raise ValueError('Select a booking and an extension in 15-minute increments.')
@@ -150,6 +159,29 @@ class BookingExtensions:
         return booking, amount, self.Extension(booking_day=original.date(), original_finish=original,
                                                minutes=minutes, active_key=active_key)
 
+    def add_to_balance(self, booking, day_index, extension, amount):
+        from payment_workflow import payments_allowed
+
+        day = self.app.extensions['booking_schedule'](booking)[day_index]
+        if not self.private_day(booking, day) or not payments_allowed(booking):
+            raise ValueError('Only confirmed private bookings eligible for online payments can add extra time to the balance.')
+        if self.app.extensions['booking_has_open_checkout'](booking.id):
+            raise ValueError('An earlier SumUp checkout is open. Check its status and wait for it to close before changing the balance.')
+        self.lock_calendar()
+        now = datetime.now(UK).replace(tzinfo=None)
+        extension.confirmed_start, extension.confirmed_finish = self.window(
+            booking, day_index, extension.original_finish, extension.minutes, now)
+        total = (booking.total_event_cost or Decimal('0')) + amount
+        if total > Decimal('999999.99'):
+            raise ValueError('The extra-time charge would exceed the maximum booking price.')
+        booking.total_event_cost = total
+        extension.active_key = None
+
+    def lock_calendar(self):
+        # Booking row locks cover one booking. Extensions can overlap across bookings.
+        if self.db.engine.dialect.name == 'postgresql':
+            self.db.session.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': 73920541})
+
     def check_start(self, sale):
         row = sale.booking_extension
         booking = self.Booking.query.filter_by(id=sale.booking_id).with_for_update().one()
@@ -163,9 +195,7 @@ class BookingExtensions:
             row.active_key = None
             return
         booking = self.Booking.query.filter_by(id=sale.booking_id).with_for_update().one()
-        # PostgreSQL row locks cover one booking; extension availability spans bookings.
-        if self.db.engine.dialect.name == 'postgresql':
-            self.db.session.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': 73920541})
+        self.lock_calendar()
         paid_local = sale.paid_at.replace(tzinfo=timezone.utc).astimezone(UK).replace(tzinfo=None)
         now = datetime.now(UK).replace(tzinfo=None)
         try:

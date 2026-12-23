@@ -1,7 +1,26 @@
-{% extends 'rewards/base.html' %}{% block content %}<h1>Payments · {{ booking.public_reference }}</h1><p>{{ booking.first_name }} {{ booking.last_name }} · Manage deposits, verified online payments and manual entries.</p>
-{% if not staff_portal or staff_can('admin_booking_detail') %}<p><a class="btn" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">View full booking and client details</a></p>{% endif %}
-{% if payment.total==0 and payment.paid>0 %}<p class="booking-admin-error" role="alert">This booking has a &pound;0.00 total but payments have been recorded. Check the full agreed booking price using Correct imported / historical booking figures below. Do not record the same deposit again.</p>{% endif %}<section class="stats"><article><span>Estimated total</span><strong>£{{ '%.2f'|format(payment.total) }}</strong></article><article><span>Received (after refunds)</span><strong>£{{ '%.2f'|format(payment.paid) }}</strong></article><article><span>Outstanding</span><strong>£{{ '%.2f'|format(payment.outstanding) }}</strong></article><article><span>Overpayment credit</span><strong>£{{ '%.2f'|format(payment.credit) }}</strong></article></section>{% if show_confirmation %}
-<section class="panel" aria-labelledby="booking-confirmation-title">
+{% extends 'rewards/base.html' %}
+{% block title %}Booking payments | CL Paints{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='booking-payments.css') }}">
+<div class="booking-payments">
+<header class="booking-payments-header">
+    <div><h1>Booking payments</h1><p>{{ booking.first_name }} {{ booking.last_name }} &middot; {{ booking.public_reference }}</p></div>
+    {% set linked_client = booking_client_account(booking) if not staff_portal or staff_can('admin_client_profile') else none %}
+    <nav class="booking-payment-context" aria-label="Related records">
+        {% if not staff_portal or staff_can('admin_booking_detail') %}<a href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">Booking details</a>{% endif %}
+        {% if linked_client %}<a href="{{ url_for('admin_client_profile', client_id=linked_client.id, tab='bookings', _anchor='client-profile-records') }}">Client profile</a>{% endif %}
+        {% if not staff_portal or staff_can('payments_overview') %}<a href="{{ url_for('payments_overview') }}">Payments overview</a>{% endif %}
+    </nav>
+</header>
+{% if payment.total==0 and payment.paid>0 %}<p class="booking-admin-error" role="alert">This booking has a &pound;0.00 total and recorded payments. Review the {% if historical_finances_available %}<a href="#historical-finances">agreed booking price</a>{% else %}agreed booking price{% endif %} before recording another payment.</p>{% endif %}
+<dl class="booking-payments-totals" aria-label="Payment totals">
+    <div class="booking-payment-outstanding"><dt>Outstanding</dt><dd>&pound;{{ '%.2f'|format(payment.outstanding) }}</dd>{% if payment.outstanding > 0 and payment.balance_due %}<small>Due {{ payment.balance_due.strftime('%d %b %Y') }}</small>{% endif %}</div>
+    <div><dt>Booking total</dt><dd>&pound;{{ '%.2f'|format(payment.total) }}</dd></div>
+    <div><dt>Received after refunds</dt><dd>&pound;{{ '%.2f'|format(payment.paid) }}</dd></div>
+    {% if payment.credit > 0 %}<div><dt>Overpayment credit</dt><dd>&pound;{{ '%.2f'|format(payment.credit) }}</dd></div>{% endif %}
+</dl>
+{% if show_confirmation %}
+<section class="booking-payment-confirmation" aria-labelledby="booking-confirmation-title">
     <h2 id="booking-confirmation-title">Booking confirmation</h2>
     {% if confirmation_blocker %}
         <p>{{ confirmation_blocker }}</p>
@@ -17,8 +36,44 @@
     {% endif %}
 </section>
 {% endif %}
-{% include '_invoice_amount_warnings.html' %}{% include '_booking_client_profile.html' %}{% include '_historical_booking_finances.html' %}{% include '_booking_cashup_summary.html' %}{% include '_online_payments.html' %}{% include '_booking_extra_time_sales.html' %}{% include '_booking_invoices.html' %}<div class="client-grid"><form method="post" class="panel client-form"><h2>Payment schedule</h2><p>If a deposit is required, it must be recorded before the booking can be confirmed.</p><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="action" value="plan"><label>Deposit requested (£)<input type="number" name="deposit" min="0" step="0.01" value="{{ payment.deposit }}" required></label><label>Deposit due date (optional)<input type="date" name="deposit_due" value="{{ payment.deposit_due or '' }}"></label><label>Balance due date override<input type="date" name="balance_due" value="{{ payment.balance_due_override or '' }}"></label><p>Leave blank to use the event date ({{ booking.event_date.strftime('%d %b %Y') }}).</p><button class="btn primary">Save schedule</button></form><form method="post" class="panel client-form"><h2>Record payment or refund</h2><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><input type="hidden" name="action" value="entry"><input type="hidden" name="entry_token" value="{{ entry_token }}"><label>Type<select name="kind"><option value="payment">Payment received</option><option value="refund">Refund sent</option></select></label><label>Amount (£)<input type="number" name="amount" min="0.01" step="0.01" required></label><label>Date<input type="date" name="paid_date" max="{{ today }}" value="{{ today }}" required></label><label>Payment method<select name="method" required><option value="">Choose a method</option>{% for method in payment_methods %}<option value="{{ method }}">{{ method }}</option>{% endfor %}</select></label><label>Receipt or transfer reference<input name="receipt_reference" maxlength="{{ receipt_reference_limit }}"></label><label>Internal note<input name="note" maxlength="500"></label><button class="btn primary">Record entry</button></form></div><section class="panel"><h2>Payment history</h2>{% for entry in payment.entries %}<article class="client-record" id="payment-{{ entry.id }}"><strong>{{ entry.kind|capitalize }} · £{{ '%.2f'|format(entry.amount) }}</strong><span>{{ entry.paid_date }} · {{ entry.method }}</span><p>{{ entry.note }}</p>
+{% include '_invoice_amount_warnings.html' %}
+<div class="booking-payment-workspace">
+<div class="booking-payment-main">
+    <form method="post" id="record-payment" class="panel client-form">
+        <h2>Record payment or refund</h2>
+        <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+        <input type="hidden" name="action" value="entry">
+        <input type="hidden" name="entry_token" value="{{ entry_token }}">
+        <div class="booking-payment-fields">
+            <label>Type<select name="kind"><option value="payment">Payment received</option><option value="refund">Refund sent</option></select></label>
+            <label>Amount (&pound;)<input type="number" name="amount" min="0.01" step="0.01" required></label>
+            <label>Date<input type="date" name="paid_date" max="{{ today }}" value="{{ today }}" required></label>
+            <label>Payment method<select name="method" required><option value="">Choose a method</option>{% for method in payment_methods %}<option value="{{ method }}">{{ method }}</option>{% endfor %}</select></label>
+        </div>
+        <details class="payment-entry-details">
+            <summary>Reference and note</summary>
+            <label>Receipt or transfer reference<input name="receipt_reference" maxlength="{{ receipt_reference_limit }}"></label>
+            <label>Internal note<input name="note" maxlength="500"></label>
+        </details>
+        <button class="btn primary">Save payment or refund</button>
+    </form>
+<section class="panel" id="payment-history"><h2>Payment history</h2>{% for entry in payment.entries %}<article class="client-record" id="payment-{{ entry.id }}"><header class="payment-history-line"><strong>{{ entry.kind|capitalize }} · £{{ '%.2f'|format(entry.amount) }}</strong><span>{{ entry.paid_date }} · {{ entry.method }}</span><p>{{ entry.note }}</p>
+{% if can_correct_payment(entry) %}
+    <details class="payment-entry-details"{% if request.method == 'POST' and request.form.get('action') == 'correct_payment' and request.form.get('entry_id')|int == entry.id %} open{% endif %}>
+        <summary>Correct amount</summary>
+        <form method="post" class="client-form">
+            <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+            <input type="hidden" name="action" value="correct_payment">
+            <input type="hidden" name="entry_id" value="{{ entry.id }}">
+            <input type="hidden" name="previous_amount" value="{{ entry.amount }}">
+            <label>Correct amount (&pound;)<input type="number" name="amount" value="{{ entry.amount }}" min="0.01" step="0.01" required></label>
+            <label>Reason<input name="reason" maxlength="500" required></label>
+            <button class="btn">Save correction</button>
+        </form>
+    </details>
+{% endif %}
 {% if entry.kind == 'payment' %}
+    <details class="payment-entry-details"><summary>Payment proof</summary>
     {% if entry.id in proof_ids %}<p><a href="{{ url_for('admin_payment_proof', booking_id=booking.id, entry_id=entry.id) }}">Download payment proof</a></p>{% endif %}
     <form method="post" enctype="multipart/form-data" class="client-form">
         <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
@@ -28,6 +83,49 @@
         <label>Receipt or payment proof <input type="file" name="payment_proof" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label>
         <button class="btn small">{{ 'Replace payment proof' if entry.id in proof_ids else 'Attach payment proof' }}</button>
     </form>
+    </details>
 {% endif %}
-</article>{% else %}<p>No payments recorded.</p>{% endfor %}<p>Entries are retained. Correct an incorrect payment with a refund entry rather than deleting it.</p></section>{% if show_confirmation and not confirmation_blocker %}{% include '_booking_confirmation_documents.html' %}{% endif %}
+</article>{% else %}<p>No payments recorded.</p>{% endfor %}<p>Use Correct amount for a recording error. Record a refund when you have returned money to the customer.</p></section>{% if show_confirmation and not confirmation_blocker %}{% include '_booking_confirmation_documents.html' %}{% endif %}
+</div>
+<section class="panel booking-payment-tools" aria-labelledby="booking-payment-tools-title">
+    <h2 id="booking-payment-tools-title">Payment tools</h2>
+    <details id="payment-schedule" class="booking-payment-folder"{% if request.method == 'POST' and request.form.get('action') == 'plan' %} open{% endif %}>
+      <summary>Payment schedule</summary>
+      {% set deposit_left = [payment.outstanding, [payment.deposit - payment.paid, 0]|max]|min if payment.deposit > 0 else 0 %}
+      {% set editing_schedule = request.method == 'POST' and request.form.get('action') == 'plan' %}
+      <form method="post" class="client-form" data-payment-schedule
+            data-total-pence="{{ (payment.total * 100)|int }}" data-paid-pence="{{ (payment.paid * 100)|int }}">
+        <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+        <input type="hidden" name="action" value="plan">
+        <label data-schedule-choice hidden>Payment arrangement
+            <select data-schedule-mode><option value="full">Full payment</option><option value="deposit">Deposit and balance</option></select>
+        </label>
+        <div class="booking-payment-fields" data-schedule-deposit>
+            <label>Deposit amount (&pound;)<input type="number" name="deposit" min="0" max="{{ payment.total }}" step="0.01" value="{{ request.form.get('deposit', '') if editing_schedule else payment.deposit }}" required></label>
+            <label>Deposit due date<input type="date" name="deposit_due" value="{{ request.form.get('deposit_due', '') if editing_schedule else payment.deposit_due or '' }}"></label>
+        </div>
+        <label>Final payment due date<input type="date" name="balance_due" value="{{ request.form.get('balance_due', '') if editing_schedule else payment.balance_due_override or '' }}"></label>
+        <p class="schedule-date-help">Leave blank to use the event date, {{ booking.event_date.strftime('%d %b %Y') }}.</p>
+        <dl class="schedule-amounts" aria-live="polite">
+            <div data-deposit-preview{% if payment.deposit <= 0 %} hidden{% endif %}><dt>Deposit still due</dt><dd data-deposit-amount>&pound;{{ '%.2f'|format(deposit_left) }}</dd></div>
+            <div><dt data-balance-label>{{ 'Balance after deposit' if deposit_left else 'Remaining to pay' }}</dt><dd data-balance-amount>&pound;{{ '%.2f'|format(payment.outstanding - deposit_left) }}</dd></div>
+        </dl>
+        <button class="btn primary">Save schedule</button>
+      </form>
+    </details>
+{% if historical_finances_available %}<details class="booking-payment-folder" id="historical-finances"><summary>Correct imported / historical figures</summary>
+    {% include '_historical_booking_finances.html' %}
+</details>{% endif %}
+<details class="booking-payment-folder" id="payment-tools"{% if shareable_checkout_ids %} open{% endif %}><summary>Online payments, invoices and cash-up</summary>
+    {% include '_online_payments.html' %}
+    {% include '_booking_extra_time_sales.html' %}
+    {% include '_booking_invoices.html' %}
+    {% include '_booking_cashup_summary.html' %}
+    {% include '_booking_client_profile.html' %}
+</details>
+</section>
+</div>
+</div>
+{% if shareable_checkout_ids %}<script src="{{ url_for('static', filename='booking-share.js') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='booking-payment-schedule.js') }}" defer></script>
 {% endblock %}

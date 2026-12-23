@@ -1,4 +1,5 @@
 {% extends 'rewards/base.html' %}
+{% from '_native_form_quick_actions.html' import quick_actions %}
 {% block title %}Form builder | CL Paints{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='form-builder.css') }}">
@@ -18,6 +19,7 @@
     </form>
 </section>
 {% set locked = edit_form and edit_form.enabled %}
+{% set can_reopen = edit_form and not locked and reopen_editor %}
 {% set selected_kind = submitted.get('kind') if submitted else (edit_form.kind if edit_form else 'giveaway') %}
 <div class="builder-layout" id="form-editor">
 <aside class="panel builder-sidebar" aria-label="Form navigation">
@@ -38,13 +40,24 @@
 <div class="builder-edit-pane">
 <section class="panel builder-inspector" aria-label="Form settings">
     <h2>{{ 'Published form' if locked else ('Edit draft' if edit_form else 'Create a form') }}</h2>
-    {% if locked %}<p role="status">This form is published. Unpublish it in Your forms before editing, or duplicate it to create a new draft.</p>{% endif %}
+    {% if locked %}
+    <p role="status">This form is published. Pause responses to edit it.</p>
+    {{ quick_actions(edit_form, csrf, show_close=false) }}
+    {% elif can_reopen %}<p role="status">Responses are paused. Use <strong>Save &amp; reopen</strong> to publish your changes on the same link.</p>{% endif %}
     <form method="post" class="client-form" id="builder-form" data-upload-url="{{ url_for('native_form_image_upload') }}" data-revision="{{ builder_revision }}" data-locked="{{ 'yes' if locked else 'no' }}">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
         {% if edit_form %}<input type="hidden" name="id" value="{{ edit_form.id }}">{% endif %}
+        {% if can_reopen %}<input type="hidden" name="revision" value="{{ builder_revision }}">{% endif %}
         <div class="builder-actions" id="builder-history-tools" hidden><button type="button" class="btn" id="builder-undo" disabled>Undo</button><button type="button" class="btn" id="builder-redo" disabled>Redo</button><button type="button" class="btn" id="builder-publish-check" data-workspace-action="Check before publishing">Check before publishing</button><span id="builder-autosave-status" role="status" aria-live="polite">Autosave starts when the draft is complete.</span></div>
         <div id="builder-publish-results" role="status" aria-live="polite"></div>
-        <div class="builder-sticky-actions" id="builder-toolbar" hidden><div><strong id="builder-current-section">Form details</strong><p id="builder-save-status" role="status" data-workspace-status>{{ 'Published' if locked else ('Unsaved changes' if submitted else ('Draft saved' if edit_form else 'New draft')) }}</p></div><div class="builder-actions"><button type="button" class="btn builder-open-preview" data-workspace-action="Preview">Preview</button><button type="submit" class="btn primary" data-workspace-action="Save draft" {% if locked %}disabled{% endif %}>Save draft</button></div></div>
+        <div class="builder-sticky-actions" id="builder-toolbar" hidden>
+            <div><strong id="builder-current-section">Form details</strong><p id="builder-save-status" role="status" data-workspace-status>{{ 'Published' if locked else ('Unsaved changes' if submitted else ('Draft saved' if edit_form else 'New draft')) }}</p></div>
+            <div class="builder-actions">
+                <button type="button" class="btn builder-open-preview" data-workspace-action="Preview">Preview</button>
+                <button type="submit" class="btn{% if not can_reopen %} primary{% endif %}" data-workspace-action="Save draft" {% if locked %}disabled{% endif %}>Save draft</button>
+                {% if can_reopen %}<button type="submit" class="btn primary" name="action" value="save_and_reopen" data-workspace-action="Save &amp; reopen">Save &amp; reopen</button>{% endif %}
+            </div>
+        </div>
         <fieldset {% if locked %}disabled{% endif %}>
         <legend>Form details</legend>
         <label>Form type<select name="kind" id="builder-kind" {% if edit_form %}disabled{% endif %}>
@@ -83,13 +96,13 @@
         </fieldset>
         <fieldset {% if locked %}disabled{% endif %}>
         <legend>Publishing and availability</legend>
-        <p>Optional dates use UK time, including daylight saving. Publishing is still required. Leave both blank to keep a published form open until you unpublish it.</p>
+        <p>Optional dates use UK time, including daylight saving. Leave both blank to keep a published form open until you close it.</p>
         <div class="builder-dates">
         <label>Opens<input type="datetime-local" name="starts_at" id="builder-start" value="{{ submitted.get('starts_at', '') if submitted else (local(edit_form.starts_at) if edit_form else '') }}"></label>
         <label>Closes<input type="datetime-local" name="ends_at" id="builder-end" value="{{ submitted.get('ends_at', '') if submitted else (local(edit_form.ends_at) if edit_form else '') }}"></label>
         </div>
         <button type="button" class="btn" id="builder-clear-dates" hidden>Clear dates</button>
-        {% if not locked %}<div class="builder-actions"><button type="button" class="btn" id="builder-check-from-publish" hidden>Check before publishing</button>{% if edit_form %}<button type="button" class="btn primary" id="builder-publish-selected" hidden>Publish saved draft</button>{% else %}<p>Save the draft before publishing.</p>{% endif %}</div>{% endif %}
+        {% if not locked %}<div class="builder-actions"><button type="button" class="btn" id="builder-check-from-publish" hidden>Check before publishing</button>{% if edit_form and not can_reopen %}<button type="button" class="btn primary" id="builder-publish-selected" hidden>Publish saved draft</button>{% elif not edit_form %}<p>Save the draft before publishing.</p>{% endif %}</div>{% endif %}
         </fieldset>
         <fieldset {% if locked %}disabled{% endif %}>
         <legend>Confirmation email</legend>
@@ -101,7 +114,11 @@
         </fieldset>
         {% include '_builder_workflows.html' %}
         <p id="builder-error" role="alert"></p>
-        <div class="builder-actions builder-fallback-actions"><button class="btn primary" {% if locked %}disabled{% endif %}>{{ 'Save draft' if edit_form else 'Create draft' }}</button>{% if edit_form %}<a class="btn" href="{{ url_for('native_forms_admin') }}#your-forms">Back to your forms</a>{% endif %}</div>
+        <div class="builder-actions builder-fallback-actions">
+            <button class="btn{% if not can_reopen %} primary{% endif %}" {% if locked %}disabled{% endif %}>{{ 'Save draft' if edit_form else 'Create draft' }}</button>
+            {% if can_reopen %}<button class="btn primary" name="action" value="save_and_reopen">Save &amp; reopen</button>{% endif %}
+            {% if edit_form %}<a class="btn" href="{{ url_for('native_forms_admin') }}#your-forms">Back to your forms</a>{% endif %}
+        </div>
     </form>
 </section>
 <details class="panel builder-canvas" id="builder-advanced-layout">
@@ -141,7 +158,7 @@
 </dialog>
 {% if edit_form %}<section class="panel"><details><summary>Form version history ({{ versions|length }})</summary><p>Every saved or published version is retained. Restoring creates a new draft; existing responses keep their original form snapshot.</p>{% for version in versions %}<div class="builder-version"><strong>Version {{ version.number }}</strong><span>{{ version.created_at.strftime('%d/%m/%Y %H:%M') }} UTC</span><form method="post" action="{{ url_for('native_form_restore', form_id=edit_form.id, version_id=version.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn" {% if locked %}disabled{% endif %}>Restore as draft</button></form></div>{% else %}<p>The next save will record the first full version of this form.</p>{% endfor %}{% if locked %}<p>Unpublish this form before restoring a version.</p>{% endif %}</details></section>{% endif %}
 <section class="panel" id="your-forms">
-<h2>Your forms</h2><p>Save edits as a draft first. Publish to accept responses; unpublish to stop responses and edit the form.</p>
+<h2>Your forms</h2><p>Publish to accept responses. Close a form to keep its responses and stop new ones.</p>
 <div class="builder-actions" id="builder-filter-tools" hidden><label>Find a form<input type="search" id="builder-search" placeholder="Search by title"></label><label>Status<select id="builder-filter"><option value="all">All forms</option><option value="draft">Drafts</option><option value="open">Open now</option><option value="scheduled">Scheduled</option><option value="closed">Closed</option></select></label></div>
 <div class="client-grid">
 {% for form in forms %}
@@ -157,7 +174,8 @@
 <a class="btn" href="{{ url_for('form_insights',form_id=form.id) }}">Insights &amp; waiting list</a>
 {% if state == 'open' %}<a class="btn" href="{{ url_for('native_form_open', form_id=form.id) }}" target="_blank" rel="noopener">Open public form</a>{% endif %}
 {% if form.enabled %}<button type="button" class="btn builder-copy-link" data-url="{{ url_for('native_form_open', form_id=form.id, _external=True) }}" hidden>Copy link</button>{% endif %}
-<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ form.id }}"><button class="btn" name="action" value="toggle" {% if edit_form and edit_form.id == form.id and not form.enabled %}data-workspace-action="Publish" data-workspace-confirm="Publish the saved form and accept customer responses during its availability window?"{% endif %}>{{ 'Unpublish' if form.enabled else 'Publish' }}</button><button class="btn" name="action" value="duplicate">Duplicate as draft</button></form>
+{% if form.enabled %}{{ quick_actions(form, csrf) }}{% endif %}
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ form.id }}">{% if not form.enabled %}<button class="btn" name="action" value="toggle" {% if edit_form and edit_form.id == form.id and not can_reopen %}data-workspace-action="Publish" data-workspace-confirm="Publish the saved form and accept customer responses during its availability window?"{% endif %}>Publish</button>{% endif %}<button class="btn" name="action" value="duplicate">Duplicate as draft</button></form>
 </div>
 {% if form.id in deletable_drafts %}
 <details>

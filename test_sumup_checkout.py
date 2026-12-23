@@ -49,6 +49,7 @@ class SumupCheckoutTest(unittest.TestCase):
         if hosted:
             self.assertEqual(row.payment_url,'https://checkout.sumup.com/pay/abc123')
             self.assertTrue(payload['hosted_checkout']['enabled'])
+            self.assertTrue(response.location.endswith(f'#payment-link-{row.id}'))
         else:
             self.assertEqual(response.location,f'/client/bookings/{self.booking.id}/pay/{row.id}')
             self.assertTrue(payload['redirect_url'].endswith(response.location+'?returned=1'))
@@ -56,6 +57,23 @@ class SumupCheckoutTest(unittest.TestCase):
             self.assertNotIn('hosted_checkout',payload)
         self.assertEqual(Entry.query.count(),0)
         return row
+
+    def test_admin_can_view_the_hosted_link_and_qr_until_checkout_closes(self):
+        row = self.create(hosted=True)
+        page = self.admin.get(f'/admin/bookings/{self.booking.id}/payments')
+        qr_path = f'/admin/bookings/{self.booking.id}/online-payment/{row.id}/qr.svg'
+        self.assertIn(b'id="payment-tools" open', page.data)
+        self.assertIn(f'value="{row.payment_url}"'.encode(), page.data)
+        self.assertIn(qr_path.encode(), page.data)
+        qr = self.admin.get(qr_path)
+        self.assertEqual(qr.mimetype, 'image/svg+xml')
+        self.assertIn(b'<svg', qr.data)
+        self.assertTrue(qr.cache_control.no_store)
+        self.assertEqual(self.client.get(qr_path).status_code, 302)
+        row.provider_status = 'EXPIRED'
+        main.db.session.commit()
+        self.assertEqual(self.admin.get(qr_path).status_code, 404)
+        self.assertNotIn(qr_path.encode(), self.admin.get(f'/admin/bookings/{self.booking.id}/payments').data)
 
     def test_hosted_deposit_and_verified_callback_are_idempotent(self):
         row=self.create(hosted=True);route=f'/payments/sumup/callback/{row.token}'

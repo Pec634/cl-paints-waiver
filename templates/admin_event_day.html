@@ -22,6 +22,21 @@
       <h3>{{ event.name if event else booking.first_name ~ ' ' ~ booking.last_name }}</h3>
       {% if booking %}<p>{{ booking.public_reference }} &middot; {{ row.details.event_type }}</p>{% endif %}
       {% if row.details.start_time %}<p>{{ row.details.start_time }}&ndash;{{ row.details.finish_time }} (UK time)</p>{% endif %}
+      {% if row.progress %}
+        <p><strong>{{ row.progress.total }} painted</strong> &middot; {{ row.progress.automatic }} recorded{% if row.progress.adjustment %} &middot; {{ '%+d'|format(row.progress.adjustment) }} manual{% endif %}</p>
+        {% if row.progress.history %}<details><summary>Recent painted count adjustments</summary><ol>
+          {% for change in row.progress.history %}<li><strong>{{ '%+d'|format(change.delta) }}</strong> &middot; {{ change.actor }} &middot; <time datetime="{{ change.at }}">{{ change.time }} (UK)</time></li>{% endfor %}
+        </ol></details>{% endif %}
+        {% if row.progress.extended %}<p>Paid extension until {{ row.progress.finish[11:16] }} (UK time). Original finish {{ row.progress.scheduled[11:16] }}.</p>{% elif row.progress.finish and not booking %}<p>Finishes at {{ row.progress.finish[11:16] }} (UK time).</p>{% endif %}
+        {% if allowed('event_progress_settings') %}<details id="event-progress-{{ event.id }}"><summary>Countdown settings</summary>
+          <form method="post" class="client-form" action="{{ url_for('event_progress_settings', event_id=event.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ progress_csrf }}">
+            {% if not booking %}<label>Finish time (UK) <input name="finish_time" type="time" value="{{ row.progress.scheduled[11:16] if row.progress.scheduled else '' }}"></label>{% endif %}
+            <label>Orange warning (minutes) <input name="warning_minutes" type="number" min="1" max="180" value="{{ row.progress.warning_minutes }}" required></label>
+            <button class="btn">Save countdown settings</button>
+          </form>
+        </details>{% endif %}
+      {% endif %}
       <p>{{ (event.event_address if event else '') or row.details.event_address or 'Venue not set' }}</p>
       {% if event and row.public %}
         {% if allowed('loyalty.event_admin') %}<p>{{ row.points }} points awarded &middot; {{ row.free }} free paints claimed</p>{% endif %}

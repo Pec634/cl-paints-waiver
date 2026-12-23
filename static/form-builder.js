@@ -57,7 +57,7 @@
     let selectedBlock = null;
     const restoreHooks=[];
     let history=null,historyIndex=0,restoring=false,autosaveTimer,autosaving=false;
-    let manualSaveRequested=false;
+    let queuedSubmitter;
     let draggedBlock = null;
     const previewValues = new Map();
     let previewPage = 0;
@@ -903,7 +903,11 @@
         return '';
     }
     form.addEventListener('submit', event => {
-        if(autosaving){event.preventDefault();manualSaveRequested=true;return;}
+        if (autosaving) {
+            event.preventDefault();
+            queuedSubmitter = event.submitter;
+            return;
+        }
         clearTimeout(autosaveTimer);
         serialize(); let error = validationError();
         const start = document.getElementById('builder-start').value, end = document.getElementById('builder-end').value;
@@ -1131,7 +1135,7 @@
     const autosaveStatus=document.getElementById('builder-autosave-status');
     function editSnapshot() {
         const values={};
-        [...form.elements].filter(control=>control.name && !['csrf_token','id','fields_json'].includes(control.name)).forEach(control=>{
+        [...form.elements].filter(control=>control.name && !['csrf_token','id','fields_json','revision','action'].includes(control.name)).forEach(control=>{
             values[control.name]=control.type==='checkbox'?control.checked:control.value;
         });
         return JSON.stringify({blocks:items,values,selected:items.indexOf(selectedBlock)});
@@ -1164,10 +1168,12 @@
         let autoSaved=false;
         const state=editSnapshot(),body=new FormData(form);body.set('action','autosave');body.set('revision',form.dataset.revision || '');
         try {
-            const response=await fetch(form.action,{method:'POST',body});
+            const response=await fetch(form.getAttribute('action') || window.location.href, {method:'POST', body});
             if(response.headers && !response.headers.get('Content-Type')?.includes('application/json'))throw new Error('Autosave unavailable. Keep this tab open and sign in again before saving.');
             const data=await response.json();if(!response.ok)throw new Error(data.error || 'Autosave unavailable. Use Save draft.');
             form.dataset.revision=data.revision;
+            const revisionInput = form.elements.namedItem('revision');
+            if (revisionInput) revisionInput.value = data.revision;
             autoSaved=true;
             if(!form.elements.namedItem('id')){
                 const identity=node('input');identity.type='hidden';identity.name='id';identity.value=data.id;form.prepend(identity);
@@ -1181,7 +1187,17 @@
             }
             autosaveStatus.textContent='Saved at '+new Date(data.saved_at).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',second:'2-digit'})+' UK time';
         } catch(error){autosaveStatus.textContent=error.message || 'Autosave unavailable. Use Save draft.';}
-        finally {autosaving=false;if(manualSaveRequested){manualSaveRequested=false;if(autoSaved)form.requestSubmit();}else if(dirty && state!==editSnapshot()){clearTimeout(autosaveTimer);autosaveTimer=setTimeout(autosaveDraft,1800);}}
+        finally {
+            autosaving = false;
+            if (queuedSubmitter !== undefined) {
+                const submitter = queuedSubmitter;
+                queuedSubmitter = undefined;
+                if (autoSaved) form.requestSubmit(submitter || undefined);
+            } else if (dirty && state !== editSnapshot()) {
+                clearTimeout(autosaveTimer);
+                autosaveTimer = setTimeout(autosaveDraft, 1800);
+            }
+        }
     }
     if(visual){history=[editSnapshot()];document.getElementById('builder-history-tools').hidden=false;updateHistoryButtons();}
     undoButton.addEventListener('click',()=>restoreEdit(-1));redoButton.addEventListener('click',()=>restoreEdit(1));

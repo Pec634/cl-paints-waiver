@@ -68,6 +68,11 @@
     function connectFrame(frame) {
         const connect = () => {
             const child = frame.contentDocument;
+            const signIn = child?.querySelector('#staff-signin-title, #owner-signin-title');
+            if (!frame.hidden && signIn && child.location?.pathname === '/admin/login') {
+                window.location.assign(child.location.href);
+                return;
+            }
             if (child && !observedDocuments.has(child)) {
                 observedDocuments.add(child);
                 child.addEventListener('click', event => {

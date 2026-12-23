@@ -352,6 +352,55 @@ class NativeFormBrowserTest(unittest.TestCase):
             };
         ''')
 
+    def test_save_and_reopen_waits_for_autosave_with_the_new_revision(self):
+        paused = self.fixture.admin.post('/admin/native-forms', data={
+            'action': 'close_and_edit', 'id': self.form.id, 'csrf_token': 'admin-token',
+        })
+        self.assertEqual(paused.status_code, 302)
+        page = self.fixture.admin.get(paused.location)
+        self.browser(page.data, '''
+            const form = document.getElementById('builder-form');
+            const title = document.getElementById('builder-title');
+            const reopen = form.querySelector('#builder-toolbar [value="save_and_reopen"]');
+            const submissions = [];
+            form.addEventListener('submit', event => {
+                const body = new FormData(form, event.submitter);
+                submissions.push({blocked: event.defaultPrevented, title: body.get('title'),
+                    action: body.get('action'), revision: body.get('revision')});
+                event.preventDefault();
+            });
+
+            title.value = 'Autosaved title';
+            input(title);
+            const autosaved = await window.autosaveStarted;
+            assert(autosaved.url === window.location.href, 'autosave did not target the form editor URL');
+            assert(autosaved.body.get('action') === 'autosave' && autosaved.body.get('title') === 'Autosaved title',
+                'the edited title was not sent to autosave');
+            title.value = 'Title to publish';
+            input(title);
+            reopen.click();
+            assert(submissions.length === 1 && submissions[0].blocked, 'publish did not wait for autosave');
+
+            window.finishAutosave();
+            await new Promise(resolve => setTimeout(resolve, 10));
+            assert(submissions.length === 2, 'the queued save and reopen did not resume');
+            const published = submissions[1];
+            assert(published.action === 'save_and_reopen', 'the queued submit lost its action');
+            assert(published.title === 'Title to publish', 'the latest edits were not submitted');
+            assert(published.revision === 'updated-draft-version', 'the queued submit sent a stale revision');
+        ''', setup='''
+            const realTimeout = window.setTimeout;
+            window.setTimeout = (fn, delay, ...args) => realTimeout(fn, delay === 1800 ? 30 : delay, ...args);
+            let autosaveStarted;
+            window.autosaveStarted = new Promise(resolve => { autosaveStarted = resolve; });
+            window.fetch = (url, options) => new Promise(resolve => {
+                window.finishAutosave = () => resolve(new Response(JSON.stringify({
+                    revision: 'updated-draft-version', saved_at: '2026-10-07T12:00:00Z',
+                }), {headers: {'Content-Type': 'application/json'}}));
+                autosaveStarted({url, body: options.body});
+            });
+        ''')
+
     def test_uploaded_images_and_selected_files_render_in_preview(self):
         self.form.enabled=False;fixtures.main.db.session.commit()
         page=self.fixture.admin.get('/admin/native-forms?edit='+str(self.form.id))

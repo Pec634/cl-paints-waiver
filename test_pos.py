@@ -25,11 +25,22 @@ class PosTest(unittest.TestCase):
         self.fixture.tearDown()
 
     def create(self, method='Cash', **extra):
+        if 'items' not in extra:
+            product = main.PosProduct.query.filter_by(name='Standard test paint').first()
+            if product is None:
+                product = main.PosProduct(name='Standard test paint', price=7.50)
+                main.db.session.add(product)
+                main.db.session.commit()
+            extra['items'] = json.dumps([dict(name=product.name, quantity=2, price='7.50', product_id=product.id)])
         data = dict(csrf_token='admin-token', sale_token='a' * 24, method=method,
-            cash_tender='20.00',
-            items=json.dumps([dict(name='Face painting', quantity=2, price='7.50')]))
+            cash_tender='20.00')
         data.update(extra)
         return self.admin.post('/admin/pos/sales', data=data)
+
+    def test_even_a_manager_cannot_sell_a_custom_item(self):
+        response = self.create(items=json.dumps([dict(name='Custom paint', quantity=1, price='7.50')]))
+        self.assertEqual(main.PosSale.query.count(), 0)
+        self.assertIn(b'add a saved item from the till tiles', self.admin.get(response.location).data)
 
     def test_search_is_staff_only_and_covers_participant_adult_email_reference(self):
         self.assertEqual(main.app.test_client().get('/admin/pos?q=Alex').status_code, 302)
@@ -53,6 +64,10 @@ class PosTest(unittest.TestCase):
         now = datetime.now(ZoneInfo('Europe/London')).replace(hour=14, minute=0, second=0, microsecond=0)
         booking = self.fixture.fixture.booking(self.fixture.account.email, status='Accepted',
             event_date=now.date(), start_time='12:00', finish_time='14:00')
+        event = main.Event(name='Timed event', event_date=now.date(), booking_id=booking.id, booking_day_number=1)
+        main.db.session.add(event)
+        main.db.session.commit()
+        progress_url = f'/admin/pos/event-progress?event_id={event.id}'
         path = '/admin/pos/extra-time'
         form = dict(csrf_token='admin-token', booking_day=f'{booking.id}:0',
                     duration='30:22.50', client_agreed='yes')
@@ -64,6 +79,7 @@ class PosTest(unittest.TestCase):
             self.assertEqual(sale.booking_id, booking.id)
             self.assertEqual(response.location, self.admin.post(path, data=form).location)
             self.assertEqual(main.booking_schedule_events(booking)[0]['finish_time'], '14:00')
+            self.assertFalse(self.admin.get(progress_url).json['extended'])
             sale_path = f'/admin/pos/sales/{sale.id}'
             self.assertIn(b'sumupmerchant://pay', self.admin.post(sale_path + '/start', data=form).data)
             payment = dict(status='SUCCESSFUL', currency='GBP', amount='22.50',
@@ -76,6 +92,10 @@ class PosTest(unittest.TestCase):
         self.assertEqual(main.PosSale.query.count(), 1)
         self.assertEqual(main.tool_models[1].query.count(), 0)
         self.assertEqual(main.booking_schedule_events(booking)[0]['finish_time'], '14:30')
+        progress = self.admin.get(progress_url).json
+        self.assertTrue(progress['extended'])
+        self.assertEqual(progress['scheduled'][11:16], '14:00')
+        self.assertEqual(progress['finish'][11:16], '14:30')
         self.assertIn(b'New finish 14:30', self.admin.get(sale_path).data)
         receipt = f'/client/booking-extension-receipts/{sale.id}'
         self.assertEqual(main.app.test_client().get(receipt).status_code, 302)
@@ -85,6 +105,134 @@ class PosTest(unittest.TestCase):
         self.assertEqual(income.status_code, 200)
         self.assertIn(booking.public_reference.encode(), income.data)
         self.assertEqual(main.booking_original_schedule(booking)[0]['finish_time'], '14:00')
+
+    def test_private_extra_time_can_be_added_once_and_paid_via_the_portal(self):
+        now = datetime.now(ZoneInfo('Europe/London')).replace(hour=14, minute=0, second=0, microsecond=0)
+        booking = self.fixture.fixture.booking(self.fixture.account.email, status='Accepted', publicity_type='Private',
+            event_date=now.date(), start_time='12:00', finish_time='14:00')
+        booking.total_event_cost = 90
+        booking.travel_charge = 0
+        main.BusinessSetting.query.filter_by(key='public_app_url').delete()
+        main.db.session.add(main.BusinessSetting(key='public_app_url', value='https://example.com'))
+        main.db.session.commit()
+        path = '/admin/pos/extra-time'
+        form = dict(csrf_token='admin-token', booking_day=f'{booking.id}:0', duration='60:45.00',
+                    payment_route='balance', extension_reference='extra-' + 'a'*48, client_agreed='yes')
+        with patch('booking_extensions.datetime', wraps=datetime) as clock:
+            clock.now.return_value = now
+            booking.publicity_type = 'Public'
+            main.db.session.commit()
+            self.assertIn(b'Only confirmed private bookings', self.admin.post(path, data=form).data)
+            self.assertEqual(booking.total_event_cost, 90)
+            booking.publicity_type = 'Private'
+            main.db.session.add(main.SumupCheckout(booking_id=booking.id, token='existing',
+                reference='EXISTING', amount=90, purpose='Balance', merchant='MERCHANT', provider_status='PENDING'))
+            main.db.session.commit()
+            self.assertIn(b'earlier SumUp checkout is open', self.admin.post(path, data=form).data)
+            self.assertEqual(main.PosSale.query.count(), 0)
+            main.SumupCheckout.query.one().provider_status = 'EXPIRED'
+            main.db.session.commit()
+            result = self.admin.post(path, data=form)
+            self.assertTrue(result.location.endswith('/payments#payment-tools'))
+            self.assertEqual(self.admin.post(path, data=form).status_code, 302)
+        self.assertEqual(main.PosSale.query.one().status, 'Added to booking')
+        self.assertEqual(main.tool_models[1].query.count(), 0)
+        self.assertEqual(main.booking_schedule_events(booking)[0]['finish_time'], '15:00')
+        self.assertEqual(main.app.extensions['payment_summary'](booking)['outstanding'], 135)
+        portal_path = f'/client/bookings/{booking.id}'
+        page = self.fixture.client.get(portal_path)
+        self.assertIn(b'added to booking balance', page.data)
+        with self.fixture.client.session_transaction() as state:
+            csrf = state['client_csrf']
+        with patch('sumup_checkout.provider_request', return_value={
+            'id': 'abc123', 'hosted_checkout_url': 'https://checkout.sumup.com/pay/abc123',
+        }) as provider:
+            result = self.fixture.client.post(portal_path + '/pay', data=dict(csrf_token=csrf, purpose='Balance'))
+        self.assertEqual(result.location, 'https://checkout.sumup.com/pay/abc123')
+        self.assertEqual(provider.call_args.args[1]['amount'], 135.0)
+
+    def test_event_painted_count_deduplicates_paid_and_confirmed_records(self):
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        event = main.Event(name='Paint count', event_date=today)
+        main.db.session.add(event)
+        main.db.session.flush()
+        participant = self.fixture.person
+        for reference, status, person in [('paint-paid', 'Paid', participant), ('paint-pending', 'Ready', self.fixture.other)]:
+            main.db.session.add(main.PosSale(reference=reference, method='Card', status=status, items_json='[]', amount=10,
+                trading_event_id=event.id, selected_participants_json=json.dumps([{'id': person.id}])))
+        main.db.session.add(main.loyalty_models[2](participant_id=participant.id, event_id=event.id,
+            client_id=self.fixture.account.id, status='point', confirmed_at=datetime.utcnow()))
+        main.db.session.commit()
+        url = f'/admin/pos/event-progress?event_id={event.id}'
+        self.assertEqual(self.admin.get(url).json['automatic'], 1)
+        self.assertEqual(self.admin.post(url, data={'delta': 1}).status_code, 400)
+        adjustment = {'delta': 1, 'csrf_token': 'admin-token', 'request_id': '39ec00a4-cb0c-49d5-b032-b394bc41eebc'}
+        self.assertEqual(self.admin.post(url, data=adjustment).json['total'], 2)
+        retry = self.admin.post(url, data=adjustment).json
+        self.assertEqual(retry['total'], 2)
+        self.assertEqual(len(retry['history']), 1)
+        self.assertEqual(retry['history'][0]['delta'], 1)
+        self.assertTrue(retry['history'][0]['actor'])
+        self.assertEqual(self.admin.post(url, data={'delta': -1, 'csrf_token': 'admin-token'}).json['total'], 1)
+        response = self.admin.post(f'/admin/event-day/{event.id}/progress', data={
+            'csrf_token': 'admin-token', 'finish_time': '16:45', 'warning_minutes': 20,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.admin.get(url).json['finish'][11:16], '16:45')
+        self.assertEqual(self.admin.get(url).json['warning_minutes'], 20)
+        dashboard = self.admin.get('/admin/event-day').data
+        self.assertIn(b'1 painted', dashboard)
+        self.assertIn(b'Recent painted count adjustments', dashboard)
+
+    def test_till_counts_participants_one_each_independent_of_item_quantity(self):
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        event = main.Event(name='Walk-up paints', event_date=today)
+        product = main.PosProduct(name='Face painting', price=7.50)
+        main.db.session.add_all([event, product])
+        main.db.session.commit()
+        items = json.dumps([dict(name=product.name, price='7.50', quantity=2, product_id=product.id)])
+        self.assertEqual(self.create(items=items, pos_event_id=event.id).status_code, 302)
+        progress_url = f'/admin/pos/event-progress?event_id={event.id}'
+        self.assertEqual(self.admin.get(progress_url).json['total'], 0)
+        self.assertEqual(self.create(items=items, pos_event_id=event.id, sale_token='b' * 24,
+            waiver_id=self.fixture.waiver.id, painted_participant_id=self.fixture.person.id).status_code, 302)
+        self.assertEqual(self.admin.get(progress_url).json['total'], 1)
+        self.assertEqual(self.create(items=items, pos_event_id=event.id, sale_token='c' * 24,
+            waiver_id=self.fixture.waiver.id, painted_participant_id=self.fixture.person.id).status_code, 302)
+        self.assertEqual(self.admin.get(progress_url).json['total'], 1)
+        self.assertEqual(self.create(items=items, pos_event_id=event.id, sale_token='d' * 24,
+            waiver_id=self.fixture.waiver.id, painted_participant_id=[self.fixture.person.id, self.fixture.other.id]).status_code, 302)
+        self.assertEqual(self.admin.get(progress_url).json['total'], 2)
+
+    @unittest.skipUnless(EDGE.is_file(), 'Microsoft Edge is not installed')
+    def test_live_till_fills_the_viewport_and_shows_paid_extra_time(self):
+        event = main.Event(name='Paint count', event_date=datetime.now(ZoneInfo('Europe/London')).date())
+        main.db.session.add(event)
+        main.db.session.commit()
+        page = self.admin.get('/admin/pos')
+        mocked = b'''<script>
+        const fetchOther = window.fetch;
+        window.fetch = (target, options) => String(target).includes('/event-progress') ? (window.failSync ? Promise.reject(Error('offline')) : Promise.resolve({ok:true,json:async()=>({
+          name:'Paint count', total:4, automatic:3, adjustment:1, extended:true,
+          history:[{actor:'Till staff',delta:1,time:'20 Dec, 14:05'}],
+          scheduled:new Date(Date.now()-60000).toISOString(), finish:new Date(Date.now()+600000).toISOString(), warning_minutes:15
+        })})) : fetchOther(target, options);
+        </script>'''
+        markup = page.data.replace(b'</head>', mocked + b'</head>', 1)
+        BrowserChecks.browser(self, markup, '''
+            await new Promise(resolve => setTimeout(resolve, 80));
+            const till = document.getElementById('pos-popup').getBoundingClientRect();
+            assert(till.left === 0 && till.top === 0 && till.width === innerWidth && till.height === innerHeight, 'till does not fill the viewport');
+            const strip = document.getElementById('pos-event-progress');
+            assert(strip.dataset.tone === 'orange' && strip.textContent.includes('Paid extension'), 'paid extension should display orange');
+            assert(strip.textContent.includes('4 painted'), 'painted total is missing');
+            assert(document.getElementById('pos-progress-history-list').textContent.includes('Till staff'), 'manual history is missing');
+            window.failSync = true;
+            const add = strip.querySelector('[data-delta="1"]');
+            add.click();
+            await new Promise(resolve => setTimeout(resolve, 80));
+            assert(strip.textContent.includes('last synced') && strip.textContent.includes('4 painted') && add.disabled, 'offline till lost the last total or allowed another adjustment');
+        ''', 1600)
 
     def test_extra_time_paid_after_a_conflict_requires_review(self):
         now = datetime.now(ZoneInfo('Europe/London')).replace(hour=14, minute=0, second=0, microsecond=0)
@@ -125,8 +273,8 @@ class PosTest(unittest.TestCase):
             const form = document.querySelector('#pos-extra-time');
             assert(form.elements.booking_day.value.endsWith(':0'), 'Booking day was not selected');
             assert(form.elements.duration.value === '15:11.25', 'Initial price mismatch');
-            form.elements.duration.value = '30:22.50';
-            change(form.elements.duration);
+            document.querySelector('#pos-extra-time-up').click();
+            assert(form.elements.duration.value === '30:22.50', 'One more block should add 15 minutes');
             assert(form.elements.duration.selectedOptions[0].textContent.includes('£22.50'), 'Charge is not visible');
             assert(document.querySelector('#pos-extra-time-finish').textContent, 'Finish estimate is missing');
             assert(!form.elements.client_agreed.checked, 'Client confirmation must be explicit');
@@ -281,7 +429,10 @@ class PosTest(unittest.TestCase):
         self.assertEqual(main.PosSale.query.count(), 0)
 
     def test_reader_minimum_is_enforced_before_preparing_a_card_sale(self):
-        items = json.dumps([dict(name='Face painting', quantity=1, price='0.99')])
+        product = main.PosProduct(name='Low price tile', price=.99)
+        main.db.session.add(product)
+        main.db.session.commit()
+        items = json.dumps([dict(name=product.name, quantity=1, price='0.99', product_id=product.id)])
         response = self.create('Card', items=items)
         self.assertIn(b'Card payments start at', self.admin.get(response.location).data)
         self.assertEqual(main.PosSale.query.count(), 0)

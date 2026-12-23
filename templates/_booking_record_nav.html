@@ -1,0 +1,14 @@
+{% set linked_client = booking_client_account(booking) if not staff_portal or staff_can('admin_client_profile') else none %}
+<nav class="client-action-row" aria-label="Booking record navigation">
+    {% if not staff_portal or staff_can('admin_booking_detail') %}
+    <a class="btn{{ ' primary' if request.endpoint == 'admin_booking_detail' else '' }}" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}"{% if request.endpoint == 'admin_booking_detail' %} aria-current="page"{% endif %}>Booking details</a>
+    {% endif %}
+    {% if linked_client %}
+    <a class="btn" href="{{ url_for('admin_client_profile', client_id=linked_client.id, tab='bookings', _anchor='client-profile-records') }}">Client profile</a>
+    {% elif not staff_portal or staff_can('admin_client_from_booking') %}
+    {% if not booking_client_account(booking) %}<a class="btn" href="{{ url_for('admin_client_from_booking', booking_id=booking.id) }}">Create client from booking</a>{% endif %}
+    {% endif %}
+    {% if not staff_portal or staff_can('admin_payments') %}
+    <a class="btn{{ ' primary' if request.endpoint == 'admin_payments' else '' }}" href="{{ url_for('admin_payments', booking_id=booking.id) }}"{% if request.endpoint == 'admin_payments' %} aria-current="page"{% endif %}>Payments &amp; invoices</a>
+    {% endif %}
+</nav>

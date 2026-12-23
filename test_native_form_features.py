@@ -2,8 +2,10 @@
 from datetime import datetime
 from io import BytesIO
 import json
+import re
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from werkzeug.datastructures import MultiDict
 import test_native_forms as fixtures
 from native_form_fields import validate_fields
@@ -138,6 +140,77 @@ class AdvancedFormTest(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         self.assertEqual(client.get(path).json['answers'],{'first_name':'Alex','custom_0':'Tiger'})
         self.assertEqual(main.app.test_client().get(path).json['answers'],{})
+
+    def test_close_from_offers_does_not_reopen_on_repeat(self):
+        form = self.create([])
+        offers = self.admin.get('/admin/forms-offers')
+        self.assertIn(b'value="close"', offers.data)
+        self.assertIn(b'value="close_and_edit"', offers.data)
+        path = '/admin/native-forms'
+        public_path = f'/forms/{form.id}'
+        customer_data = self.fixture.data(form)
+        close = dict(action='close', id=form.id, return_to='offers')
+        self.assertEqual(self.admin.post(path, data=close).status_code, 400)
+        self.assertTrue(form.enabled)
+
+        for _ in range(2):
+            response = self.admin.post(path, data=dict(close, csrf_token='admin-token'))
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(urlsplit(response.location).path, '/admin/forms-offers')
+            self.assertFalse(form.enabled)
+            self.assertEqual(self.client.get(public_path).status_code, 404)
+        self.assertEqual(self.client.post(public_path, data=customer_data).status_code, 404)
+        self.assertNotIn(b'value="close"', self.admin.get('/admin/forms-offers').data)
+        self.admin.post(path, data=dict(action='delete_draft', id=form.id, confirm_delete='yes', csrf_token='admin-token'))
+        self.assertIsNotNone(main.db.session.get(Form, form.id))
+
+    def test_pause_and_edit_reopens_same_form_and_preserves_existing_entry(self):
+        path = '/admin/native-forms'
+        initial = dict(csrf_token='admin-token', kind='giveaway', title='Original giveaway',
+                       terms='Original rules', fields='Notes | text | optional')
+        self.admin.post(path, data=initial)
+        form = Form.query.one()
+        public_path = f'/forms/{form.id}'
+        self.admin.post(path, data=dict(csrf_token='admin-token', action='toggle', id=form.id))
+        with patch.object(main, 'send_client_email', return_value=True):
+            entry = self.client.post(public_path, data=dict(self.fixture.data(form), custom_0='Original answer'))
+        self.assertEqual(entry.status_code, 302)
+        response = self.admin.post(path, data=dict(csrf_token='admin-token', action='close_and_edit',
+                                                   id=form.id, return_to='offers'))
+        self.assertEqual(response.status_code, 302)
+        editor = urlsplit(response.location)
+        self.assertEqual(editor.path, path)
+        parameters = parse_qs(editor.query)
+        self.assertEqual(parameters.get('edit'), [str(form.id)])
+        self.assertEqual(parameters.get('reopen'), ['1'])
+        self.assertEqual(editor.fragment, 'form-editor')
+        page = self.admin.get(response.location).get_data(as_text=True)
+        self.assertIn('value="save_and_reopen"', page)
+        revision = re.search(r'data-revision="([^"]+)"', page)
+        self.assertIsNotNone(revision)
+        self.assertFalse(form.enabled)
+        self.assertEqual(self.client.get(public_path).status_code, 404)
+
+        edited = dict(initial, action='save_and_reopen', id=form.id, revision=revision.group(1),
+                      title='Updated giveaway', terms='Updated rules')
+        self.admin.post(path, data=dict(edited, revision='stale revision'))
+        self.assertFalse(form.enabled)
+        self.assertEqual(form.title, 'Original giveaway')
+
+        invalid = self.admin.post(path, data=dict(edited, ends_at='2000-01-01T12:00'), follow_redirects=True)
+        self.assertIn(b'The closing date has passed', invalid.data)
+        self.assertFalse(form.enabled)
+        self.assertEqual(form.title, 'Original giveaway')
+        self.assertIsNone(form.ends_at)
+
+        self.assertEqual(self.admin.post(path, data=edited).status_code, 302)
+        self.assertEqual(Form.query.one().id, form.id)
+        self.assertTrue(form.enabled)
+        self.assertIn(b'Updated giveaway', self.client.get(public_path).data)
+        original_entry = self.client.get(entry.location).data
+        self.assertIn(b'Original answer', original_entry)
+        self.assertIn(b'Original rules', original_entry)
+        self.assertNotIn(b'Updated rules', original_entry)
 
     def test_versions_restore_drafts_and_keep_submission_confirmation_snapshot(self):
         payload=dict(csrf_token='admin-token',kind='giveaway',title='Original title',terms='Original wording',fields='Notes | text | optional',

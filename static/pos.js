@@ -75,6 +75,7 @@
   try {
     const draft = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
     if (draft && Array.isArray(draft.items)) items = draft.items.filter(item =>
+      Number.isSafeInteger(item.product_id) && item.product_id > 0 &&
       typeof item.name === 'string' && Number.isInteger(item.quantity) && item.quantity > 0 &&
       Number.isInteger(item.pence) && item.pence > 0).slice(0, 50);
     if (typeof draft?.saleToken==='string' && /^[A-Za-z0-9_-]{20,50}$/.test(draft.saleToken)) {
@@ -203,6 +204,7 @@
   }
   function render() {
     get('pos-basket').replaceChildren();
+    get('pos-basket-empty').hidden = items.length > 0;
     get('pos-clear-basket').disabled = items.length === 0;
     if (get('pos-hold-basket')) get('pos-hold-basket').disabled = !items.length;
     let total = 0;
@@ -222,8 +224,7 @@
         undoTimer = setTimeout(clearUndo, 8000);
       };
       heading.append(remove); row.append(heading);
-      const fields = document.createElement('div'); fields.className = 'pos-fields';
-      const quantityLabel = document.createElement('label'); quantityLabel.textContent = 'Quantity';
+      const fields = document.createElement('div'); fields.className = 'pos-line-controls';
       const quantity = document.createElement('input'); quantity.type = 'number'; quantity.min = '1'; quantity.max = '999'; quantity.step = '1'; quantity.value = item.quantity;
       quantity.setAttribute('aria-label', `Quantity for ${item.name}`);
       quantity.addEventListener('change', () => {
@@ -233,8 +234,10 @@
       });
       const unitPrice = document.createElement('p');
       unitPrice.className = 'pos-unit-price';
-      unitPrice.textContent = `Unit price: ${money(item.pence)}`;
+      unitPrice.textContent = `${money(item.pence)} each`;
       const stepper = document.createElement('div'); stepper.className = 'pos-quantity-stepper';
+      stepper.setAttribute('role', 'group');
+      stepper.setAttribute('aria-label', `Quantity for ${item.name}`);
       const stepButton = (delta, text) => {
         const button = document.createElement('button'); button.type = 'button'; button.textContent = text;
         button.dataset.quantityStep = String(delta);
@@ -249,7 +252,7 @@
         return button;
       };
       stepper.append(stepButton(-1, '−'), quantity, stepButton(1, '+'));
-      quantityLabel.append(stepper); fields.append(quantityLabel, unitPrice);
+      fields.append(unitPrice, stepper);
       row.append(fields); get('pos-basket').append(row);
     });
     const discount = rewardDiscount();
@@ -313,17 +316,6 @@
     updateSaleOptions();
     save();
   }
-  get('pos-add-item')?.addEventListener('submit', event => {
-    event.preventDefault();
-    const name = get('pos-item-name').value.trim(), quantity = Number(get('pos-item-quantity').value);
-    const price = get('pos-item-price').value;
-    if (!name || !Number.isInteger(quantity) || quantity < 1 || quantity > 999 ||
-        !/^\d+(\.\d{1,2})?$/.test(price) || Number(price) <= 0 || Number(price) > 99999 || items.length >= 50) {
-      get('pos-error').textContent = 'Check the item name, quantity and price. A sale can contain up to 50 lines.'; return;
-    }
-    addItem({name, quantity, pence:Math.round(Number(price) * 100)});
-    get('pos-error').textContent = ''; get('pos-add-item').reset(); render(); get('pos-item-name').focus();
-  });
   const products = [...document.querySelectorAll('[data-product-id]')];
   const library = get('pos-library');
   library.querySelector('[data-pos-open-on-load]')?.showModal();
@@ -945,59 +937,7 @@
   }, 5000);
   get('pos-shortcuts-only')?.addEventListener('change',filterProducts);
   const waiverResults = get('pos-waiver-results');
-  const waiverDropdown = get('pos-waiver-dropdown');
-  const tillContent = get('pos-popup').querySelector('.pos-popup-content');
-  let suppressWaiverFocus=false;
-  if(waiverDropdown && typeof waiverDropdown.showPopover!=='function')get('pos-popup').append(waiverDropdown);
-  function positionWaiverDropdown() {
-    if (!waiverDropdown || waiverDropdown.hidden) return;
-    const box = get('pos-query').getBoundingClientRect();
-    const content = tillContent.getBoundingClientRect();
-    const viewport = window.visualViewport;
-    const viewLeft = viewport?.offsetLeft ?? 0;
-    const viewTop = viewport?.offsetTop ?? 0;
-    const left = viewLeft + 8;
-    const right = viewLeft + (viewport?.width ?? innerWidth) - 8;
-    const top = Math.max(viewTop, content.top) + 6;
-    const bottom = Math.min(viewTop + (viewport?.height ?? innerHeight), content.bottom) - 6;
-
-    if (!box.width || !box.height || right <= left || box.bottom <= top || box.top >= bottom) {
-      closeWaiverDropdown();
-      return;
-    }
-
-    const aboveEdge = Math.min(box.top - 6, bottom);
-    const belowEdge = Math.max(box.bottom + 6, top);
-    const above = aboveEdge - top;
-    const below = bottom - belowEdge;
-    const useAbove = below < 200 && above > below;
-    const height = Math.min(460, useAbove ? above : below);
-    if (height <= 0) {
-      closeWaiverDropdown();
-      return;
-    }
-
-    const width = Math.min(right - left, Math.max(box.width, 480));
-    waiverDropdown.style.width = `${width}px`;
-    waiverDropdown.style.left = `${Math.max(left, Math.min(box.left, right - width))}px`;
-    waiverDropdown.style.maxHeight = `${height}px`;
-    waiverDropdown.style.top = useAbove ? 'auto' : `${belowEdge}px`;
-    waiverDropdown.style.bottom = useAbove ? `${innerHeight - aboveEdge}px` : 'auto';
-    waiverDropdown.toggleAttribute('data-compact', height < 160);
-  }
-  function openWaiverDropdown(){
-    if(!waiverDropdown)return;
-    waiverDropdown.hidden=false;
-    if(typeof waiverDropdown.showPopover==='function'&&!waiverDropdown.matches(':popover-open'))waiverDropdown.showPopover();
-    get('pos-query').setAttribute('aria-expanded','true');
-    positionWaiverDropdown();
-  }
-  function closeWaiverDropdown(refocus=false){
-    if(!waiverDropdown)return;
-    if(typeof waiverDropdown.hidePopover==='function'&&waiverDropdown.matches(':popover-open'))waiverDropdown.hidePopover();
-    waiverDropdown.hidden=true;get('pos-query').setAttribute('aria-expanded','false');
-    if(refocus){suppressWaiverFocus=true;get('pos-query').focus();suppressWaiverFocus=false;}
-  }
+  const waiverDialog = get('pos-waiver-panel');
   const giveawayDialog = get('pos-giveaway-dialog');
   if (typeof giveawayDialog?.showModal === 'function') {
     const frame = get('pos-giveaway-frame');
@@ -1009,7 +949,6 @@
       if (url.origin !== location.origin) return;
       event.preventDefault();
       trigger = link;
-      closeWaiverDropdown();
       url.searchParams.set('embedded', '1');
       frame.src = url;
       giveawayDialog.showModal();
@@ -1019,26 +958,10 @@
       if (giveawayDialog.open) return;
       frame.removeAttribute('src');
       if (trigger === get('pos-basket-giveaway') && !trigger.hidden) trigger.focus();
-      else closeWaiverDropdown(true);
+      else if (waiverDialog.open) get('pos-query').focus();
       trigger = null;
     });
   }
-  get('pos-waiver-dropdown-close')?.addEventListener('click',()=>closeWaiverDropdown(true));
-  document.addEventListener('pointerdown',event=>{
-    if(waiverDropdown&&!waiverDropdown.hidden&&!waiverDropdown.contains(event.target)&&!get('pos-search').contains(event.target))closeWaiverDropdown();
-  });
-  document.addEventListener('focusin',event=>{
-    if(waiverDropdown&&!waiverDropdown.hidden&&!waiverDropdown.contains(event.target)&&!get('pos-search').contains(event.target))closeWaiverDropdown();
-  });
-  document.addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&waiverDropdown&&!waiverDropdown.hidden){event.preventDefault();event.stopPropagation();closeWaiverDropdown(true);}
-  },true);
-  window.addEventListener('resize',positionWaiverDropdown);
-  window.addEventListener('scroll',positionWaiverDropdown,true);
-  window.visualViewport?.addEventListener('resize',positionWaiverDropdown);
-  window.visualViewport?.addEventListener('scroll',positionWaiverDropdown);
-  get('pos-popup').addEventListener('close',()=>closeWaiverDropdown());
-  get('pos-waiver-fold').addEventListener('toggle',()=>{if(!get('pos-waiver-fold').open)closeWaiverDropdown();});
   function linkWaiver(button) {
     const participant = button.closest('.pos-waiver')?.querySelector('.pos-participant');
     const paintedPeople = [...button.closest('.pos-waiver').querySelectorAll('.pos-paint-person:checked')].map(field=>({id:field.value,name:field.dataset.personName}));
@@ -1056,9 +979,7 @@
       receiptEmail.value = button.dataset.waiverEmail || '';
       receiptEmail.dataset.prefilled = receiptEmail.value;
     }
-    closeWaiverDropdown();
-    get('pos-waiver-fold').open = true;
-    get('pos-waiver-summary').focus();
+    if (waiverDialog.open) waiverDialog.close();
   }
   waiverResults.addEventListener('click', event => {
     const button = event.target.closest('button[data-waiver-id]');
@@ -1094,7 +1015,6 @@
       event.preventDefault();
       status.hidden = true;
       linked = false;
-      closeWaiverDropdown();
       url.searchParams.set('embedded', '1');
       frame.src = url;
       waiverCreateDialog.showModal();
@@ -1154,7 +1074,6 @@
       waiverResults.replaceChildren();
       searchStatus.textContent = 'Start typing a name, email or waiver reference.';
       waiverResults.removeAttribute('aria-busy');
-      closeWaiverDropdown();
       return;
     }
     searchController = new AbortController();
@@ -1187,7 +1106,6 @@
     }
   }
   function queueWaiverSearch(immediate = false) {
-    if(searchInput.value.trim()||recentWaivers.checked)openWaiverDropdown();
     clearTimeout(searchTimer);
     searchController?.abort();
     const version = ++searchVersion;
@@ -1197,24 +1115,19 @@
   recentWaivers.addEventListener('change', () => queueWaiverSearch(true));
   searchAllWaivers.addEventListener('click', () => { recentWaivers.checked = false; queueWaiverSearch(true); });
   setInterval(() => {
-    if (!document.hidden && !waiverDropdown?.hidden && get('pos-waiver-fold').open && (recentWaivers.checked || searchInput.value.trim()) &&
+    if (!document.hidden && waiverDialog.open && (recentWaivers.checked || searchInput.value.trim()) &&
         !waiverResults.hasAttribute('aria-busy')) searchWaivers(++searchVersion, true);
   }, 3000);
   searchInput.addEventListener('input', event => { recentWaivers.checked = false; if (!event.isComposing) queueWaiverSearch(); });
   searchInput.addEventListener('compositionend', () => { recentWaivers.checked = false; queueWaiverSearch(); });
-  searchInput.addEventListener('focus',()=>{if(!suppressWaiverFocus&&(searchInput.value.trim()||recentWaivers.checked))openWaiverDropdown();});
   searchInput.addEventListener('keydown',event=>{
     if(event.key==='ArrowDown'){
-      openWaiverDropdown();
       const first=waiverResults.querySelector('button[data-waiver-id]')||waiverResults.querySelector('a');
       if(first){event.preventDefault();first.focus();}
     }
   });
   searchForm.addEventListener('submit', event => { event.preventDefault(); queueWaiverSearch(true); });
-  const showWaivers = () => {
-    get('pos-waiver-fold').open = true;
-    get('pos-query').focus();
-  };
+  const showWaivers = () => document.dispatchEvent(new Event('pos-waivers-open'));
   get('pos-change-waiver')?.addEventListener('click',showWaivers);
   get('pos-clear-waiver').onclick = () => {
     waiver = null;
@@ -1223,7 +1136,6 @@
     delete receiptEmail.dataset.prefilled;
     render();
     updateLoyalty();
-    showWaivers();
   };
   get('pos-clear-basket').onclick = () => {
     clearUndo();
@@ -1294,7 +1206,8 @@
             try {
               const data=await api(base+'/'+basket.id+'/resume',{}), saved=data.payload;
               clearUndo();
-              items=saved.items.map(item=>({name:item.name,quantity:item.quantity,pence:Math.round(Number(item.price)*100),...(item.product_id ? {product_id:item.product_id} : {}), variation:item.variation}));
+              const savedTiles = saved.items.filter(item => Number.isSafeInteger(item.product_id) && item.product_id > 0);
+              items=savedTiles.map(item=>({name:item.name,quantity:item.quantity,pence:Math.round(Number(item.price)*100),...(item.product_id ? {product_id:item.product_id} : {}), variation:item.variation}));
               waiver=saved.waiver || null;
               get('pos-checkout').elements.sale_token.value=data.sale_token;
               get('pos-receipt-requested').checked=!!saved.receipt_requested;
@@ -1307,8 +1220,9 @@
               updateEventSelection();
               updateReceipt();render();
               document.dispatchEvent(new Event('pos-basket-open'));
-              get('pos-waiver-fold').open=!waiver;
-              feedback.textContent='Basket resumed. Check prices, waiver validity and event before payment.';
+              feedback.textContent = savedTiles.length === saved.items.length
+                ? 'Basket resumed. Check prices, waiver validity and event before payment.'
+                : 'Custom lines were skipped. Add any missing items from till tiles.';
             } catch(error) {feedback.textContent=error.message;}
             resume.disabled=false;
           };
@@ -1330,7 +1244,7 @@
           loyalty_people:(waiver?.people || []).map(person=>({...person,checked:[...document.querySelectorAll('input[name=loyalty_participant_id]')].some(field=>field.value===String(person.id)&&field.checked)}))});
         clearUndo();items=[];waiver=null;closeCash();updateLoyalty();get('pos-receipt-requested').checked=false;get('pos-receipt-email').value='';updateReceipt();
         get('pos-checkout').elements.sale_token.value=data.next_sale_token;
-        get('pos-hold-label').value='';render();get('pos-waiver-fold').open=true;
+        get('pos-hold-label').value='';render();
         feedback.textContent='Basket held. Ready for the next customer.';await refresh();
       } catch(error) {feedback.textContent=error.message;render();}
     };

@@ -14,7 +14,7 @@
 {% else %}
 {% if share_url %}
 <label>Private booking URL<input id="private-booking-url" type="url" value="{{ share_url }}" readonly style="width:100%;box-sizing:border-box" onclick="this.select()"></label>
-<button class="btn primary" type="button" id="copy-private-booking-url">Copy link</button><p id="copy-private-booking-status" role="status"></p>
+<button class="btn primary" type="button" id="copy-private-booking-url" data-booking-copy="private-booking-url" data-copy-status="copy-private-booking-status" data-copy-message="Booking link copied.">Copy link</button><p id="copy-private-booking-status" role="status"></p>
 <p>Expires {{ access.expires_at|booking_history_time }}. Replacing or disabling the link also disables the previous QR code.</p>
 <img src="{{ url_for('admin_share_booking_qr', booking_id=booking.id) }}" width="256" height="256" style="max-width:100%;height:auto" alt="QR code for this private booking link">
 <p><a class="btn" download href="{{ url_for('admin_share_booking_qr', booking_id=booking.id) }}">Download QR code</a></p>

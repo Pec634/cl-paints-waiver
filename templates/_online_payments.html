@@ -41,7 +41,20 @@
     {% for checkout in sumup_checkouts %}
         {% if sumup_online_ready and (checkout in unconfirmed_checkouts or (not checkout.recorded and checkout.provider_status not in ('EXPIRED', 'FAILED') and sumup_payment_allowed and sumup_amounts.get(checkout.purpose) == checkout.amount and checkout.amount > 0)) %}
             <div class="nav">
-                {% if checkout.payment_url %}
+                {% if is_admin and checkout.id in shareable_checkout_ids %}
+                    <div class="booking-payment-share" id="payment-link-{{ checkout.id }}">
+                        <div>
+                            <h3>{{ checkout.purpose }} link &middot; &pound;{{ '%.2f'|format(checkout.amount) }}</h3>
+                            <label>SumUp payment link<input id="sumup-link-{{ checkout.id }}" type="text" readonly value="{{ checkout.payment_url }}"></label>
+                            <button class="btn small" type="button" data-booking-copy="sumup-link-{{ checkout.id }}" data-copy-status="sumup-copy-status-{{ checkout.id }}" data-copy-message="Payment link copied.">Copy link</button>
+                            <a href="{{ checkout.payment_url }}" target="_blank" rel="noopener noreferrer">Open SumUp payment link</a>
+                            <span id="sumup-copy-status-{{ checkout.id }}" role="status"></span>
+                        </div>
+                        <a href="{{ url_for('admin_online_payment_qr', booking_id=booking.id, checkout_id=checkout.id) }}" target="_blank" rel="noopener noreferrer" aria-label="Open larger payment QR code">
+                            <img src="{{ url_for('admin_online_payment_qr', booking_id=booking.id, checkout_id=checkout.id) }}" width="144" height="144" alt="Scan to pay with SumUp">
+                        </a>
+                    </div>
+                {% elif checkout.payment_url %}
                     <a class="btn" href="{{ checkout.payment_url }}" target="_blank" rel="noopener noreferrer">Open {{ 'deposit' if checkout.purpose == 'Deposit' else 'payment' }} link</a>
                 {% endif %}
                 <form method="post" action="{{ url_for('sumup_payment_refresh', booking_id=booking.id, checkout_id=checkout.id) }}">

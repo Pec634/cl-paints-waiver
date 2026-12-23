@@ -268,8 +268,9 @@ the selected UK day. This page never creates shifts or awards loyalty points.
 
 Open Forms & seasonal offers > Create and manage native forms. Create giveaway,
 photo/video consent or seasonal booking drafts. Set actual rules/permissions,
-optional UK opening and closing times and up to ten extra questions. Drafts can
-be edited; unpublish before changing an existing form. Publish when ready.
+optional UK opening and closing times and up to ten extra questions. Use
+**Pause & edit** and **Save & reopen** to update a published form, or **Close form**
+to stop new responses and keep existing ones.
 Published/open forms appear in client and admin Rewards and seasonal Bookings.
 No giveaway rules or photography permissions are guessed or auto-published.
 

@@ -15,6 +15,7 @@
         <label class="email-switch"><input type="checkbox" name="{{ key }}" value="yes" {% if enabled %}checked{% endif %}><span>{{ label }}</span></label>
       {% endfor %}
     </div>
+    <p class="email-help">Staff booking alerts go to <strong>{{ config.contact_email }}</strong> when enabled. They cover new booking requests and client booking messages. Automated shift and assignment reminders are not part of these rules.</p>
     <p class="email-help">Turning off wedding follow-ups also cancels unsent wedding follow-ups. Confirmed event reminders need the daily scheduler.</p>
     <button type="submit" class="btn primary" name="action" value="switches">Save on/off settings</button>
   </form>

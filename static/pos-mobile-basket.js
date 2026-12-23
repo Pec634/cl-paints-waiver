@@ -4,24 +4,41 @@
   const shortcuts = popup?.querySelector('.pos-till-shortcuts');
   if (!shortcuts) return;
 
-  const history = get('pos-history');
-  const waiverFold = get('pos-waiver-fold');
+  const dialogs = {history: get('pos-history'), waivers: get('pos-waiver-panel')};
   const waiverShortcut = shortcuts.querySelector('[data-pos-shortcut="waivers"]');
   const targets = {
     items: get('pos-library-title'),
     waivers: get('pos-query'),
     basket: get('pos-basket-title'),
-    history: history.querySelector('summary')
+    payment: get('pos-payment-title'),
+    history: get('pos-sale-query')
   };
   const shortcutsVisible = () => shortcuts.getClientRects().length > 0;
 
+  function selectShortcut(section) {
+    shortcuts.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    shortcuts.querySelector(`[data-pos-shortcut="${section}"]`)?.setAttribute('aria-current', 'location');
+  }
+
   function showSection(section, focus = true) {
     const target = targets[section];
-    if (section === 'history') history.open = true;
-    if (section === 'waivers') waiverFold.open = true;
+    const dialog = dialogs[section];
+    if (dialog) {
+      if (!dialog.open) dialog.showModal();
+      target.focus({preventScroll: true});
+      return;
+    }
+    selectShortcut(section);
     popup.querySelectorAll('.pos-header-menu[open]').forEach(menu => { menu.open = false; });
     target.scrollIntoView({block: 'start', inline: 'nearest'});
-    if (focus) target.focus({preventScroll: true});
+    if (focus) {
+      const payment = section === 'payment' && popup.querySelector('.pos-payment-actions button:not([hidden]):not(:disabled)');
+      (payment || target).focus({preventScroll: true});
+    }
+  }
+
+  for (const dialog of Object.values(dialogs)) {
+    dialog.querySelector('[data-pos-section-close]').addEventListener('click', () => dialog.close());
   }
 
   shortcuts.addEventListener('click', event => {
@@ -36,15 +53,20 @@
   document.addEventListener('pos-basket-close', () => {
     if (shortcutsVisible()) showSection('items');
   });
+  document.addEventListener('pos-waivers-open', () => showSection('waivers'));
   document.addEventListener('pos-basket-updated', event => {
     const linked = Boolean(event.detail.waiver);
     waiverShortcut.classList.toggle('pos-customer-linked', linked);
     waiverShortcut.setAttribute('aria-label', linked ? 'Waivers, waiver linked' : 'Waivers');
   });
 
-  // Direct search results still open at the right section on a narrow till.
-  if (!location.hash && !get('pos-cash-receipt')) {
-    const searchSection = history.open ? 'history' : targets.waivers.value ? 'waivers' : null;
-    if (searchSection && shortcutsVisible()) showSection(searchSection, false);
+  function openLinkedDialog() {
+    const match = Object.entries(dialogs).find(([, dialog]) => '#' + dialog.id === location.hash);
+    if (match && shortcutsVisible()) showSection(match[0]);
   }
+  selectShortcut('items');
+  openLinkedDialog();
+  const requested = Object.entries(dialogs).find(([, dialog]) => dialog.dataset.reopen === 'yes');
+  if (requested && !location.hash && shortcutsVisible()) showSection(requested[0]);
+  window.addEventListener('hashchange', openLinkedDialog);
 })();

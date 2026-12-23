@@ -1,6 +1,7 @@
 """Booking checkouts verified through SumUp before ledger posting."""
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from io import BytesIO
 import json
 import os
 import secrets
@@ -8,7 +9,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import quote, urlsplit
 from urllib.error import URLError
 from zoneinfo import ZoneInfo
-from flask import abort, flash, jsonify, make_response, redirect, render_template, request, session, url_for
+from flask import abort, flash, jsonify, make_response, redirect, render_template, request, send_file, session, url_for
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sumup_invoices import validate_link
@@ -128,6 +129,9 @@ def provider_request(path,payload=None,method=None):
 
 
 def register(app,db,Checkout,Booking,Entry,current_client,admin_required,settings):
+    app.extensions['booking_has_open_checkout'] = lambda booking_id: (
+        unresolved_booking_checkouts(db, Checkout, booking_id).first() is not None
+    )
     def configured():return bool(os.getenv('SUMUP_API_KEY') and os.getenv('SUMUP_MERCHANT_CODE'))
     def check():
         if not session.get('client_csrf') or not secrets.compare_digest(session['client_csrf'],request.form.get('csrf_token','')):abort(400)
@@ -212,6 +216,11 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         balance = Decimal(0) if booking.status == AWAITING_PAYMENT and deposit > 0 else summary['outstanding']
         return {'Deposit': deposit, 'Balance': balance}
 
+    def shareable_checkout(checkout, amounts, allowed):
+        return (allowed and checkout.payment_url and not checkout.recorded
+                and checkout.provider_status not in CLOSED_CHECKOUT_STATUSES
+                and checkout.amount > 0 and amounts.get(checkout.purpose) == checkout.amount)
+
     def create(booking, purpose, *, client_payment=False):
         if not configured():raise ValueError('Online payments have not been enabled yet. Please contact CL Paints to arrange payment.')
         if db.engine.dialect.name == 'sqlite':
@@ -277,8 +286,12 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         for checkout in checkouts:
             latest.setdefault(checkout.purpose, checkout)
         unconfirmed = [checkout for checkout in latest.values() if not checkout.recorded and not checkout.provider_id]
-        return dict(base_context,sumup_online_ready=configured(),sumup_payment_allowed=payments_allowed(booking),
-                    sumup_amounts=payment_amounts(booking), sumup_checkouts=checkouts, unconfirmed_checkouts=unconfirmed)
+        amounts = payment_amounts(booking)
+        allowed = payments_allowed(booking)
+        shareable = {row.id for row in checkouts if shareable_checkout(row, amounts, allowed)} if configured() else set()
+        return dict(base_context,sumup_online_ready=configured(),sumup_payment_allowed=allowed,
+                    sumup_amounts=amounts, sumup_checkouts=checkouts, unconfirmed_checkouts=unconfirmed,
+                    shareable_checkout_ids=shareable)
 
     @app.post('/client/bookings/<int:booking_id>/pay')
     def client_booking_pay(booking_id):
@@ -337,9 +350,28 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
         booking=db.get_or_404(Booking,booking_id);check();purpose=request.form.get('purpose')
         if purpose not in ('Deposit','Balance'):abort(400)
         try:
-            create(booking,purpose);flash('Hosted payment link created. It appears in the client booking; creating a link does not charge a card.','success')
+            checkout = create(booking, purpose)
+            flash('Payment link ready to share.', 'success')
+            return redirect(url_for('admin_payments', booking_id=booking.id, _anchor=f'payment-link-{checkout.id}'))
         except ValueError as error:db.session.rollback();flash(str(error),'error')
         return redirect(url_for('admin_payments',booking_id=booking.id))
+
+    @app.get('/admin/bookings/<int:booking_id>/online-payment/<int:checkout_id>/qr.svg')
+    @admin_required
+    def admin_online_payment_qr(booking_id, checkout_id):
+        import qrcode
+        from qrcode.image.svg import SvgPathImage
+
+        booking = db.get_or_404(Booking, booking_id)
+        checkout = Checkout.query.filter_by(id=checkout_id, booking_id=booking.id).first_or_404()
+        if not configured() or not shareable_checkout(checkout, payment_amounts(booking), payments_allowed(booking)):
+            abort(404)
+        image = BytesIO()
+        qrcode.make(checkout.payment_url, image_factory=SvgPathImage).save(image)
+        image.seek(0)
+        response = send_file(image, mimetype='image/svg+xml', download_name='booking-payment-qr.svg')
+        response.cache_control.no_store = True
+        return response
 
     @app.post('/payments/sumup/callback/<token>')
     def sumup_payment_callback(token):

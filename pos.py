@@ -487,6 +487,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     @app.route('/admin/pos/extra-time', methods=['GET', 'POST'])
     @admin_required
     def pos_booking_extra_time():
+        from booking_extensions import BILLED_TO_BOOKING
+
         extensions = app.extensions.get('booking_extensions')
         if not extensions:
             abort(404)
@@ -496,26 +498,45 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if request.method == 'POST':
             check()
             booking_id, separator, index = request.form.get('booking_day', '').partition(':')
+            payment_route = request.form.get('payment_route', 'reader')
+            reference = request.form.get('extension_reference', '')
+            if payment_route not in ('reader', 'balance'):
+                abort(400)
+            bill_later = payment_route == 'balance'
             try:
                 if (not separator or not booking_id.isascii() or not booking_id.isdigit() or len(booking_id) > 10
                         or not index.isascii() or not index.isdigit() or len(index) > 2):
                     raise ValueError('Choose a booking day.')
                 if request.form.get('client_agreed') != 'yes':
                     raise ValueError('Confirm that the client has agreed the extra time and charge.')
-                if not configured():
+                if bill_later:
+                    if not re.fullmatch(r'extra-[a-f0-9]{48}', reference):
+                        abort(400)
+                    saved = Sale.query.filter_by(reference=reference).first()
+                    if saved:
+                        if saved.booking_id != int(booking_id) or saved.event_index != int(index) or saved.status != BILLED_TO_BOOKING:
+                            abort(400)
+                        flash('This extra-time charge is already on the booking balance.', 'success')
+                        return redirect(url_for('pos_booking_extra_time', booking_day=f'{booking_id}:{index}'))
+                elif not configured():
                     raise ValueError('SumUp reader payments need configuration before use.')
                 booking, amount, extension = extensions.reserve(int(booking_id), int(index), minutes,
-                    quoted_amount)
+                    quoted_amount, bill_later=bill_later)
                 if amount is None:
+                    if bill_later:
+                        raise ValueError('An extra-time reader sale is open. Finish or cancel it before adding a charge to the balance.')
                     return sale_destination(extension)
-                if amount < Decimal('1.00'):
+                if bill_later:
+                    extensions.add_to_balance(booking, int(index), extension, amount)
+                elif amount < Decimal('1.00'):
                     raise ValueError('Card payments start at £1.00.')
-                receipt_email = booking.email if request.form.get('email_receipt') == 'yes' else None
+                receipt_email = booking.email if not bill_later and request.form.get('email_receipt') == 'yes' else None
                 name = f'{booking.first_name} {booking.last_name}'
                 trading_event = next((event for event in ledger.events()
                     if event.booking_id == booking.id and (event.booking_day_number or 1) == int(index) + 1), None) if ledger else None
-                sale = Sale(reference=secrets.token_urlsafe(24), amount=amount, method='Card', status='Ready',
-                    merchant=os.environ['SUMUP_MERCHANT_CODE'],
+                sale = Sale(reference=reference if bill_later else secrets.token_urlsafe(24), amount=amount,
+                    method='Booking' if bill_later else 'Card', status=BILLED_TO_BOOKING if bill_later else 'Ready',
+                    merchant='' if bill_later else os.environ['SUMUP_MERCHANT_CODE'],
                     items_json=json.dumps([dict(name=f'Booking extension · {minutes} minutes', quantity=1,
                                                 price=f'{amount:.2f}')]),
                     booking_id=booking.id, event_index=int(index), customer_label=name,
@@ -526,6 +547,11 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 extension.sale = sale
                 db.session.add(extension)
                 db.session.commit()
+                if bill_later:
+                    flash(f'£{amount:.2f} added to the booking balance. New finish {extension.confirmed_finish:%H:%M}. The client can pay the updated balance in their portal.', 'success')
+                    if not session.get('pos_staff_id') or access and access.allowed('admin_payments'):
+                        return redirect(url_for('admin_payments', booking_id=booking.id, _anchor='payment-tools'))
+                    return redirect(url_for('pos_booking_extra_time', booking_day=f'{booking_id}:{index}'))
                 return sale_destination(sale)
             except IntegrityError:
                 db.session.rollback()
@@ -536,7 +562,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         return render_template('pos_booking_extra_time.html', choices=extensions.choices(),
             selected=request.form.get('booking_day') or request.args.get('booking_day'),
             minutes=minutes, rate=extensions.rate(), durations=range(15, 24 * 60, 15),
-            reader_configured=configured())
+            reader_configured=configured(), extra_time_reference='extra-' + secrets.token_hex(24))
 
     @app.after_request
     def pos_no_cache(response):
@@ -604,6 +630,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             tile_columns=tile_layout.columns if tile_layout else 2,
             loyalty_events=public_events, loyalty_enabled=bool(loyalty),
             trading_events=till_events, till_event_id=linked['id'],
+            event_progress_url=url_for('pos_event_progress') if 'event_progress' in app.extensions else None,
             pending_loyalty_reviews=ledger.Refund.query.filter_by(loyalty_review_status='Needs review').order_by(ledger.Refund.id.desc()).limit(50).all() if ledger else [],
             products=Product.query.order_by(Product.tile_position.is_(None), Product.tile_position,
                 Product.name, Product.id).all(),
@@ -871,14 +898,10 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 eligible_ids = {str(event.id) for event in loyalty.events()} if loyalty else set()
                 sale_form['loyalty_event_id'] = selected if selected in eligible_ids else ''
             original_total = total
-            has_custom_item = False
             reward_index = None
             for index, item in enumerate(items):
                 if 'product_id' not in item:
-                    if access and not access.manager():
-                        raise ValueError('A manager must enter custom items.')
-                    has_custom_item = True
-                    continue
+                    raise ValueError('Remove the custom item and add a saved item from the till tiles.')
                 product = db.session.get(Product, item['product_id'])
                 if not product:
                     raise ValueError('A basket item was removed from the library. Remove it from the basket to continue.')
@@ -956,7 +979,6 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 loyalty_event_id=event_id, loyalty_participants_json=json.dumps(loyalty_ids),
                 trading_event_id=trading_id, booking_id=booking_id, event_index=event_index,
                 staff_id=session.get('pos_staff_id'), staff_name=access.actor() if access else app.config.get('ADMIN_EMAIL') or 'Portal administrator',
-                price_override=has_custom_item,
                 participant_name=f'{participant.first_name} {participant.last_name}' if participant else None,
                 customer_label=customer_label, customer_search=customer_search,
                 waiver_id=waiver.id if waiver else None, method=method,

@@ -1,0 +1,287 @@
+.booking-payments {
+    container-type: inline-size;
+}
+
+.booking-payments-header,
+.admin main .booking-payment-context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .65rem;
+}
+
+.admin main .booking-payment-context {
+    margin: 0;
+    gap: .15rem .95rem;
+}
+
+.admin main .booking-payment-context a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: .2rem 0;
+    border-radius: 0;
+    color: #633251;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: .18em;
+}
+
+.booking-payments-header {
+    justify-content: space-between;
+    margin-block: 0 1rem;
+}
+
+.booking-payments-header h1,
+.booking-payment-workspace h2 {
+    margin: 0 0 .9rem;
+}
+
+.booking-payments-header p {
+    margin: .3rem 0 0;
+}
+
+.booking-payments-totals {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    gap: .8rem 1.25rem;
+    align-items: center;
+    margin: 0 0 1rem;
+    padding: .9rem 1.25rem;
+    border: 1px solid var(--border);
+    border-left: 4px solid #a51654;
+    border-radius: 12px;
+    background: #fff;
+}
+
+.booking-payments-totals dt {
+    font-size: .875rem;
+    color: var(--muted);
+}
+
+.booking-payments-totals dd {
+    margin: .2rem 0 0;
+    font-size: 1.25rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.booking-payment-outstanding dd {
+    font-size: clamp(1.5rem, 3vw, 2.1rem);
+    color: #7d1d52;
+}
+
+.booking-payment-outstanding small {
+    display: block;
+    margin-top: .25rem;
+    color: var(--muted);
+}
+
+.booking-payment-confirmation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem 1rem;
+    margin-bottom: .85rem;
+    padding: .65rem 1rem;
+    border: 1px solid #e0d1e2;
+    border-radius: 9px;
+    background: #f7edf7;
+}
+
+.booking-payment-confirmation :is(h2,p,form) {
+    margin: 0;
+}
+
+.booking-payment-confirmation h2 {
+    font-size: 1rem;
+}
+
+.booking-payment-workspace,
+.booking-payment-main,
+.booking-payment-forms,
+.booking-payment-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .75rem;
+    align-items: start;
+}
+
+.booking-payment-workspace,
+.booking-payment-main {
+    gap: 1rem;
+    min-width: 0;
+}
+
+.booking-payment-workspace > .panel,
+.booking-payment-main > .panel,
+.booking-payment-forms > .panel {
+    margin: 0;
+    min-width: 0;
+}
+
+.booking-payment-tools > .booking-payment-folder {
+    border-top: 1px solid var(--border);
+}
+
+.booking-payment-tools > .booking-payment-folder > summary {
+    font-size: 1rem;
+}
+
+.booking-payment-share {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: .75rem;
+    align-items: start;
+    flex-basis: 100%;
+    min-width: 0;
+    padding: .85rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+    scroll-margin-top: 1rem;
+}
+
+.booking-payment-share h3 {
+    margin: 0 0 .45rem;
+    font-size: 1rem;
+}
+
+.booking-payment-share input {
+    width: 100%;
+    min-width: 0;
+}
+
+.booking-payment-share a {
+    text-decoration: underline;
+}
+
+.booking-payment-share img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+.payment-history-line {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .35rem 1rem;
+    margin-bottom: .4rem;
+}
+
+.payment-history-line span {
+    color: var(--muted);
+    font-size: .9rem;
+}
+
+.booking-payments [data-schedule-deposit][hidden] {
+    display: none;
+}
+
+.schedule-amounts {
+    margin: .15rem 0;
+    padding: .65rem .8rem;
+    border-radius: 9px;
+    background: #f7edf7;
+}
+
+.schedule-amounts div {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .2rem .75rem;
+}
+
+.schedule-amounts div[hidden] {
+    display: none;
+}
+
+.schedule-amounts dd {
+    margin: 0;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+.schedule-date-help {
+    margin: 0;
+    font-size: .85rem;
+    color: var(--muted);
+}
+
+.booking-payments :is(form, section, details, article)[id] {
+    scroll-margin-top: 1rem;
+}
+
+.booking-payment-folder>summary,
+.payment-entry-details>summary {
+    min-height: 44px;
+    padding-block: .6rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.booking-payment-folder>summary {
+    font-size: 1.1rem;
+}
+
+.payment-entry-details {
+    border-top: 1px solid var(--border);
+}
+
+.historical-payment-fields fieldset {
+    min-inline-size: 0;
+    margin: 0;
+    padding: .75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.historical-payment-fields legend {
+    padding-inline: .3rem;
+    font-weight: 750;
+}
+
+.historical-extra-time-stepper {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: .35rem;
+    align-items: center;
+    max-inline-size: 16rem;
+}
+
+.booking-payments .historical-extra-time-stepper :is(button, input) {
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+}
+
+.booking-payments .historical-extra-time-stepper button {
+    width: 44px;
+    padding-inline: 0;
+    justify-content: center;
+}
+
+@container (min-width: 39rem) {
+    .booking-payment-fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 57rem) {
+    .booking-payment-workspace {
+        grid-template-columns: minmax(0, 1.7fr) minmax(17rem, 1fr);
+        gap: 1.25rem;
+    }
+
+    .booking-payment-forms {
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        gap: 1rem;
+    }
+
+    .historical-payment-fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

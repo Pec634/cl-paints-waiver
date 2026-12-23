@@ -164,6 +164,14 @@ class PosLibraryTest(unittest.TestCase):
     def save(self, **values):
         return self.client.post('/admin/pos/library', data=dict(csrf_token='token', name='Face painting', price='7.50', **values))
 
+    def saved_tile(self, name='Painting', price='7.50', quantity=1):
+        product = self.Product.query.filter_by(name=name).first()
+        if product is None:
+            product = self.Product(name=name, price=Decimal(price))
+            self.db.session.add(product)
+            self.db.session.commit()
+        return dict(name=product.name, quantity=quantity, price=str(product.price), product_id=product.id)
+
     def refundable_sale(self, method='Cash'):
         sale = self.Sale(reference='POS-refund-sale', items_json=json.dumps([dict(name='Painting',quantity=2,price='7.50')]),
             amount=Decimal('15.00'), method=method, status='Paid', cash_tender=Decimal('20') if method=='Cash' else None,
@@ -600,7 +608,7 @@ class PosLibraryTest(unittest.TestCase):
 
     def test_held_baskets_are_private_recoverable_and_reuse_sale_token(self):
         cashier=self.named_staff();self.as_staff(cashier)
-        payload=dict(csrf_token='token',label='Waiting customer',items=[dict(name='Painting',quantity=1,price='7.50')],waiver=None)
+        payload=dict(csrf_token='token',label='Waiting customer',items=[self.saved_tile()],waiver=None)
         self.assertEqual(self.client.post('/admin/pos/held',json={**payload,'csrf_token':'bad'}).status_code,400)
         saved=self.client.post('/admin/pos/held',json=payload)
         self.assertEqual(saved.status_code,200)
@@ -712,6 +720,8 @@ class PosLibraryTest(unittest.TestCase):
     @unittest.skipUnless(EDGE.is_file(),'Edge is not installed')
     def test_phone_basket_shortcut_and_cash_use_the_shared_checkout(self):
         self.save()
+        for index in range(7):
+            self.saved_tile(name=f'Extra tile {index}', price='1.00')
         markup=self.client.get('/admin/pos').data
         for width in (320,390):
             with self.subTest(width=width):
@@ -733,12 +743,7 @@ class PosLibraryTest(unittest.TestCase):
                     assert(document.activeElement===document.getElementById('pos-cash-tender'),'cash button did not open tender directly');
                     document.getElementById('pos-cash-cancel').click();
                     assert(document.activeElement===cash && !browse.inert,'cash cancel did not return to checkout');
-                    document.querySelector('.pos-custom-item').open=true;
-                    for(let index=0;index<7;index++){
-                        document.getElementById('pos-item-name').value='Extra '+index;
-                        document.getElementById('pos-item-price').value='1.00';
-                        document.getElementById('pos-add-item').requestSubmit();
-                    }
+                    for(const tile of [...document.querySelectorAll('.pos-product')].slice(1)) tile.click();
                     content.scrollTop=content.scrollHeight;
                     assert(content.scrollTop>0 && panel.scrollTop===0,'phone checkout does not share the till scroll area');
                     toggle.click();
@@ -765,8 +770,10 @@ class PosLibraryTest(unittest.TestCase):
                     select('waivers');
                     assert(document.activeElement===document.getElementById('pos-query') && visible(product),'waiver shortcut did not focus search or hid items');
                     document.getElementById('pos-query').value='Customer';
+                    document.querySelector('#pos-waiver-panel [data-pos-section-close]').click();
                     select('history');
                     assert(document.getElementById('pos-history').open && visible(document.getElementById('pos-sale-query')),'history search is unreachable');
+                    document.querySelector('#pos-history [data-pos-section-close]').click();
                     select('basket');
                     const basket=document.getElementById('pos-basket');
                     assert(visible(basket) && visible(product),'basket shortcut hid items');
@@ -1047,7 +1054,7 @@ class PosLibraryTest(unittest.TestCase):
         self.db.session.add_all(people); self.db.session.commit()
         data = dict(csrf_token='token', sale_token='l'*24, method='Cash', cash_tender='20.00', waiver_id=str(waiver.id),
             loyalty_event_id=str(event.id), loyalty_participant_id=[str(person.id) for person in people],
-            items=json.dumps([dict(name='Painting', quantity=count, price='7.50')]))
+            items=json.dumps([self.saved_tile(name='Painting', quantity=count, price='7.50')]))
         return waiver, people, event, data
 
     def test_painted_participants_saved_and_foreign_participants_rejected(self):
@@ -1256,7 +1263,7 @@ class PosLibraryTest(unittest.TestCase):
     def test_unpaid_checkout_times_out_and_only_verified_sales_enter_history(self):
         with patch.dict(os.environ, SUMUP_API_KEY='test', SUMUP_MERCHANT_CODE='test', SUMUP_POS_AFFILIATE_KEY='test'):
             self.client.post('/admin/pos/sales', data=dict(csrf_token='token', sale_token='t'*24, method='Card',
-                items=json.dumps([dict(name='Painting', quantity=1, price='7.50')])))
+                items=json.dumps([self.saved_tile(name='Painting', quantity=1, price='7.50')])))
             sale = self.Sale.query.one()
             path = f'/admin/pos/sales/{sale.id}'
             self.assertIn(b'data-payment-time-left=', self.client.get(path).data)
@@ -1279,7 +1286,7 @@ class PosLibraryTest(unittest.TestCase):
     def test_prepare_sumup_payment_renders_handoff_once(self):
         with patch.dict(os.environ,SUMUP_API_KEY='private-key',SUMUP_MERCHANT_CODE='MERCHANT',SUMUP_POS_AFFILIATE_KEY='affiliate-key'):
             self.client.post('/admin/pos/sales',data=dict(csrf_token='token',sale_token='p'*24,method='Card',
-                items=json.dumps([dict(name='Painting',quantity=1,price='7.50')])))
+                items=json.dumps([self.saved_tile(name='Painting', quantity=1, price='7.50')])))
             sale=self.Sale.query.one()
             response=self.client.post(f'/admin/pos/sales/{sale.id}/start',data={'csrf_token':'token'})
             self.assertEqual(response.status_code,200)
@@ -1299,7 +1306,7 @@ class PosLibraryTest(unittest.TestCase):
         import re
         with patch.dict(os.environ,SUMUP_API_KEY='private-key',SUMUP_MERCHANT_CODE='MERCHANT',SUMUP_POS_AFFILIATE_KEY='affiliate-key'):
             self.client.post('/admin/pos/sales',data=dict(csrf_token='token',sale_token='n'*24,method='Card',
-                items=json.dumps([dict(name='Painting',quantity=2,price='7.50')])))
+                items=json.dumps([self.saved_tile(name='Painting', quantity=2, price='7.50')])))
             sale=self.Sale.query.one()
             response=self.client.post(f'/admin/pos/sales/{sale.id}/start',data={'csrf_token':'token'},
                 headers={'User-Agent':'CLPaintsPOSAndroid/0.3.0 SumUpNative/2'})
@@ -1338,10 +1345,13 @@ class PosLibraryTest(unittest.TestCase):
         self.assertEqual(str(product.price), '7.50')
         self.client.post('/admin/pos/sales', data=dict(csrf_token='token', sale_token='a'*24, method='Cash',
             cash_tender='20.00',
-            items=json.dumps([dict(name=product.name, quantity=2, price='6.00')])))
+            items=json.dumps([dict(name=product.name, quantity=2, price='6.00', product_id=product.id)])))
+        self.assertEqual(self.Sale.query.count(), 0)
+        self.client.post('/admin/pos/sales', data=dict(csrf_token='token', sale_token='a'*24,
+            method='Cash', cash_tender='20.00', items=json.dumps([self.saved_tile(name=product.name, quantity=2)])))
         self.client.post('/admin/pos/library', data=dict(csrf_token='token', product_id=product.id, name='Painting', price='8.00'))
         self.assertEqual(str(product.price), '8.00')
-        self.assertEqual(str(self.Sale.query.one().amount), '12.00')
+        self.assertEqual(str(self.Sale.query.one().amount), '15.00')
         self.assertEqual(self.client.get('/admin/pos').status_code, 200)
         self.client.post(f'/admin/pos/library/{product.id}/delete', data=dict(csrf_token='token'))
         self.assertEqual(self.Product.query.count(), 0)
@@ -1349,7 +1359,7 @@ class PosLibraryTest(unittest.TestCase):
 
     def test_cash_tender_validation_inline_receipt_and_retry(self):
         data = dict(csrf_token='token', sale_token='b'*24, method='Cash',
-            items=json.dumps([dict(name='Painting', quantity=3, price='2.10')]))
+            items=json.dumps([self.saved_tile(name='Painting', quantity=3, price='2.10')]))
         self.assertEqual(self.client.post('/admin/pos/sales', data={**data, 'csrf_token':'bad', 'cash_tender':'10.00'}).status_code, 400)
         for tender in ('', 'NaN', 'Infinity', '6.29', '-1', '6.301', '1000000'):
             response = self.client.post('/admin/pos/sales', data={**data, 'cash_tender':tender})
@@ -1371,7 +1381,7 @@ class PosLibraryTest(unittest.TestCase):
         self.assertEqual(pos.format_sale_time(datetime(2026, 7, 1, 12, 34, 56)), '01/07/2026 13:34:56 BST')
         self.assertEqual(pos.format_sale_time(datetime(2026, 11, 17, 12, 34, 56)), '17/11/2026 12:34:56 GMT')
         self.client.post('/admin/pos/sales', data=dict(csrf_token='token', sale_token='t'*24,
-            method='Cash', cash_tender='10.00', items=json.dumps([dict(name='Painting', quantity=1, price='7.50')])))
+            method='Cash', cash_tender='10.00', items=json.dumps([self.saved_tile(name='Painting', quantity=1, price='7.50')])))
         sale = self.Sale.query.one()
         sale.created_at = datetime(2026, 7, 1, 12, 34, 56)
         sale.paid_at = datetime(2026, 7, 1, 12, 35, 10)
@@ -1383,7 +1393,7 @@ class PosLibraryTest(unittest.TestCase):
 
     def test_optional_cash_receipt_is_sent_once_and_contains_totals(self):
         data = dict(csrf_token='token', sale_token='e'*24, method='Cash', cash_tender='10.00',
-            items=json.dumps([dict(name='<Painting>', quantity=1, price='7.50')]))
+            items=json.dumps([self.saved_tile(name='<Painting>', quantity=1, price='7.50')]))
         self.client.post('/admin/pos/sales', data={**data, 'receipt_email':'not-an-email'})
         self.mail.assert_not_called()
         self.assertIsNone(self.Sale.query.one().receipt_email)
@@ -1405,7 +1415,7 @@ class PosLibraryTest(unittest.TestCase):
 
     def test_bad_receipt_email_prevents_sale_and_failure_can_retry(self):
         data = dict(csrf_token='token', sale_token='g'*24, method='Cash', cash_tender='10.00', receipt_requested='1',
-            receipt_email='invalid', items=json.dumps([dict(name='Painting', quantity=1, price='7.50')]))
+            receipt_email='invalid', items=json.dumps([self.saved_tile(name='Painting', quantity=1, price='7.50')]))
         self.client.post('/admin/pos/sales', data=data)
         self.assertEqual(self.Sale.query.count(), 0)
         self.mail.return_value = False
@@ -1429,7 +1439,7 @@ class PosLibraryTest(unittest.TestCase):
         with patch.dict(os.environ, SUMUP_API_KEY='test', SUMUP_MERCHANT_CODE='test', SUMUP_POS_AFFILIATE_KEY='test'):
             self.client.post('/admin/pos/sales', data=dict(csrf_token='token', sale_token='h'*24, method='Card',
                 receipt_requested='1', receipt_email='customer@example.com',
-                items=json.dumps([dict(name='Painting', quantity=1, price='7.50')])))
+                items=json.dumps([self.saved_tile(name='Painting', quantity=1, price='7.50')])))
             sale = self.Sale.query.one()
             self.mail.assert_not_called()
             retry = f'/admin/pos/sales/{sale.id}/receipt/retry'
@@ -1521,7 +1531,7 @@ class PosLibraryTest(unittest.TestCase):
         wrong = self.Participant(waiver_id=other.id, first_name='Other', last_name='Child')
         self.db.session.add_all([participant, wrong]); self.db.session.commit()
         data = dict(csrf_token='token', sale_token='c'*24, method='Cash', cash_tender='10.00', waiver_id=waiver.id,
-            items=json.dumps([dict(name='Painting', quantity=1, price='7.50')]))
+            items=json.dumps([self.saved_tile(name='Painting', quantity=1, price='7.50')]))
         self.client.post('/admin/pos/sales', data={**data, 'participant_id':wrong.id})
         self.assertEqual(self.Sale.query.count(), 0)
         self.client.post('/admin/pos/sales', data={**data, 'participant_id':participant.id})
@@ -1569,7 +1579,7 @@ class PosLibraryTest(unittest.TestCase):
             const link = document.querySelector('#pos-waiver-results button[data-waiver-id]');
             link.click();
             assert(document.getElementById('pos-waiver-id').value === link.dataset.waiverId, 'new search result cannot link to basket');
-            assert(document.getElementById('pos-waiver-dropdown').hidden, 'new link did not close search results');
+            assert(!document.getElementById('pos-waiver-panel').open, 'new link did not close search results');
             assert(document.getElementById('pos-basket').children.length === 1, 'search lost basket');
             search.value = ''; search.dispatchEvent(new Event('input'));
             assert(!document.getElementById('pos-waiver-results').children.length, 'cleared search left old results');
@@ -1584,6 +1594,8 @@ class PosLibraryTest(unittest.TestCase):
     @unittest.skipUnless(EDGE.is_file(), 'Edge is not installed')
     def test_popup_reopens_without_losing_basket_and_scrolls_inside_screen(self):
         self.save()
+        for index in range(6):
+            self.saved_tile(name=f'Extra item {index}', price='1.00')
         for index in range(12):
             self.db.session.add(self.Sale(reference=f'POS-history-{index}', items_json='[]', amount=7.50, method='Cash', status='Paid'))
         self.db.session.commit()
@@ -1603,22 +1615,19 @@ class PosLibraryTest(unittest.TestCase):
                 const content = popup.querySelector(innerWidth>=720 ? '.pos-browse' : '.pos-popup-content');
                 const history = document.getElementById('pos-history');
                 assert(!history.open, 'sale history should start folded');
-                history.querySelector('summary').click();
+                popup.querySelector('[data-pos-shortcut=history]').click();
                 assert(history.open, 'sale history dropdown did not open');
                 const historyList = history.querySelector('.pos-history-list');
                 if(innerWidth>=720){historyList.scrollTop = historyList.scrollHeight;
                     assert(historyList.scrollTop > 0, 'sale history list cannot scroll');}
+                history.querySelector('[data-pos-section-close]').click();
                 const basketPanel = popup.querySelector('.pos-sale-panel');
                 const basketTop = basketPanel.getBoundingClientRect().top;
                 content.scrollTop = content.scrollHeight;
                 assert(content.scrollTop > 0, 'popup content cannot scroll');
                 if (innerWidth >= 720) {
                     assert(Math.abs(basketPanel.getBoundingClientRect().top - basketTop) < 1, 'basket moved while browsing');
-                    for (let index = 0; index < 6; index++) {
-                        document.getElementById('pos-item-name').value = 'Extra item ' + index;
-                        document.getElementById('pos-item-price').value = '1.00';
-                        document.getElementById('pos-add-item').requestSubmit();
-                    }
+                    for (const tile of [...popup.querySelectorAll('.pos-product')].slice(1)) tile.click();
                     basketPanel.scrollTop = basketPanel.scrollHeight;
                     assert(basketPanel.scrollTop > 0, 'long basket cannot scroll independently');
                     assert(Math.abs(basketPanel.getBoundingClientRect().top - basketTop) < 1, 'basket position changed while scrolling its contents');
@@ -1638,7 +1647,7 @@ class PosLibraryTest(unittest.TestCase):
                 document.getElementById('pos-trading-event').value='EVENT_ID';change(document.getElementById('pos-trading-event'));
                 button.click();
                 const fields = document.getElementById('pos-loyalty-fields');
-                assert(!fields.hidden && document.getElementById('pos-waiver-dropdown').hidden, 'loyalty controls were hidden with waiver results');
+                assert(!fields.hidden && !document.getElementById('pos-waiver-panel').open, 'loyalty controls were hidden with waiver results');
                 const choices = [...fields.querySelectorAll('input[type=checkbox]')];
                 assert(choices.length === MEMBER_COUNT, 'loyalty people missing');
                 assert(choices.filter(field => field.checked).length === (MEMBER_COUNT === 1 ? 1 : 0), 'wrong default loyalty selection');
@@ -1663,31 +1672,30 @@ class PosLibraryTest(unittest.TestCase):
         self.db.session.commit()
         markup = self.client.get('/admin/pos?q=Test').data
         BrowserChecks.browser(self, markup, '''
-            const fold = document.getElementById('pos-waiver-fold');
-            const summary = document.getElementById('pos-waiver-summary');
+            const fold = document.getElementById('pos-waiver-panel');
             assert(fold.open, 'waiver search must start expanded');
             const links = [...document.querySelectorAll('button[data-waiver-id]')];
             assert(links.length === 2, 'individual and collective fixtures missing');
             for (const button of links) {
-                fold.open = true; button.click();
-                assert(document.getElementById('pos-waiver-dropdown').hidden, 'whole waiver link did not close results');
-                assert(document.activeElement === summary, 'focus did not return to the waiver summary');
+                if (!fold.open) document.getElementById('pos-change-waiver').click();
+                button.click();
+                assert(!document.getElementById('pos-waiver-panel').open, 'whole waiver link did not close results');
                 assert(document.getElementById('pos-waiver-id').value === button.dataset.waiverId, 'waiver link lost');
                 assert(!document.getElementById('pos-waiver-selection').hidden, 'linked summary missing');
                 document.getElementById('pos-change-waiver').click(); assert(fold.open, 'waiver search cannot reopen');
                 const participant = button.closest('.pos-waiver').querySelector('select');
                 participant.selectedIndex = 1; change(participant);
-                assert(document.getElementById('pos-waiver-dropdown').hidden, 'selected participant did not close results');
+                assert(!document.getElementById('pos-waiver-panel').open, 'selected participant did not close results');
                 assert(document.getElementById('pos-participant-id').value === participant.value, 'participant link lost');
                 document.getElementById('pos-clear-waiver').click();
-                assert(fold.open && !document.getElementById('pos-waiver-id').value, 'clear waiver did not reopen search');
+                assert(!fold.open && !document.getElementById('pos-waiver-id').value, 'clear waiver reopened search or kept the waiver');
             }
         ''', width=390)
 
     @unittest.skipUnless(EDGE.is_file(), 'Edge is not installed')
     def test_completed_cash_clears_draft_and_keeps_change_on_till(self):
         response = self.client.post('/admin/pos/sales', data=dict(csrf_token='token', sale_token='d'*24,
-            method='Cash', cash_tender='10.00', items=json.dumps([dict(name='Painting', quantity=1, price='7.50')])))
+            method='Cash', cash_tender='10.00', items=json.dumps([self.saved_tile(name='Painting', quantity=1, price='7.50')])))
         markup = self.client.get(response.location).data
         seed = b'''<script>sessionStorage.setItem('clpaints-pos-submitted', 'dddddddddddddddddddddddd');
             sessionStorage.setItem('clpaints-pos-draft', JSON.stringify({items:[{name:'Painting', quantity:1, pence:750}]}));</script>'''
@@ -1743,10 +1751,6 @@ class PosLibraryTest(unittest.TestCase):
                     document.querySelector('.pos-sale-panel').scrollTop = 0;
                     const libraryRect = document.querySelector('.pos-library').getBoundingClientRect();
                     const basketRect = document.querySelector('.pos-sale-panel').getBoundingClientRect();
-                    const waiverRect = document.querySelector('.pos-waiver-panel').getBoundingClientRect();
-                    assert(document.querySelector('.pos-sale-panel').contains(document.querySelector('.pos-waiver-panel')), 'waiver search must be in basket');
-                    assert(waiverRect.width > 0 && waiverRect.right <= basketRect.right, 'waiver search must fit basket');
-                    assert(waiverRect.top >= basketRect.top && waiverRect.bottom <= document.getElementById('pos-basket').getBoundingClientRect().top, 'waiver search must sit above basket items');
                     if (innerWidth >= 720) {
                         assert(libraryRect.right <= basketRect.left, 'basket must sit beside the library');
                     } else {
@@ -1782,10 +1786,8 @@ class PosLibraryTest(unittest.TestCase):
                     assert(document.getElementById('pos-cash-open').disabled, 'empty checkout enabled');
                     assert(document.getElementById('pos-clear-basket').disabled, 'empty basket clear button enabled');
                     product.click();
-                    document.getElementById('pos-item-name').value = 'Custom item';
-                    document.getElementById('pos-item-price').value = '2.50';
-                    document.getElementById('pos-add-item').requestSubmit();
-                    assert(basket.children.length === 2, 'multiple basket lines missing');
+                    assert(!document.getElementById('pos-add-item'), 'custom item entry must be unavailable');
+                    assert(basket.children.length === 1, 'saved item missing');
                     document.getElementById('pos-clear-basket').click();
                     assert(basket.children.length === 0, 'clear all left basket lines');
                     assert(document.getElementById('pos-items').value === '[]', 'clear all left checkout items');

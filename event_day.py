@@ -3,6 +3,7 @@ from collections import Counter
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
+import secrets
 from flask import abort, render_template, request, session
 from connecteam_rota import api
 from business_tools import booking_dates_filter
@@ -35,6 +36,7 @@ def register(app, db, Event, Booking, Waiver, Setting, loyalty_models, schedule,
         equipment_checks = app.extensions['latest_booking_equipment_checks'](
             {row['booking'].id for row in day_bookings.values()}) if can_view_equipment else {}
         events = Event.query.filter_by(event_date=selected).order_by(Event.name, Event.id).all()
+        progress = app.extensions.get('event_progress')
         event_name_counts = Counter(event.name for event in events)
         for event in events:
             if event.booking_id and (event.booking_id, event.booking_day_number) not in day_bookings:
@@ -43,7 +45,7 @@ def register(app, db, Event, Booking, Waiver, Setting, loyalty_models, schedule,
             row = day_bookings.pop((event.booking_id, event.booking_day_number),
                                    dict(booking=None, details={}, event_key=f'e:{event.id}'))
             row.update(event=event, public=public, open=public and event.status in ('Open', 'Closing Soon'),
-                       code=None, points=0, free=0, waivers=None)
+                       code=None, points=0, free=0, waivers=None, progress=progress(event) if progress else None)
             if public and allowed('loyalty.event_admin'):
                 corrections = app.extensions['loyalty_correction_model']
                 totals = dict(db.session.query(Visit.status, db.func.count(Visit.id)).outerjoin(
@@ -81,4 +83,5 @@ def register(app, db, Event, Booking, Waiver, Setting, loyalty_models, schedule,
                     rota_error = 'Staff rota could not be loaded. Open Staff rota to check the connection.'
         return render_template('admin_event_day.html', selected=selected, today=today, rows=rows,
                                shifts=shifts, rota_error=rota_error, rota_loaded=rota_loaded,
-                               allowed=allowed, equipment_checks=equipment_checks)
+                               allowed=allowed, equipment_checks=equipment_checks,
+                               progress_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)))

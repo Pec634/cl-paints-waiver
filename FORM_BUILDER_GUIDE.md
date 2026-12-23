@@ -10,7 +10,9 @@ Open **Admin → Form builder**. Start with a template or create a draft.
 - **Receipts:** thank-you text and acknowledgement email wording.
 - **Booking tools:** visual package/extra cards, notice period, maximum responses and an optional waiting list.
 
-Use the persistent **Save draft** and **Preview** buttons. The phone preview stacks blocks; the desktop preview follows the twelve-column grid. Preview answers are never submitted. Published forms must be unpublished or duplicated before editing.
+Use the persistent **Save draft** and **Preview** buttons. The phone preview stacks blocks and the desktop preview follows the twelve-column grid. Preview answers are never submitted.
+
+On a published form card in **Booking forms & offers** or **Your forms**, choose **Pause & edit** and confirm to open the editor. **Save & reopen** publishes your changes on the same link. Choose **Close form** to stop new responses and keep the existing ones. **Delete draft** is available for never-published drafts with no linked records.
 
 **Undo / Redo** keeps the last fifty edits in the current tab, including removed blocks, layout changes, wording and package settings. On the editor background, Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z redoes; text inputs retain their normal text-editing shortcuts.
 

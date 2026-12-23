@@ -4,8 +4,14 @@
   const booking = form.elements.booking_day;
   const duration = form.elements.duration;
   const output = document.getElementById('pos-extra-time-finish');
+  const down = document.getElementById('pos-extra-time-down');
+  const up = document.getElementById('pos-extra-time-up');
+  const balance = form.querySelector('[value="balance"]');
 
   function updateFinish() {
+    down.disabled = duration.selectedIndex <= 0;
+    up.disabled = duration.selectedIndex >= duration.options.length - 1;
+    balance.disabled = booking.selectedOptions[0]?.dataset.setting !== 'Private';
     const finish = booking.selectedOptions[0]?.dataset.finish;
     if (!finish) {
       output.textContent = '';
@@ -23,7 +29,15 @@
       return;
     }
     const hhmm = [Math.floor(end / 60), end % 60].map(value => String(value).padStart(2, '0')).join(':');
-    output.textContent = `Estimated finish ${hhmm}. The exact finish is confirmed after payment.`;
+    output.textContent = `Estimated finish ${hhmm}.`;
+  }
+  for (const [button, step] of [[down, -1], [up, 1]]) {
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      duration.selectedIndex += step;
+      updateFinish();
+      if (button.disabled) duration.focus();
+    });
   }
   form.addEventListener('change', updateFinish);
   updateFinish();

@@ -1,4 +1,5 @@
 {% extends 'rewards/base.html' %}
+{% from '_native_form_quick_actions.html' import quick_actions %}
 {% block title %}Forms and offers | CL Paints{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='forms-offers.css') }}">
@@ -10,7 +11,11 @@
     <a class="btn" href="{{ url_for('native_form_entries', form_id=form.id) }}">View {{ 'entrants' if form.kind == 'giveaway' else 'responses' }}</a>
     <a class="btn" href="{{ url_for('native_forms_admin', edit=form.id, preview=1) }}#form-editor">Preview</a>
     <button class="btn" type="button" data-copy-form-link="{{ url_for('native_form_open', form_id=form.id, _external=true) }}">Copy public link</button>
-    <a class="btn" href="{{ url_for('native_forms_admin', edit=form.id) }}">Edit form</a>
+    {% if form.enabled %}
+        {{ quick_actions(form, csrf, return_to='offers') }}
+    {% else %}
+        <a class="btn" href="{{ url_for('native_forms_admin', edit=form.id) }}#form-editor">Edit form</a>
+    {% endif %}
 </div>
 <p class="offers-meta" role="status" data-copy-result></p>
 {% endmacro %}

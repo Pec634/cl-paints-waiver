@@ -3598,6 +3598,10 @@ from portal_passkeys import register as register_passkeys
 register_passkeys(app, db, PortalPasskey, PasskeyChallenge, ClientAccount, ClientLoginEvent, pos_staff_models[0], get_current_client)
 register_pos(app, db, PosSale, Waiver, Participant, pos_access.required, PosProduct, send_client_email, pos_loyalty,
     save_waiver=save_waiver)
+from event_progress import define_model as define_event_progress, register as register_event_progress
+EventProgress, EventPaintAdjustment = define_event_progress(db)
+register_event_progress(app, db, EventProgress, EventPaintAdjustment, Event, Booking, PosSale, loyalty_models[2],
+                        booking_original_schedule, booking_schedule_events, admin_required)
 from pos_receipt_templates import register as register_pos_receipt_templates
 register_pos_receipt_templates(app, db, BusinessSetting, admin_required)
 from pos import reader_transaction as pos_reader_transaction
@@ -3800,6 +3804,8 @@ register_migrations(app, db, (
     ('0003_creates_library', initialize_creates_library),
     ('0004_automated_emails', migrate_automated_emails),
     ('0005_workflow_emails', migrate_workflow_emails),
+    ('0006_event_progress', lambda: EventProgress.__table__.create(db.engine, checkfirst=True)),
+    ('0007_painted_count_audit', lambda: EventPaintAdjustment.__table__.create(db.engine, checkfirst=True)),
 ))
 
 

@@ -1,16 +1,16 @@
 (() => {
-  const button = document.getElementById('copy-private-booking-url');
-  if (!button) return;
-  button.addEventListener('click', async () => {
-    const field = document.getElementById('private-booking-url');
-    const status = document.getElementById('copy-private-booking-status');
-    try {
-      await navigator.clipboard.writeText(field.value);
-      status.textContent = 'Booking link copied.';
-    } catch {
-      field.focus();
-      field.select();
-      status.textContent = 'Link selected. Copy it using your device’s copy command.';
-    }
+  document.querySelectorAll('[data-booking-copy]').forEach(button => {
+    const field = document.getElementById(button.dataset.bookingCopy);
+    const status = document.getElementById(button.dataset.copyStatus);
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(field.value);
+        status.textContent = button.dataset.copyMessage;
+      } catch {
+        field.focus();
+        field.select();
+        status.textContent = 'Link selected. Copy it using your device’s copy command.';
+      }
+    });
   });
 })();

@@ -160,36 +160,29 @@ class PosBrowserTest(unittest.TestCase):
             assert(event.defaultPrevented&&document.getElementById('pos-error').textContent.includes('Reconnect'),'Offline payment must be stopped');
         ''')
 
-    def test_basket_waiver_search_uses_overlay_and_large_tiles(self):
+    def test_waivers_and_history_open_only_as_popups(self):
         self.fixture.admin.post('/admin/pos/library',data=dict(csrf_token='admin-token',name='Large tile',price='7.50'))
-        markup=self.fixture.admin.get('/admin/pos?q=Alex').data
+        markup=self.fixture.admin.get('/admin/pos').data
         for width in (1280,390):
-            browser_helpers.NativeFormBrowserTest.browser(self,markup, '''
-                const input=document.getElementById('pos-query'),dropdown=document.getElementById('pos-waiver-dropdown');
-                assert(input.closest('.pos-sale-panel'),'Waiver search must be inside basket');
-                input.scrollIntoView({block:'center'});
-                input.focus();
-                assert(!dropdown.hidden&&input.getAttribute('aria-expanded')==='true','Search results did not open');
-                assert(dropdown.matches(':popover-open'),'Results must be in the top layer');
-                assert(dropdown.querySelector('.pos-waiver-name').textContent.trim(),'Person name missing');
-                assert(dropdown.querySelector('.pos-waiver-email').textContent.includes('@'),'Linked email missing');
-                assert(dropdown.querySelector('.pos-waiver-ref').textContent.trim(),'Waiver reference missing');
-                const box=dropdown.getBoundingClientRect();
-                assert(box.left>=0&&box.right<=innerWidth,'Dropdown overflows screen');
-                input.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
-                assert(document.activeElement.hasAttribute('data-waiver-id'),'Arrow Down should focus a selectable result');
-                input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
-                assert(dropdown.hidden&&document.getElementById('pos-popup').open,'Escape should close only the dropdown');
-                input.blur();input.focus();assert(!dropdown.hidden,'Dropdown should reopen');
-                document.querySelector('.pos-basket-heading').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
-                assert(dropdown.hidden,'Clicking outside must close the dropdown');
-                input.blur();input.focus();
-                const link=dropdown.querySelector('[data-waiver-id]');link.click();
-                assert(dropdown.hidden&&document.getElementById('pos-waiver-id').value===link.dataset.waiverId,'Choosing a waiver must link it and close results');
+            browser_helpers.NativeFormBrowserTest.browser(self, markup, """
+                const get=id=>document.getElementById(id);
+                const waivers=get('pos-waiver-panel'), history=get('pos-history');
+                assert(!waivers.open&&!history.open, 'Popups should start closed');
+                assert(!get('pos-add-item'), 'Custom item form must be removed');
+                document.querySelector('[data-pos-shortcut="history"]').click();
+                assert(history.open&&history.matches(':modal'), 'History did not open as a modal');
+                history.querySelector('[data-pos-section-close]').click();
+                assert(!history.open&&get('pos-popup').open, 'Closing history closed the till');
+                document.querySelector('[data-pos-shortcut="waivers"]').click();
+                assert(waivers.open&&waivers.matches(':modal'), 'Waivers did not open as a modal');
+                assert(document.activeElement===get('pos-query'), 'Waiver search did not receive focus');
+                const box=waivers.getBoundingClientRect();
+                assert(box.left>=0&&box.right<=innerWidth, 'Waiver dialog overflows the screen');
+                waivers.querySelector('[data-pos-section-close]').click();
+                assert(!waivers.open&&get('pos-popup').open, 'Closing waivers closed the till');
                 const product=document.querySelector('.pos-product');
-                assert(product.getBoundingClientRect().height>=130,'Till tiles should be larger');
-                assert(document.documentElement.scrollWidth<=innerWidth,'Till overflows screen');
-            ''',width=width)
+                assert(product.getBoundingClientRect().height>=130, 'Till tiles should be large');
+            """, width=width)
 
     def test_new_search_clears_recent_filter_and_all_dates_can_be_restored(self):
         markup=self.fixture.admin.get('/admin/pos?q=Alex&recent=1').data
@@ -215,10 +208,10 @@ class PosBrowserTest(unittest.TestCase):
                 const query=document.getElementById('pos-query');
                 query.scrollIntoView({block:'center'});
                 query.focus();
-                const dropdown=document.getElementById('pos-waiver-dropdown'),results=document.getElementById('pos-waiver-results');
+                const dropdown=document.getElementById('pos-waiver-panel'),results=document.getElementById('pos-waiver-results');
                 const sample=results.querySelector('.pos-waiver');
                 for(let i=0;i<12;i++)results.append(sample.cloneNode(true));
-                const heading=dropdown.querySelector('.pos-waiver-dropdown-heading');
+                const heading=dropdown.querySelector('.pos-section-dialog-heading');
                 const top=heading.getBoundingClientRect().top;
                 assert(results.scrollHeight>results.clientHeight,'Waiver results need a scroll area');
                 results.scrollTop=results.scrollHeight;
@@ -229,16 +222,16 @@ class PosBrowserTest(unittest.TestCase):
             ''',width=width)
 
     def test_basket_link_remove_and_mobile_width(self):
+        self.fixture.admin.post('/admin/pos/library', data=dict(
+            csrf_token='admin-token', name='<img src=x onerror=alert(1)>', price='0.10'))
         page = self.fixture.admin.get('/admin/pos?q=Alex')
         browser_helpers.NativeFormBrowserTest.browser(self, page.data, '''
             const cash = document.getElementById('pos-cash-open');
             assert(cash.disabled, 'empty sale can be submitted');
             document.querySelector('[data-waiver-id]').click();
             assert(document.getElementById('pos-waiver-id').value, 'waiver was not linked');
-            document.getElementById('pos-item-name').value = '<img src=x onerror=alert(1)>';
-            document.getElementById('pos-item-quantity').value = '3';
-            document.getElementById('pos-item-price').value = '0.10';
-            document.getElementById('pos-add-item').requestSubmit();
+            const tile = document.querySelector('.pos-product');
+            for(let i=0;i<3;i++) tile.click();
             assert(document.getElementById('pos-total').textContent.includes('0.30'), 'decimal total is wrong');
             assert(!document.querySelector('#pos-basket img'), 'item name interpreted as HTML');
             const data = JSON.parse(document.getElementById('pos-items').value);
@@ -277,28 +270,47 @@ class PosBrowserTest(unittest.TestCase):
                     const basket = find('.pos-sale-panel');
                     const history = find('#pos-history');
                     const layout = find('.pos-till-layout');
+                    assert(find('.pos-event-controls').contains(find('#pos-add-booking-time-link')),
+                        'Extra time must be reachable from event controls');
+                    assert(library.querySelector('.pos-library-toolbar').contains(find('#pos-show-all-items')),
+                        'Clear filters must be available beside search');
                     assert(layout.querySelector('.pos-product-grid').dataset.columns === '3', 'Three-column layout preference missing');
                     assert(rect(layout).height > 0, 'Till notices collapsed the workspace');
-                    assert([library,basket,history].every(area => rect(area).width > 0 && rect(area).height > 0),
-                        'Till sections must all render on the same page');
+                    assert(history instanceof HTMLDialogElement && !history.open, 'History must be closed on the till');
+                    find('button[data-waiver-id]').click();
+                    assert(!find('#pos-waiver-panel').open, 'Linking a waiver should close its popup');
+                    assert([library,basket].every(area => rect(area).width > 0 && rect(area).height > 0), 'Till sections are missing');
                     if (innerWidth < 720) {
-                        assert(rect(library).bottom <= rect(basket).top && rect(basket).bottom <= rect(history).top,
+                        assert(rect(library).bottom <= rect(basket).top,
                             'Stacked till sections overlap or are out of order');
                     } else {
-                        assert(rect(library).right <= rect(basket).left && rect(history).right <= rect(basket).left,
+                        assert(rect(library).right <= rect(basket).left,
                             'Till columns overlap');
                     }
-                    for (const node of [content,layout,library,basket,history]) {
+                    for (const node of [content,layout,library,basket]) {
                         assert(node.scrollWidth <= node.clientWidth + 1, node.id + ' has horizontal overflow');
                     }
                     const tiles = [...library.querySelectorAll('.pos-product')];
                     tiles.forEach(tile => tile.click());
                     assert(find('#pos-basket').children.length === tiles.length, 'Product tiles stopped adding to the basket');
-                    find('button[data-waiver-id]').click();
+                    assert(tiles.every(tile => tile.dataset.basketQuantity === '1'), 'Tiles do not show their basket count');
+                    const footer = find('.pos-till-shortcuts');
+                    const total = find('#pos-mobile-basket-total');
+                    find('[data-pos-shortcut="basket"]').click();
+                    assert(footer.querySelector('[aria-current="location"]').dataset.posShortcut === 'basket',
+                        'Basket shortcut is not highlighted after opening it');
+                    assert(rect(footer).height > 0 && rect(footer).bottom <= innerHeight + 1,
+                        'Till tabs and total must stay inside the viewport');
+                    assert(total.textContent.trim() === find('#pos-total').textContent.replace('Total', '').trim(),
+                        'Footer total does not match the basket');
                     assert(find('#pos-waiver-id').value && find('#pos-new-waiver').getClientRects().length &&
                         find('#pos-basket-giveaway').getClientRects().length, 'Waiver actions are missing from the linked basket');
                     const cash = find('#pos-cash-open');
                     assert(cash.form === find('#pos-checkout') && basket.contains(cash), 'Cash payment is outside the basket checkout');
+                    find('[data-pos-shortcut="payment"]').click();
+                    assert(document.activeElement === cash, 'Pay shortcut did not focus the available payment control');
+                    assert(footer.querySelector('[aria-current="location"]').dataset.posShortcut === 'payment',
+                        'Pay shortcut is not highlighted');
                     cash.click();
                     const tender = find('#pos-cash-tender');
                     assert(document.activeElement === tender, 'Opening cash payment did not focus tender');
@@ -307,6 +319,8 @@ class PosBrowserTest(unittest.TestCase):
                     const confirm = find('#pos-cash-confirm');
                     assert(!confirm.disabled, 'Cash checkout does not accept sufficient tender');
                     confirm.scrollIntoView({block:'center'});
+                    assert(rect(footer).bottom <= innerHeight + 1 && rect(total).height > 0,
+                        'Scrolling to cash confirmation hid the footer total');
                     const button = rect(confirm);
                     const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2);
                     assert(confirm.contains(hit), 'Cash confirmation is clipped or covered by another control');

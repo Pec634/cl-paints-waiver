@@ -102,6 +102,8 @@ spacing.append(button('Reset spacing',()=>{checkpoint();if(edits._spacing)delete
    field('link').parentElement.hidden=!(node?.tagName==='A'||isCell&&['button','image'].includes(edit.kind));field('link').value=edit.link??node?.getAttribute('href')??'';
    field('video').parentElement.hidden=!isCell||edit.kind!=='video';field('video').value=edit.video||'';
    const isImage=node?.tagName==='IMG'||isCell&&edit.kind==='image';
+   field('upload-device').hidden=!isImage;
+   field('upload-device').disabled=!!edit.locked;
    field('photo-alt').parentElement.hidden=!isImage;field('photo-alt').value=edit.alt??(edit.photo?[...field('photo').options].find(option=>option.value===edit.photo)?.dataset.alt:node?.alt)??'';
    const position=edit[deviceName]||edit.desktop||{};['x','y','width'].forEach(k=>field(k).value=position[k]||0);positionFields.forEach(input=>input.value=position[input.dataset.builderPosition]??(['columnSpan','rowSpan'].includes(input.dataset.builderPosition)?1:0));
    styles.forEach(input=>input.value=edit.style?.[input.dataset.builderStyle]??(input.dataset.builderStyle==='objectFit'&&isImage&&(edit.photo||isCell)?'contain':input.type==='number'&&!['columns','rowHeight'].includes(input.dataset.builderStyle)?0:''));
@@ -409,7 +411,55 @@ spacing.append(button('Reset spacing',()=>{checkpoint();if(edits._spacing)delete
  field('save').onclick=()=>save('publish');field('draft').onclick=()=>save('draft');field('restore').onclick=()=>{if(field('revision').value&&(!dirty||confirm('Replace unsaved work with this version?')))save('restore');};
  function uploadSource(){const drive=field('upload-source').value==='drive',form=field('upload');field('device-photo').hidden=drive;field('drive-photo').hidden=!drive;form.elements.images.disabled=drive;form.elements.images.required=!drive;form.elements.drive_url.disabled=!drive;form.elements.drive_url.required=drive;}
  field('upload-source').onchange=uploadSource;
- field('upload').onsubmit=async event=>{event.preventDefault();const form=event.target,button=form.querySelector('button');button.disabled=true;field('upload-status').textContent='Uploading…';try{const data=new FormData(form),response=await fetch('/admin/photo-library/upload',{method:'POST',headers:{Accept:'application/json'},body:data}),result=await readResponse(response);if(!response.ok)throw Error(result.error||'Upload failed');for(const photo of result.photos){const approved=await fetch('/admin/photo-library/assets/'+photo.id,{method:'POST',headers:{Accept:'application/json'},body:new URLSearchParams({csrf_token:config.csrf,status:'approved',reviewed_permissions:'yes',alt:data.get('alt')})});await readResponse(approved);const option=new Option(data.get('alt'),photo.key);option.dataset.src=photo.url;option.dataset.alt=data.get('alt');field('photo').add(option);}field('upload-status').textContent='Uploaded. Select an image block and choose the new photo.';form.reset();uploadSource();}catch(error){field('upload-status').textContent=error.message;}finally{button.disabled=false;}};
+ let deviceUploadTarget=null;
+ field('upload-device').onclick=()=>{
+   if(selected===null||current().locked||field('photo').parentElement.hidden)return;
+   deviceUploadTarget=current();
+   const form=field('upload');
+   form.closest('details').open=true;
+   field('upload-source').value='device';
+   uploadSource();
+   form.scrollIntoView({block:'nearest'});
+   form.elements.images.click();
+ };
+ field('upload-source').addEventListener('change',()=>{deviceUploadTarget=null;});
+ field('upload').onsubmit=async event=>{
+   event.preventDefault();
+   const form=event.target,button=form.querySelector('button'),target=deviceUploadTarget;
+   button.disabled=true;
+   field('upload-device').disabled=true;
+   field('upload-status').textContent='Uploading…';
+   try{
+     const data=new FormData(form);
+     const result=await readResponse(await fetch('/admin/photo-library/upload',{method:'POST',headers:{Accept:'application/json'},body:data}));
+     for(const photo of result.photos){
+       const body=new URLSearchParams({csrf_token:config.csrf,status:'approved',reviewed_permissions:'yes',alt:data.get('alt')});
+       await readResponse(await fetch('/admin/photo-library/assets/'+photo.id,{method:'POST',headers:{Accept:'application/json'},body}));
+       const option=new Option(data.get('alt'),photo.key);
+       option.dataset.src=photo.url;
+       option.dataset.alt=data.get('alt');
+       field('photo').add(option);
+     }
+     const applyToBlock=target&&current()===target&&!target.locked&&!field('photo').parentElement.hidden&&result.photos.length===1;
+     if(applyToBlock){
+       checkpoint();
+       target.photo=result.photos[0].key;
+       target.alt=data.get('alt');
+       field('photo').value=target.photo;
+       field('photo-alt').value=target.alt;
+       apply(false);
+     }
+     field('upload-status').textContent=applyToBlock?'Photo added to this block. Save the page to keep the change.':'Photo uploaded. Choose it from the Photograph list.';
+     form.reset();
+     uploadSource();
+     deviceUploadTarget=null;
+   }catch(error){
+     field('upload-status').textContent=error.message;
+   }finally{
+     button.disabled=false;
+     field('upload-device').disabled=!!current()?.locked;
+   }
+ };
  const oldRender=renderLists;renderLists=function(){oldRender();const list=field('layers');list.replaceChildren();editor()?.nodes.forEach((node,i)=>{const edit=edits[editor().keys[i]]||{};if(edit.deleted)return;list.append(button(`${edit.hidden?'Hidden · ':''}${edit.locked?'Locked · ':''}${node.tagName.toLowerCase()} · ${(node.alt||node.textContent).slice(0,40)}`,()=>choose(i)));});};
  function grid(){field('grid-toggle')?.setAttribute('aria-pressed',String(field('show-grid').checked));const doc=frame.contentDocument;if(!doc?.body)return;doc.getElementById('builder-grid-guides')?.remove();if(!field('show-grid').checked)return;const step=gridStep(),overlay=doc.createElement('div');overlay.id='builder-grid-guides';overlay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:1000;background-image:linear-gradient(to right,#00a6b812 1px,transparent 1px),linear-gradient(to bottom,#00a6b812 1px,transparent 1px),linear-gradient(to right,#00a6b828 1px,transparent 1px),linear-gradient(to bottom,#00a6b828 1px,transparent 1px);'+`background-size:${step}px ${step}px,${step}px ${step}px,${step*5}px ${step*5}px,${step*5}px ${step*5}px;`;overlay.style.backgroundPosition=`${-frame.contentWindow.scrollX}px ${-frame.contentWindow.scrollY}px`;doc.body.append(overlay);}
  frame.addEventListener('load',()=>{grid();frame.contentWindow.addEventListener('scroll',()=>{const overlay=frame.contentDocument.getElementById('builder-grid-guides');if(overlay)overlay.style.backgroundPosition=`${-frame.contentWindow.scrollX}px ${-frame.contentWindow.scrollY}px`;},true);});

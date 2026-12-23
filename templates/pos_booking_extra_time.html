@@ -10,37 +10,46 @@
     {% if choices %}
     <form method="post" class="panel client-form" id="pos-extra-time">
         <input type="hidden" name="csrf_token" value="{{ session.client_csrf }}">
+        <input type="hidden" name="extension_reference" value="{{ extra_time_reference }}">
         <label>Today's confirmed booking
             <select name="booking_day" required>
                 <option value="">Choose a booking</option>
                 {% for booking, index, day in choices %}
                 {% set key = booking.id ~ ':' ~ index %}
-                <option value="{{ key }}" data-finish="{{ day.finish_time }}" {% if selected == key %}selected{% endif %}>{{ booking.first_name }} {{ booking.last_name }} &middot; {{ booking.public_reference }} &middot; {{ day.start_time }}–{{ day.finish_time }}</option>
+                {% set setting = day.publicity_type or booking.publicity_type %}
+                <option value="{{ key }}" data-finish="{{ day.finish_time }}" data-setting="{{ setting }}" {% if selected == key %}selected{% endif %}>{{ booking.first_name }} {{ booking.last_name }} &middot; {{ booking.public_reference }} &middot; {{ day.start_time }}–{{ day.finish_time }}{% if setting %} &middot; {{ setting }}{% endif %}</option>
                 {% endfor %}
             </select>
         </label>
-        <label>Extra time and charge
-            <select name="duration">
+        <label for="pos-extra-time-duration">Extra time and charge</label>
+        <div class="pos-extra-time-stepper">
+            <button type="button" class="pos-secondary" id="pos-extra-time-down" aria-label="Remove 15 minutes" hidden>&minus;</button>
+            <select id="pos-extra-time-duration" name="duration">
                 {% for duration in durations %}
                 {% set amount = rate * (duration // 15) %}
-                <option value="{{ duration }}:{{ '%.2f'|format(amount) }}" {% if duration == minutes %}selected{% endif %}>{{ duration }} minutes &middot; &pound;{{ '%.2f'|format(amount) }}</option>
+                <option value="{{ duration }}:{{ '%.2f'|format(amount) }}" {% if duration == minutes %}selected{% endif %}>{{ duration // 15 }} &times; 15 min &middot; {{ duration }} minutes &middot; &pound;{{ '%.2f'|format(amount) }}</option>
                 {% endfor %}
             </select>
-        </label>
+            <button type="button" class="pos-secondary" id="pos-extra-time-up" aria-label="Add 15 minutes" hidden>+</button>
+        </div>
         <p id="pos-extra-time-finish" aria-live="polite"></p>
         <label><input type="checkbox" name="client_agreed" value="yes" required> Painting has stopped, the venue and team can stay, and the client agrees to the extra time and charge.</label>
         <label><input type="checkbox" name="email_receipt" value="yes"> Email the receipt to the booking contact.</label>
-        <button class="btn primary" {% if not reader_configured %}disabled{% endif %}>Take card payment</button>
+        <div class="client-action-row">
+            <button class="btn primary" name="payment_route" value="reader" {% if not reader_configured %}disabled{% endif %}>Take card payment</button>
+            <button class="btn" name="payment_route" value="balance">Add to booking balance</button>
+        </div>
+        <p>For private bookings, adding the charge to the balance lets the client pay online from their booking.</p>
     </form>
     {% else %}<p>There are no confirmed bookings today.</p>{% endif %}
     <details class="panel" id="extra-time-help">
         <summary>Taking payment for extra time</summary>
         <ol>
             <li>Stop painting at the agreed finish time. Check the venue and staff can stay before offering an extension.</li>
-            <li>Agree the duration and price in 15-minute increments, then take the payment using the usual till reader.</li>
-            <li>Resume when the sale confirms the extension and displays the new finish time. If the sale asks for review, resolve it from the saved sale before resuming or charging again.</li>
+            <li>Agree the duration and price in 15-minute blocks. Take a reader payment, or add the charge to a private booking’s balance.</li>
+            <li>Resume when the till confirms the new finish time. For a reader sale that needs review, resolve it from the saved sale before resuming.</li>
         </ol>
-        <p>The sale appears in till history and on the booking. Its receipt is available to the client in their booking.</p>
+        <p>Reader sales appear in till history and include a receipt. Charges added to the booking appear under Extra time in the client portal.</p>
         <details><summary>Booking terms and conditions</summary>{{ booking_terms_html() }}</details>
     </details>
 </main></div>

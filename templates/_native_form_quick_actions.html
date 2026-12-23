@@ -1,0 +1,21 @@
+{% macro _confirm_action(form, csrf, return_to, action, label, message, confirmation, group) %}
+<details{% if group %} name="form-actions-{{ form.id }}"{% endif %}>
+    <summary class="btn">{{ label }}</summary>
+    <form method="post" action="{{ url_for('native_forms_admin') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <input type="hidden" name="id" value="{{ form.id }}">
+        {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
+        <p><small>{{ message }}</small></p>
+        <button type="submit" class="btn" name="action" value="{{ action }}">{{ confirmation }}</button>
+    </form>
+</details>
+{% endmacro %}
+
+{% macro quick_actions(form, csrf, return_to='', show_close=true) %}
+    {{ _confirm_action(form, csrf, return_to, 'close_and_edit', 'Pause & edit',
+        'Customers can submit again after you publish.', 'Pause and open editor', show_close) }}
+    {% if show_close %}
+        {{ _confirm_action(form, csrf, return_to, 'close', 'Close form',
+            'Take the form offline and keep its responses.', 'Confirm close', true) }}
+    {% endif %}
+{% endmacro %}

@@ -295,7 +295,14 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             from client_notifications import booking_snapshot
             before = booking_snapshot(booking, schedule)
             try:
-                if request.form.get('action') == 'plan':
+                if request.form.get('action') == 'correct_payment':
+                    entry = Entry.query.filter_by(id=request.form.get('entry_id', type=int), booking_id=booking.id).first_or_404()
+                    app.extensions['correct_manual_booking_payment'](booking, entry)
+                    db.session.commit()
+                    app.extensions['client_booking_updated'](booking, before, schedule)
+                    flash('Payment amount corrected. The original amount is in the booking activity history.', 'success')
+                    return redirect(url_for('admin_payments', booking_id=booking.id, _anchor=f'payment-{entry.id}'))
+                elif request.form.get('action') == 'plan':
                     deposit = money(request.form.get('deposit','0'))
                     if deposit > summary(booking)['total']:
                         raise ValueError('Deposit cannot exceed the estimated total.')
@@ -343,7 +350,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                 db.session.commit()
                 app.extensions['client_booking_updated'](booking,before,schedule)
                 flash('Payment records saved; the client has an updated balance.', 'success')
-                return redirect(url_for('admin_payments',booking_id=booking.id))
+                return redirect(url_for('admin_payments', booking_id=booking.id,
+                                        _anchor='payment-schedule' if request.form.get('action') == 'plan' else None))
             except (ValueError, InvalidOperation, IntegrityError) as error:
                 db.session.rollback()
                 flash(str(error) if not isinstance(error, IntegrityError) else 'This payment was already recorded.', 'error')
@@ -358,7 +366,8 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         return render_template('admin_payments.html', booking=booking, payment=payment, client_csrf=csrf(),
             entry_token=token, today=datetime.now(ZoneInfo('Europe/London')).date(), invoice_amount_warnings=warnings,
             proof_ids=payment_proof_ids(booking.id), show_confirmation=show_confirmation, confirmation_blocker=blocker,
-            payment_methods=BOOKING_RECEIPT_METHODS, receipt_reference_limit=BOOKING_RECEIPT_REFERENCE_LIMIT)
+            payment_methods=BOOKING_RECEIPT_METHODS, receipt_reference_limit=BOOKING_RECEIPT_REFERENCE_LIMIT,
+            can_correct_payment=app.extensions['can_correct_manual_booking_payment'])
 
     @app.get('/admin/bookings/<int:booking_id>/payments/<int:entry_id>/proof')
     @admin_required

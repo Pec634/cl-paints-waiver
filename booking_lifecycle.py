@@ -216,17 +216,18 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
             rows.extend(app.extensions['historical_finances_timeline'](booking))
         extensions = app.extensions.get('booking_extensions')
         if extensions:
-            for extension in extensions.paid(booking.id):
+            for extension in extensions.completed(booking.id):
                 sale = extension.sale
                 details = f'{extension.minutes} minutes · £{sale.amount:.2f}'
                 if extension.confirmed_finish:
                     details += f' · Finish {extension.confirmed_finish:%H:%M}'
                 else:
                     details += ' · Extension awaiting review'
-                link = url_for('pos_sale' if admin else 'client_extension_receipt', sale_id=sale.id)
-                if admin and session.get('pos_staff_id') and not app.extensions['pos_access'].allowed('pos_sale'):
-                    link = None
-                rows.append(dict(at=sale.paid_at or sale.created_at, label='Extra time paid',
+                paid = sale.status == 'Paid'
+                can_view_till = not session.get('pos_staff_id') or app.extensions['pos_access'].allowed('pos_sale')
+                link = url_for('pos_sale' if admin else 'client_extension_receipt', sale_id=sale.id) if paid and (not admin or can_view_till) else None
+                label = 'Extra time paid' if paid else 'Extra time added to booking balance'
+                rows.append(dict(at=sale.paid_at or sale.created_at, label=label,
                     actor=(sale.staff_name or 'CL Paints') if admin else 'CL Paints', details=details,
                     link=link))
         return sorted(rows, key=lambda row: row['at'], reverse=True)
