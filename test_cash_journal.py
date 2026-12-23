@@ -45,6 +45,22 @@ class CashJournalTest(unittest.TestCase):
         data.update(changes)
         return self.admin.post(self.path, data=data)
 
+    def test_historical_booking_cash_receipt_uses_received_date_without_moving_float(self):
+        self.opening()
+        path = f'/admin/bookings/{self.booking.id}/payments'
+        form = self.fixture.payment_form()
+        response = self.admin.post(path, data=dict(form, action='entry', kind='payment',
+            amount='79.00', method='Cash', paid_date=self.date))
+        self.assertEqual(response.status_code, 302)
+        history = self.admin.get(self.path, query_string={'start': self.date, 'end': self.date})
+        self.assertIn(b'Booking cash received &middot; &pound;79.00', history.data)
+        self.assertIn(self.booking.public_reference.encode(), history.data)
+        today = datetime.now(ZoneInfo('Europe/London')).date().isoformat()
+        self.assertNotIn(b'Booking cash received', self.admin.get(self.path, query_string={'start': today}).data)
+        state = main.app.extensions['cash_journal_position']()
+        self.assertEqual((state['till'], state['safe']), (Decimal('20'), Decimal('100')))
+        self.assertEqual(main.tool_models[1].query.count(), 1)
+
     def test_initial_count_and_non_event_topup_preserve_booking_ledger(self):
         before = main.app.extensions['payment_summary'](self.booking)
         self.opening()
@@ -353,7 +369,7 @@ class CashJournalTest(unittest.TestCase):
         self.opening()
         self.browser(self.admin.get(self.path).data, '''
             const link = document.querySelector('a[href="/admin/cash-movements"]');
-            assert(link && link.closest('details').querySelector('summary').textContent.includes('Finance'), 'Cash history must be under Finance & reports');
+            assert(link && link.closest('details').querySelector('summary').textContent.includes('Sales & finance'), 'Cash history must be under Sales & finance');
             const target = [...document.querySelectorAll('[data-till-denominations]')].find(form => form.elements.kind.value === 'target');
             for (let parent = target.parentElement; parent; parent = parent.parentElement) {
                 if (parent.tagName === 'DETAILS') parent.open = true;

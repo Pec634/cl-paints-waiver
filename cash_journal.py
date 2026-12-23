@@ -47,7 +47,7 @@ def define_till_count_model(db):
     return TillDenominationRecord
 
 
-def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Event):
+def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Event, Booking, PaymentEntry):
     def lock():
         key = 'cash_journal_lock'
         if not db.session.get(Setting, key):
@@ -305,18 +305,26 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
         for count in TillCount.query.filter(TillCount.kind.in_(('target', 'count'))).all():
             history.append(dict(at=count.recorded_at, kind='denominations', movement=None, sheet=None, count=count))
         start, end = request.args.get('start', ''), request.args.get('end', '')
+        receipts = db.session.query(PaymentEntry, Booking).join(
+            Booking, Booking.id == PaymentEntry.booking_id).filter(PaymentEntry.kind == 'payment', PaymentEntry.method == 'Cash')
         try:
             zone = ZoneInfo('Europe/London')
             if start:
                 first = datetime.strptime(start, '%Y-%m-%d').replace(tzinfo=zone).astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
                 history = [item for item in history if item['at'] >= first]
+                receipts = receipts.filter(PaymentEntry.paid_date >= datetime.strptime(start, '%Y-%m-%d').date())
             if end:
                 last = (datetime.strptime(end, '%Y-%m-%d')+timedelta(days=1)).replace(tzinfo=zone).astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
                 history = [item for item in history if item['at'] < last]
+                receipts = receipts.filter(PaymentEntry.paid_date <= datetime.strptime(end, '%Y-%m-%d').date())
             if start and end and start > end:
                 raise ValueError()
         except ValueError:
             abort(400, 'Choose a valid date range.')
+        for entry, booking in receipts.order_by(PaymentEntry.id.desc()):
+            received = datetime.combine(entry.paid_date, datetime.min.time(), tzinfo=zone)
+            history.append(dict(at=received.astimezone(ZoneInfo('UTC')).replace(tzinfo=None),
+                kind='booking_receipt', movement=None, entry=entry, reference=booking.public_reference))
         history.sort(key=lambda item: item['at'], reverse=True)
         page = max(1, request.args.get('page', 1, type=int))
         response = app.make_response(render_template('admin_cash_movements.html', state=state,

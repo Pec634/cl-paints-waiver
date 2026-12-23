@@ -265,6 +265,28 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         booking = Booking.query.filter_by(id=booking_id).with_for_update().first_or_404()
         if request.method == 'POST':
             check()
+            if request.form.get('action') == 'email_cash_receipt':
+                entry = Entry.query.filter_by(id=request.form.get('entry_id', type=int),
+                    booking_id=booking.id, kind='payment', method='Cash').first_or_404()
+                recipient = (booking.email or '').strip()
+                if not recipient:
+                    flash('Add the client’s email address to the booking before sending a receipt.', 'error')
+                else:
+                    body = (
+                        f'Hello {booking.first_name},\n\n'
+                        'Thank you for your cash payment to CL Paints.\n\n'
+                        f'Booking reference: {booking.public_reference}\n'
+                        f'Receipt reference: CASH-{entry.id}\n'
+                        f'Amount received: £{entry.amount:,.2f}\n'
+                        f'Payment date: {entry.paid_date:%d %B %Y}\n'
+                        'Payment method: Cash\n\n'
+                        'CL Paints'
+                    )
+                    if send_email(recipient, f'CL Paints cash receipt for {booking.public_reference}', body):
+                        flash('Cash receipt emailed to the booking client.', 'success')
+                    else:
+                        flash('Cash receipt email failed. You can try again from Payment history.', 'error')
+                return redirect(url_for('admin_payments', booking_id=booking.id, _anchor=f'payment-{entry.id}'))
             if request.form.get('action') == 'log_payment_reminder':
                 from payment_workflow import ACTIVE_PAYMENT_STATUSES
                 if booking.status not in ACTIVE_PAYMENT_STATUSES or summary(booking)['outstanding'] <= 0:

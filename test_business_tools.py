@@ -175,6 +175,26 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertEqual(self.booking.status, 'Accepted')
         self.assertEqual(Entry.query.filter_by(booking_id=self.booking.id).count(), 0)
 
+    def test_email_receipt_for_recorded_cash_payment(self):
+        path = f'/admin/bookings/{self.booking.id}/payments'
+        token = self.payment_form()
+        self.admin.post(path, data=dict(token, action='entry', kind='payment', amount='25.00',
+            method='Cash', note='PRIVATE NOTE', paid_date=datetime.now(ZoneInfo('Europe/London')).date().isoformat()))
+        entry = Entry.query.one()
+        data = dict(token, action='email_cash_receipt', entry_id=entry.id)
+        with patch.object(main, 'send_client_email', return_value=True) as send:
+            self.assertEqual(self.admin.post(path, data=data).status_code, 302)
+            send.assert_called_once()
+            recipient, _, body = send.call_args.args
+            self.assertEqual(recipient, self.booking.email)
+            self.assertIn('£25.00', body)
+            self.assertNotIn('PRIVATE NOTE', body)
+            entry.method = 'SumUp'
+            main.db.session.commit()
+            self.assertEqual(self.admin.post(path, data=data).status_code, 404)
+            send.assert_called_once()
+        self.assertEqual(Entry.query.count(), 1)
+
     def test_payment_deposit_refund_idempotency_and_client_privacy(self):
         path=f'/admin/bookings/{self.booking.id}/payments'
         token=self.payment_form()

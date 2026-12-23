@@ -3654,7 +3654,8 @@ from google_calendar_sync import register as register_google_calendar_sync
 register_google_calendar_sync(app, db, BusinessSetting, Booking, booking_schedule_events, get_business_settings, admin_required)
 from booking_cashup import register as register_booking_cashup
 from cash_journal import register as register_cash_journal
-register_cash_journal(app, db, CashMovement, BookingCashup, BusinessSetting, TillDenominationRecord, admin_required, Event)
+register_cash_journal(app, db, CashMovement, BookingCashup, BusinessSetting, TillDenominationRecord,
+    admin_required, Event, Booking, tool_models[1])
 from staff_timesheets import register as register_staff_timesheets
 register_staff_timesheets(app, db, staff_time_models, Event, Booking, booking_schedule_events, admin_required)
 register_booking_cashup(app, db, BookingCashup, Booking, booking_schedule_events, admin_required)

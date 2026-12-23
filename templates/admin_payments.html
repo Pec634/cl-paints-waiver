@@ -73,6 +73,16 @@
     </details>
 {% endif %}
 {% if entry.kind == 'payment' %}
+    {% if entry.method == 'Cash' and booking.email %}
+    <details class="payment-entry-details"><summary>Cash receipt</summary>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+            <input type="hidden" name="action" value="email_cash_receipt">
+            <input type="hidden" name="entry_id" value="{{ entry.id }}">
+            <button class="btn small">Email receipt to {{ booking.email }}</button>
+        </form>
+    </details>
+    {% endif %}
     <details class="payment-entry-details"><summary>Payment proof</summary>
     {% if entry.id in proof_ids %}<p><a href="{{ url_for('admin_payment_proof', booking_id=booking.id, entry_id=entry.id) }}">Download payment proof</a></p>{% endif %}
     <form method="post" enctype="multipart/form-data" class="client-form">
