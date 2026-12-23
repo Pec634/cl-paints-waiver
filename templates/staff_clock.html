@@ -4,6 +4,10 @@
 <main id="portal-main" class="staff-clock-page" style="max-width:800px;margin:24px auto;padding:0 16px">
 <header class="top"><div><small>CL PAINTS STAFF</small><h1>Hello, {{ staff.name }}</h1><p>{{ today.strftime('%A, %d %B %Y') }} &middot; UK time</p></div></header>
 {% for category,message in get_flashed_messages(with_categories=true) %}<p class="{{ 'booking-admin-error' if category == 'error' else 'booking-admin-notice' }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</p>{% endfor %}
+<details class="panel"><summary>My rota · next 30 days</summary>
+{% for shift, event in upcoming_shifts %}<p><strong>{{ event.name }}</strong> · {{ shift.event_date.strftime('%a %d %b') }} · {% if shift.planned_start %}{{ shift.planned_start.strftime('%H:%M') }}–{{ shift.planned_finish.strftime('%H:%M') }} UK{% else %}Shift times not set{% endif %}{% if event.venue %} · {{ event.venue }}{% endif %}</p>{% else %}<p>No confirmed assignments on your rota.</p>{% endfor %}</details>
+{% if scheduled_checks %}<section class="panel"><h2>Upcoming event checks</h2>
+{% for run, rule, event in scheduled_checks %}<p><a href="{{ url_for('staff_event_check', run_id=run.id) }}">{{ rule.title }}</a> · {{ event.name }} · {{ local(run.starts_at).strftime('%a %d %b at %H:%M') }}{% if run.response %} · {{ run.response }}{% endif %}</p>{% endfor %}</section>{% endif %}
 <section class="panel"><h2>{{ 'Your current shift' if active else 'Clock in for today' }}</h2>
 {% if active %}<p><strong>{{ active.event_name }}</strong><br>{{ active.venue }}</p><p>Clocked in {{ local(active.clock_in).strftime('%d/%m/%Y %H:%M') }} &middot; {{ 'On unpaid break' if active.break_started else 'Working' }} &middot; {{ '%.2f'|format(hours(active)) }} net hours so far.</p>{% endif %}
 <form method="post" class="client-form" data-staff-clock>

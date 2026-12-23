@@ -1,0 +1,82 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Staff rota & event checks | CL Paints{% endblock %}
+{% block content %}
+{% include '_communications_nav.html' %}
+<div class="top"><div><small>CL PAINTS STAFF</small><h1>Staff rota &amp; event checks</h1><p>Give each assigned person their checklist before their event. These rules never email customers.</p></div></div>
+<nav class="client-action-row" aria-label="Staff check sections"><a class="btn" href="#event-rota">Event rota</a><a class="btn" href="#staff-email-addresses">Staff emails</a><a class="btn" href="#staff-check-rules">Reminder rules</a><a class="btn" href="#check-history">Replies &amp; delivery</a></nav>
+{% for category, message in get_flashed_messages(with_categories=true) %}<p class="{{ 'booking-admin-error' if category == 'error' else 'booking-admin-notice' }}" role="status">{{ message }}</p>{% endfor %}
+<section class="panel" id="event-rota"><h2>Upcoming staffing</h2>
+  <p><a class="btn" href="{{ url_for('admin_staff_timesheets', _anchor='staff-setup') }}">Manage staff and assignments</a> <a class="btn" href="{{ url_for('connecteam_rota') }}">Open Connecteam rota</a></p>
+  {% for member, assignment, event in rota %}
+  <article class="client-record"><strong>{{ member.name }} · {{ assignment.event_name }}</strong><p>{{ assignment.event_date.strftime('%a %d %b %Y') }}{% if assignment.planned_start %} · Shift {{ assignment.planned_start.strftime('%H:%M') }}–{{ assignment.planned_finish.strftime('%H:%M') }}{% endif %}{% if event %} · Event starts {{ event.starts.astimezone(event.zone).strftime('%H:%M') }} UK{% else %} · Check the assignment, booking confirmation or start time{% endif %}{% if not member.alert_email %} · Missing staff email{% endif %}</p></article>
+  {% else %}<p>No upcoming staff assignments yet.</p>{% endfor %}
+</section>
+<section class="panel" id="staff-email-addresses"><h2>Staff email addresses</h2><p>Use each person's work address. Saving an email address does not send anything.</p>
+  {% for member in staff %}<form class="portal-filter" method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="staff_id" value="{{ member.id }}"><label>{{ member.name }}<input type="email" name="email" value="{{ member.alert_email or '' }}" maxlength="254"></label><button class="btn" name="action" value="email">Save address</button></form>
+  {% else %}<p>Add a staff member in Staff &amp; assignments first.</p>{% endfor %}
+</section>
+<section class="panel" id="staff-check-rules"><h2>Reminder rules</h2>
+  <link rel="stylesheet" href="{{ url_for('static', filename='staff-check-flow.css') }}">
+  <script src="{{ url_for('static', filename='staff-check-flow.js') }}" defer></script>
+  <p>Each rule works backwards from the event time. Save separate rules for different lead times or checks.</p>
+  <details class="staff-flow" data-staff-flow open>
+    <summary>Workflow diagram</summary>
+    <p>Drag the boxes or focus a box and use the arrow keys. Moving them doesn’t change the rule.</p>
+    <div class="staff-flow-scroll" tabindex="0" aria-label="Scrollable workflow diagram">
+      <div class="staff-flow-canvas">
+        <svg aria-hidden="true" class="staff-flow-wires" width="100%" height="100%"></svg>
+        <div class="staff-flow-box" data-box="when" tabindex="0"><strong>When</strong><span>Confirmed booking or timed standalone event</span></div>
+        <div class="staff-flow-box" data-box="before" tabindex="0"><strong>Before event start</strong><span id="staff-flow-offset">1 day before</span></div>
+        <div class="staff-flow-box" data-box="check" tabindex="0"><strong>Check assignment</strong><span>AND active staff AND saved email AND unchanged event</span></div>
+        <div class="staff-flow-box" data-box="send" tabindex="0"><strong>Yes · Send</strong><span>Email the checklist and record the response</span></div>
+        <div class="staff-flow-box" data-box="skip" tabindex="0"><strong>No · Skip</strong><span>No staff email sent</span></div>
+      </div>
+    </div>
+    <button type="button" class="btn" data-flow-reset>Reset diagram layout</button>
+  </details>
+  <p>Rules start paused. Already-due reminders aren’t sent when you enable a rule. Rescheduled dates or changed venues require you to confirm the staff assignment again.</p>
+  {% for rule in rules %}
+  <article class="client-record"><strong>{{ rule.title }} · {{ 'Archived' if rule.archived else 'Enabled' if rule.active_since else 'Paused' }}</strong><p>{{ rule.amount }} {{ rule.unit[:-1] if rule.amount == 1 else rule.unit }} before event start · {{ 'All assigned staff' if rule.recipient_ids is none else (rule.recipient_ids|length ~ ' selected staff') }} · {{ source_keys(rule)|length }} linked {{ 'checklist' if source_keys(rule)|length == 1 else 'checklists' }}</p>
+    <form method="post" class="client-action-row"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="rule_id" value="{{ rule.id }}">
+      {% if rule.archived %}<button class="btn" name="action" value="restore">Restore paused</button>{% else %}
+        <a class="btn" href="{{ url_for('staff_check_rules', edit=rule.id, _anchor='edit-staff-rule') }}">Edit</a>
+        {% if rule.active_since %}<button class="btn" name="action" value="pause">Pause</button>{% else %}<label><input type="checkbox" name="approve_live" value="yes"> Allow real emails to assigned staff</label><button class="btn" name="action" value="enable">Enable rule</button>{% endif %}
+        <button class="btn" name="action" value="archive">Remove rule</button>
+      {% endif %}
+    </form></article>
+  {% else %}<p>No staff rules saved.</p>{% endfor %}
+  {% set form_rule = preview.rule if preview else edit %}
+  <h3 id="edit-staff-rule">{{ 'Edit reminder' if edit else 'New reminder' }}</h3>
+  <form class="client-form" method="post" action="{{ url_for('staff_check_rules', edit=edit.id if edit else none, _anchor='edit-staff-rule') }}">
+     <input type="hidden" name="csrf_token" value="{{ csrf }}">
+     {% if edit %}<input type="hidden" name="rule_id" value="{{ edit.id }}">{% endif %}
+     <label>Rule name<input name="title" maxlength="100" value="{{ form_rule.title if form_rule else '' }}" placeholder="Equipment and systems check" required></label>
+     <div class="client-grid"><label>Send how long before the event starts?<input type="number" id="staff-flow-amount" name="amount" min="1" max="525600" value="{{ form_rule.amount if form_rule else 1 }}" required></label>
+     <label>Time unit<select id="staff-flow-unit" name="unit">{% for unit in ('minutes','hours','days','weeks','months') %}<option {% if (form_rule.unit if form_rule else 'days') == unit %}selected{% endif %}>{{ unit }}</option>{% endfor %}</select></label></div>
+     <label>Email subject<input name="subject" maxlength="160" value="{{ form_rule.subject if form_rule else '' }}" placeholder="Please complete your CL Paints event checks" required></label>
+     <label>Email message<textarea name="message" rows="4" maxlength="3000" required>{{ form_rule.message if form_rule else '' }}</textarea></label>
+     <fieldset><legend>Who should get this reminder?</legend>
+       {% set all_assigned = form_rule and form_rule.recipient_ids is none %}
+       <label><span><input type="radio" name="recipient_mode" value="selected" {% if not all_assigned %}checked{% endif %}> Selected staff only</span></label>
+       <label><span><input type="radio" name="recipient_mode" value="all" {% if all_assigned %}checked{% endif %}> All staff assigned to the event</span></label>
+       <p>We send a separate email to each person who is still assigned. Other recipients won’t see their address.</p>
+       {% for member in staff %}<label><span><input type="checkbox" name="recipients" value="{{ member.id }}" {% if not member.alert_email %}disabled{% endif %}{% if form_rule and form_rule.recipient_ids and member.id in form_rule.recipient_ids %} checked{% endif %}> {{ member.name }} · {{ member.alert_email or 'Add a staff email above' }}</span></label>
+       {% else %}<p>No active staff have been set up yet.</p>{% endfor %}
+     </fieldset>
+     <fieldset><legend>Link existing checklists</legend>
+       <p>Each list you choose gets its own email link that opens the appropriate section in the staff portal.</p>
+       {% set keys = source_keys(form_rule) if form_rule else [] %}
+       {% for cat in categories %}<label><span><input type="checkbox" name="checklists" value="equipment:{{ cat.id }}" {% if ('equipment:' ~ cat.id) in keys %}checked{% endif %}> {{ cat.name }} · Equipment checklist</span></label>{% else %}<p>No equipment checklists saved yet.</p>{% endfor %}
+       <label><span><input type="checkbox" name="checklists" value="party" {% if 'party' in keys %}checked{% endif %}> Published party checklist for this booking</span></label>
+       <p>If a selected checklist is unavailable for the event, the reminder won’t send.</p>
+     </fieldset>
+     <label>Other checks, one per line<textarea name="tasks" rows="5" placeholder="Charge the tablet and SumUp reader&#10;Open the correct event in the till&#10;Check the waiver QR opens">{{ form_rule.tasks|join('\n') if form_rule else '' }}</textarea></label>
+     <div class="client-action-row"><button class="btn" name="action" value="preview">Test with sample event</button><button class="btn primary" name="action" value="save">Save paused</button>{% if edit %}<a class="btn" href="{{ url_for('staff_check_rules', _anchor='edit-staff-rule') }}">New rule</a>{% endif %}</div>
+  </form>
+  {% if preview %}<article class="client-record"><h3>Sample only · no email sent</h3><p>Sample event starts {{ local(preview.starts).strftime('%d %b %Y %H:%M') }} UK; email due {{ local(preview.due).strftime('%d %b %Y %H:%M') }} UK.</p><p><strong>{{ preview.rule.subject }}</strong></p><p style="white-space:pre-line">{{ preview.rule.message }}</p><ul>{% for task in preview.tasks %}<li>{{ task.group }}: {{ task.text }}</li>{% endfor %}</ul><p>Recipients: {% for member in preview.recipients %}{{ member.name }}{% if not loop.last %}, {% endif %}{% else %}All assigned staff with saved emails{% endfor %}.</p><p>Each selected list has its own link, alongside Confirm checks and Report an issue.</p></article>{% endif %}
+</section>
+<section class="panel" id="check-history"><h2>Replies &amp; delivery</h2>
+{% for run, rule, member, assignment in history %}<article class="client-record"><strong>{{ rule.title }} · {{ member.name }}</strong><p>{{ assignment.event_name }} · {{ local(run.starts_at).strftime('%d %b %Y %H:%M') }} · {{ run.status }} · {{ run.response or 'No reply yet' }}</p>{% if run.response_at %}<p>{{ local(run.response_at).strftime('%d %b %Y %H:%M') }} · {{ run.completed|length }} of {{ run.tasks|length }} checks done</p>{% endif %}{% if run.note %}<p>{{ run.note }}</p>{% endif %}</article>
+{% else %}<p>No reminders sent or replies received yet.</p>{% endfor %}
+</section>
+{% endblock %}

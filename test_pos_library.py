@@ -732,7 +732,8 @@ class PosLibraryTest(unittest.TestCase):
                     const content=document.querySelector('.pos-popup-content');
                     assert(toggle.getClientRects().length && panel.getClientRects().length,'basket and shortcut should both be available');
                     assert(!browse.inert,'product library cannot be inert');
-                    document.querySelector('[data-product-id]').click();
+                    const firstTile=document.querySelector('[data-product-name="Face painting"]');
+                    firstTile.click();
                     assert(document.getElementById('pos-mobile-basket-count').textContent==='1','basket count did not update');
                     assert(document.getElementById('pos-mobile-basket-total').textContent.includes('7.50'),'shortcut total did not update');
                     toggle.click();
@@ -743,7 +744,7 @@ class PosLibraryTest(unittest.TestCase):
                     assert(document.activeElement===document.getElementById('pos-cash-tender'),'cash button did not open tender directly');
                     document.getElementById('pos-cash-cancel').click();
                     assert(document.activeElement===cash && !browse.inert,'cash cancel did not return to checkout');
-                    for(const tile of [...document.querySelectorAll('.pos-product')].slice(1)) tile.click();
+                    for(const tile of [...document.querySelectorAll('.pos-product')].filter(tile => tile !== firstTile)) tile.click();
                     content.scrollTop=content.scrollHeight;
                     assert(content.scrollTop>0 && panel.scrollTop===0,'phone checkout does not share the till scroll area');
                     toggle.click();

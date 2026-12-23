@@ -668,3 +668,14 @@
 @media (max-width: 600px) {
   .pos-form-dialog { width: 100%; height: 100dvh; border-radius: 0; }
 }
+
+.pos-trading-event #pos-event-countdown{grid-column:1/-1;width:max-content;max-width:100%;margin:2px 0;font-weight:700;font-variant-numeric:tabular-nums}
+.pos-trading-event #pos-event-countdown[hidden]{display:none}
+
+#pos-event-timing,.pos-booking-timer-field{grid-column:1/-1}
+.pos-booking-timer-field label{display:block;font-weight:650}
+.pos-booking-timer-field select{display:block;width:min(100%,360px);font:inherit;padding:9px;margin:3px 0 5px}
+.pos-time-extension{margin:4px 0;color:#414763;font-weight:650}
+#pos-event-countdown[data-time-tone=green]{color:#1a533c;background:#dbf4e7}
+#pos-event-countdown[data-time-tone=amber]{color:#6d420a;background:#ffe8b8}
+#pos-event-countdown[data-time-tone=red]{color:#7d1630;background:#fbe0e7}

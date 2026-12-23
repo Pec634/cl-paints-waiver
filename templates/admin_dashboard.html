@@ -52,7 +52,7 @@
                 <a class="dashboard-item dashboard-booking" href="{{ url_for('admin_booking_detail', booking_id=item.booking.id) }}">
                     <div class="dashboard-calendar"><strong>{{ item.date.strftime('%d') }}</strong><span>{{ item.date.strftime('%b %Y') }}</span></div>
                     <div class="dashboard-booking-info">
-                        <div class="dashboard-booking-heading"><h3>{{ item.booking.first_name }} {{ item.booking.last_name }}</h3><span class="dashboard-tag dashboard-countdown">{{ 'Today' if item.days_until == 0 else 'In 1 day' if item.days_until == 1 else 'In ' ~ item.days_until ~ ' days' }}</span></div>
+                        <div class="dashboard-booking-heading"><h3>{{ item.booking.first_name }} {{ item.booking.last_name }}</h3><time class="dashboard-tag dashboard-countdown" {% if item.starts %}datetime="{{ item.starts.isoformat() }}"{% endif %} data-event-countdown="{{ item.starts.isoformat() if item.starts else '' }}">{{ 'Today' if item.days_until == 0 else 'In 1 day' if item.days_until == 1 else 'In ' ~ item.days_until ~ ' days' }}</time></div>
                         <p>{{ item.event.event_type }} &middot; {{ item.event.start_time }}&ndash;{{ item.event.finish_time }}</p>
                         <p>{{ item.event.event_address or 'Venue details missing' }}</p>
                         {% if item.days_until < 7 %}
@@ -77,7 +77,8 @@
                 <a class="dashboard-tool" href="{{ url_for('payments_overview') }}"><strong>Payments &amp; deposits</strong><span>View deposits due, outstanding balances and received payments.</span></a>
                 {% if not staff_portal %}<a class="dashboard-tool" href="{{ url_for('admin_income') }}"><strong>Income records</strong><span>Filter received payments and refunds by tax year and export a CSV.</span></a>{% endif %}
                 <a class="dashboard-tool" href="{{ url_for('loyalty.check_in') }}"><strong>Public-event check-in</strong><span>Find waiver members and check loyalty eligibility.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('connecteam_rota') }}"><strong>Staff rota</strong><span>View Connecteam shifts and export accepted bookings.</span></a>
+                <a class="dashboard-tool" href="{{ url_for('staff_check_rules') }}"><strong>Staff rota &amp; event checks</strong><span>View event assignments, set up reminders and review replies.</span></a>
+                <a class="dashboard-tool" href="{{ url_for('connecteam_rota') }}"><strong>Connecteam rota</strong><span>View Connecteam shifts and export accepted bookings.</span></a>
             </div></details></section>
             <section class="panel dashboard-upcoming dashboard-tools-panel"><details class="dashboard-tools-folder"><summary>Communications</summary><div class="dashboard-tools">
                 <a class="dashboard-tool" href="{{ url_for('admin_notification_centre') }}"><strong>Activity &amp; notifications</strong><span>Review communication updates and alerts.</span></a>
@@ -115,4 +116,5 @@
     });
 })();
 </script>
+<script src="{{ url_for('static', filename='event-countdown.js') }}" defer></script>
 {% endblock %}

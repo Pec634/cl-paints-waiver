@@ -585,3 +585,54 @@ Choose **Sign in with a passkey** and approve your device’s prompt. Staff with
 Run `python -m unittest test_portal_passkeys -q` for real signed WebAuthn verification tests. With Edge and the test-only `websocket-client` package installed, run `python -m unittest test_portal_passkeys_browser.PasskeyBrowserTest -q` to create and authenticate browser credentials using a virtual authenticator. Physical fingerprint/face prompts must still be checked on the intended device; tests never collect biometric data.
 
 Clients can change their sign-in email in Account settings by verifying both inboxes. The account ID and signed waiver details are retained, and older client sessions are invalidated. Clients who have lost access to their old inbox should contact CL Paints for identity verification and recovery.
+
+### Staff rota, event checks and countdowns
+
+From **Dashboard → Business tools → Staff rota & event checks**, open the
+existing **Staff clocking & timesheets** area to assign staff per event date
+and, optionally, add planned start and finish times. Staff can see their
+confirmed assignments under **My rota**. The portal checks for overlapping
+planned shifts. This rota is independent of the optional Connecteam draft
+export: imports and exports do not assign portal staff or send reminders.
+
+The staff check rules screen stores a separate manager-entered address per
+staff record. Select multiple staff records or opt into all assigned staff.
+Each eligible recipient receives a separate email. Rules can link multiple
+saved Equipment checklists and the published party checklist for the booking,
+plus optional custom tasks. Each linked checklist has its own staff-only email
+link. A missing or unpublished list prevents sending; party links show only
+task text, not booking pack documents or notes. Schedule a reminder in minutes,
+hours, days, weeks or
+calendar months before the event starts. Add a separate rule for each reminder.
+Use **Test with sample event** to see the timing and wording without sending.
+All rules are paused on creation, edit or restoration. Enable each rule
+explicitly. No customer email settings are changed.
+
+Only active staff with a current assignment to a confirmed booking or a dated,
+unarchived standalone event with a start time and a saved staff email can receive
+a reminder. An event moved to a different date or venue needs its
+assignment reconfirmed. An identical reminder for the same assignment, event
+start and due time is suppressed. Past due dates are not backfilled on enable.
+The existing email worker and `flask --app app process-email-deliveries`
+can process staff reminders. The e-mail button opens a staff-only checklist;
+staff sign in with their own clocking link if needed. Clicking a button alone
+does not record a response. The owner can review checklist replies and provider
+acceptance in the staff check rules screen.
+
+Upcoming bookings show a countdown to their exact UK start. The selected till
+event counts down to the start, then switches to time left before the finish.
+It uses green above 15 minutes, amber for the final 15 minutes, and red from zero
+onward. The same thresholds apply after confirmed extra time changes the finish. Seconds are shown for the
+final five minutes. After zero, it says the event time ended. Verified extra
+time is taken from the existing confirmed booking schedule and shown with the
+new finish. Pending payment or a paid extension awaiting review does not
+move the timer. The till refreshes timings every 20 seconds while visible
+and when the app comes back into view.
+
+A linked till event uses its booking-day times. For a standalone event set
+the start and finish under **Events**. For a confirmed booking without a
+separate trading event, use **Track a confirmed booking (timer only)** under
+the daily till. That selection never links a sale or loyalty to the booking.
+With no selected event or tracking selection the daily till shows no countdown.
+These controls also apply inside the Android till app; they do not open or
+close events, or change checkout or sales.

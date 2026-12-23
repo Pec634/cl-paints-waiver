@@ -70,18 +70,20 @@ class BookingExtensions:
                     f'Till sale #{sale.id}: {sale.booking_extension.review_reason}')
         return issues
 
-    def apply_schedule(self, booking, events):
+    def apply_schedule(self, booking, events, on_applied=None):
         if not booking.id:
             return events
         for row in self.completed(booking.id):
             index = row.sale.event_index
-            if not row.confirmed_finish or index is None or index >= len(events):
+            if not row.confirmed_finish or index is None or not 0 <= index < len(events):
                 continue
             day = events[index]
             original = row.original_finish
             if day.get('date') == row.booking_day.isoformat() and str(day.get('finish_time', ''))[:5] == original.strftime('%H:%M'):
                 events[index] = dict(day, finish_time=row.confirmed_finish.strftime('%H:%M'),
                                      extension_billed=row.sale.status == BILLED_TO_BOOKING)
+                if on_applied:
+                    on_applied(index, row)
         return events
 
     def today(self):

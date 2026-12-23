@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from flask import abort, flash, redirect, render_template, request, session, url_for, make_response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import inspect
+from event_countdown import event_start, parse_start
 
 UK = ZoneInfo('Europe/London')
 
@@ -64,6 +65,7 @@ def define_models(db):
         id = db.Column(db.Integer, primary_key=True)
         name = db.Column(db.String(120), nullable=False)
         token_digest = db.Column(db.String(64), unique=True, nullable=False)
+        alert_email = db.Column(db.String(254), unique=True)
         active = db.Column(db.Boolean, nullable=False, default=True)
 
     class StaffAssignment(db.Model):
@@ -74,6 +76,8 @@ def define_models(db):
         event_date = db.Column(db.Date, nullable=False)
         venue = db.Column(db.Text, nullable=False, default='')
         enabled = db.Column(db.Boolean, nullable=False, default=True)
+        planned_start = db.Column(db.Time)
+        planned_finish = db.Column(db.Time)
         __table_args__ = (db.UniqueConstraint('staff_id', 'event_key'),)
 
     class StaffTimeEntry(db.Model):
@@ -121,13 +125,15 @@ def register(app, db, models, Event, Booking, schedule, admin_required):
                 key = f'b:{booking.id}:{index}'
                 choices[key] = dict(key=key, name=f'{booking.public_reference} · Day {index+1} · {day.get("event_type", "Event")}',
                     date=event_date, venue=day.get('event_address') or booking.event_address or '',
-                    can_clock=booking.status == 'Accepted', status=booking.status)
+                    can_clock=booking.status == 'Accepted', status=booking.status, zone=UK,
+                    starts=event_start(event_date, day.get('start_time')))
         for event in Event.query.filter(Event.status != 'Archived').all():
             if event.booking_id:
                 continue  # Linked public events use their booking day, once.
             if event.event_date:
                 key = f'e:{event.id}'
-                choices[key] = dict(key=key, name=event.name, date=event.event_date, venue=event.event_address or '', can_clock=True, status=event.status)
+                choices[key] = dict(key=key, name=event.name, date=event.event_date, venue=event.event_address or '', can_clock=True, status=event.status, zone=UK,
+                    starts=event_start(event.event_date, event.start_time))
         return choices
 
     app.extensions['staff_time_events'] = events
@@ -165,11 +171,16 @@ def register(app, db, models, Event, Booking, schedule, admin_required):
             raise ValueError('Allow location access, or explain why your location is unavailable (up to 500 characters).')
         return json.dumps(dict(unavailable=reason))
 
-    def staff_user():
+    def staff_user(optional=False):
         staff = db.session.get(Staff, session.get('clock_staff_id')) if session.get('clock_staff_id') else None
         if not staff or not staff.active or session.get('clock_expires', 0) < now().replace(tzinfo=timezone.utc).timestamp() or not secrets.compare_digest(staff.token_digest, session.get('clock_digest', '')):
+            if optional:
+                return None
             abort(403, 'Open your current personal staff clocking link to sign in.')
         return staff
+
+    app.extensions['current_clock_staff'] = staff_user
+    app.extensions['staff_clock_local'] = local
 
     def restricted(response):
         response = make_response(response)
@@ -247,7 +258,12 @@ def register(app, db, models, Event, Booking, schedule, admin_required):
             if row.event_key in available and available[row.event_key]['can_clock'] and available[row.event_key]['date'] == today]
         assignment_map = {row.id: row for row in Assignment.query.filter_by(staff_id=staff.id).all()}
         return restricted(render_template('staff_clock.html', staff=staff, assignments=assignments, available=available,
-            assignment_map=assignment_map, active=active, entries=Entry.query.filter_by(staff_id=staff.id).order_by(Entry.clock_in.desc()).limit(50).all(),
+            assignment_map=assignment_map, active=active,
+            scheduled_checks=app.extensions['clock_staff_checks'](staff.id),
+            upcoming_shifts=[(row, available[row.event_key]) for row in
+                Assignment.query.filter_by(staff_id=staff.id, enabled=True).order_by(Assignment.event_date, Assignment.planned_start)
+                if row.event_key in available and available[row.event_key]['can_clock']
+                and row.event_date == available[row.event_key]['date'] and today <= row.event_date <= today + timedelta(days=30)], entries=Entry.query.filter_by(staff_id=staff.id).order_by(Entry.clock_in.desc()).limit(50).all(),
             csrf=csrf(), local=local, hours=hours, json_loads=json.loads, today=today))
 
     def parse_time(value):
@@ -292,18 +308,40 @@ def register(app, db, models, Event, Booking, schedule, admin_required):
                     db.session.commit()
                     flash(f'New personal link for {staff.name} (previous links and sessions are revoked): ' + url_for('staff_clock_login', token=token, _external=True), 'staff_link')
                 elif action == 'assignment':
-                    staff = db.get_or_404(Staff, request.form.get('staff_id', type=int))
+                    staff = Staff.query.filter_by(id=request.form.get('staff_id', type=int)).with_for_update().one_or_none()
+                    if not staff:
+                        abort(404)
                     event = available.get(request.form.get('event_key'))
                     if not staff.active or not event:
                         raise ValueError('Choose an active staff member and an available event.')
                     if assign_booking and not event['key'].startswith(f'b:{assign_booking.id}:'):
                         raise ValueError('Choose an event day from this booking.')
                     existing = Assignment.query.filter_by(staff_id=staff.id, event_key=event['key']).first()
-                    if not existing:
-                        db.session.add(Assignment(staff_id=staff.id, event_key=event['key'], event_name=event['name'], event_date=event['date'], venue=event['venue']))
+                    if 'planned_start' in request.form or 'planned_finish' in request.form:
+                        raw_start = request.form.get('planned_start', '')
+                        raw_finish = request.form.get('planned_finish', '')
+                        planned_start, planned_finish = parse_start(raw_start), parse_start(raw_finish)
+                        if raw_start or raw_finish:
+                            first = event_start(event['date'], planned_start)
+                            last = event_start(event['date'], planned_finish)
+                            if not first or not last or last <= first:
+                                raise ValueError('Enter a planned start and finish on the same day, with finish later than start.')
+                            clash = Assignment.query.filter(Assignment.staff_id == staff.id, Assignment.enabled.is_(True),
+                                Assignment.event_key != event['key'], Assignment.event_date == event['date'],
+                                Assignment.planned_start < planned_finish, Assignment.planned_finish > planned_start).first()
+                            if clash:
+                                raise ValueError('Those planned times overlap another event assigned to this staff member.')
                     else:
-                        existing.enabled = True
-                    db.session.commit(); flash('Staff member assigned.', 'success')
+                        planned_start, planned_finish = (existing.planned_start, existing.planned_finish) if existing else (None, None)
+                    if not existing:
+                        existing = Assignment(staff_id=staff.id, event_key=event['key'])
+                        db.session.add(existing)
+                    existing.enabled = True
+                    existing.event_date = event['date']
+                    existing.event_name = event['name']
+                    existing.venue = event['venue']
+                    existing.planned_start, existing.planned_finish = planned_start, planned_finish
+                    db.session.commit(); flash('Staff assignment saved.', 'success')
                 elif action == 'unassign':
                     assignment = db.get_or_404(Assignment, request.form.get('assignment_id', type=int))
                     if Entry.query.filter_by(assignment_id=assignment.id, active_staff_id=assignment.staff_id).first():
