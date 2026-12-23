@@ -1559,7 +1559,15 @@ class PosLibraryTest(unittest.TestCase):
         markup = markup.replace(b'<head>', b'<head>'+seed.encode(), 1)
         BrowserChecks.browser(self, markup, '''
             const requests = [];
-            window.fetch = (url, options) => new Promise((resolve, reject) => requests.push({url, options, resolve, reject}));
+            const fetchOtherRequests = window.fetch.bind(window);
+            const searchForm = document.getElementById('pos-search');
+            const searchPath = new URL(searchForm.dataset.searchUrl, location.href).pathname;
+            window.fetch = (url, options) => {
+                if (new URL(url, location.href).pathname !== searchPath) {
+                    return fetchOtherRequests(url, options);
+                }
+                return new Promise((resolve, reject) => requests.push({url, options, resolve, reject}));
+            };
             const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
             document.querySelector('[data-product-id]').click();
             document.getElementById('pos-change-waiver').click();
@@ -1586,7 +1594,7 @@ class PosLibraryTest(unittest.TestCase):
             assert(!document.getElementById('pos-waiver-results').children.length, 'cleared search left old results');
             assert(document.getElementById('pos-waiver-id').value, 'clearing search unlinked waiver');
             search.value = 'Error';
-            document.getElementById('pos-search').dispatchEvent(new Event('submit', {cancelable:true}));
+            searchForm.dispatchEvent(new Event('submit', {cancelable:true}));
             requests[2].reject(new Error('Offline')); await pause(0);
             assert(document.getElementById('pos-waiver-search-status').textContent.includes('try Search again'), 'search failure gave no retry guidance');
             assert(document.getElementById('pos-basket').children.length === 1, 'failed search lost basket');
