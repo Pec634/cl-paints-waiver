@@ -259,7 +259,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             else:
                 entries = entries.order_by(Entry.paid_date.desc(), Entry.id.desc()).all()
             response = app.make_response(render_template('admin_income_booking_payment.html',
-                booking=booking, entries=entries, events=schedule(booking)))
+                booking=booking, entries=entries, events=schedule(booking), totals=summaries([booking])[booking.id]))
             response.cache_control.no_store = True
             return response
         booking = Booking.query.filter_by(id=booking_id).with_for_update().first_or_404()

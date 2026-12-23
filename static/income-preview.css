@@ -26,6 +26,15 @@ html.income-detail-embedded {
     margin-top: 16px;
 }
 .income-booking-payment { margin-top: 16px; padding-top: 12px; border-top: 1px solid #ddd; }
+.income-payment-card { padding: 14px; border: 1px solid #e2d7e0; border-radius: 10px; background: #faf6fa; }
+.income-payment-card + .income-payment-card { margin-top: 10px; }
+.income-payment-card h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.income-payment-card h3 strong { color: #73164a; font-size: 1.4rem; }
+.income-payment-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 12px; margin: 0; }
+.income-payment-fields dt { font-size: .85rem; color: #57475a; }
+.income-payment-fields dd { margin: 2px 0 0; font-weight: 600; }
+.income-payment-fields .income-payment-note { grid-column: 1 / -1; }
+.income-payment-note dd { white-space: pre-wrap; font-weight: 400; }
 .income-preview-address { white-space: pre-line; }
 .income-detail-embedded img { max-width: 100%; height: auto; }
 .income-detail-embedded pre { white-space: pre-wrap; }

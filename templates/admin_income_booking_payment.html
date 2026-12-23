@@ -3,6 +3,29 @@
 {% block body %}
 <main id="portal-main">
     <h1>Booking {{ booking.public_reference }}</h1>
+    <section class="income-booking-payment" aria-labelledby="income-payment-heading">
+        <h2 id="income-payment-heading">Payment details</h2>
+        {% for entry in entries %}
+        <article class="income-payment-card">
+            <h3>{{ entry.kind|capitalize }} <strong>{% if entry.kind == 'refund' %}&minus;{% endif %}&pound;{{ '{:,.2f}'.format(entry.amount) }}</strong></h3>
+            <dl class="income-payment-fields">
+                <div><dt>Payment method</dt><dd>{{ entry.method }}</dd></div>
+                <div><dt>Transaction date</dt><dd>{{ entry.paid_date.strftime('%d %b %Y') }}</dd></div>
+                <div><dt>Record reference</dt><dd>#{{ entry.id }}</dd></div>
+                {% if entry.note %}<div class="income-payment-note"><dt>Reference or notes</dt><dd>{{ entry.note }}</dd></div>{% endif %}
+            </dl>
+        </article>
+        {% else %}<p>No payments recorded.</p>{% endfor %}
+    </section>
+    <section class="income-booking-payment" aria-labelledby="income-balance-heading">
+        <h2 id="income-balance-heading">Current booking balance</h2>
+        <dl class="income-payment-fields income-payment-card">
+            <div><dt>Booking total</dt><dd>&pound;{{ '{:,.2f}'.format(totals.total) }}</dd></div>
+            <div><dt>Paid after refunds</dt><dd>&pound;{{ '{:,.2f}'.format(totals.paid) }}</dd></div>
+            <div><dt>Outstanding</dt><dd>&pound;{{ '{:,.2f}'.format(totals.outstanding) }}</dd></div>
+            {% if totals.credit %}<div><dt>Overpaid</dt><dd>&pound;{{ '{:,.2f}'.format(totals.credit) }}</dd></div>{% endif %}
+        </dl>
+    </section>
     <div class="income-booking-details">
         <section aria-labelledby="income-client-heading">
             <h2 id="income-client-heading">Client details</h2>
@@ -21,15 +44,5 @@
             {% endfor %}
         </section>
     </div>
-    <section class="income-booking-payment" aria-labelledby="income-payment-heading">
-        <h2 id="income-payment-heading">Payment details</h2>
-        {% for entry in entries %}
-        <article class="client-record">
-            <p><strong>{{ entry.kind|capitalize }} &middot; &pound;{{ '{:,.2f}'.format(entry.amount) }}</strong></p>
-            <p>{{ entry.paid_date.strftime('%d %b %Y') }} &middot; {{ entry.method }}</p>
-            {% if entry.note %}<p>{{ entry.note }}</p>{% endif %}
-        </article>
-        {% else %}<p>No payments recorded.</p>{% endfor %}
-    </section>
 </main>
 {% endblock %}
