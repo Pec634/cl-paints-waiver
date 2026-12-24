@@ -1,0 +1,19 @@
+{% set shortages = till_float.rows|selectattr('short')|list if till_float.target and till_float.current is not none else [] %}
+{% set surpluses = till_float.rows|selectattr('surplus')|list if till_float.target and till_float.current is not none else [] %}
+{% set recount = till_float.target and not till_float.fresh and not till_float.active %}
+{% if shortages or surpluses or recount or till_float.discrepancy %}
+<section class="panel booking-admin-notice" aria-labelledby="dashboard-cash-heading">
+  <h2 id="dashboard-cash-heading">Cash needs attention</h2>
+  {% if till_float.active %}<p>Complete the open event cash sheet to confirm the latest till and safe counts.</p>
+  {% elif not till_float.fresh %}<p>Count the till and enter the note and coin quantities before relying on the last count.</p>{% endif %}
+  {% if till_float.discrepancy and till_float.fresh %}
+  <p>The till count is &pound;{{ '%.2f'|format(till_float.discrepancy|abs) }} {{ 'over' if till_float.discrepancy > 0 else 'short' }} compared with the cash journal.</p>
+  {% endif %}
+  {% for source, label, key, rows in [('safe','Safe to Till','short',shortages), ('till','Till to Safe','surplus',surpluses)] if rows %}
+  <h3>{{ label }}</h3>
+  <ul>{% for row in rows %}<li>{{ row[key] }} × {{ ('£' ~ (row.pence // 100)) if row.pence >= 100 else row.label }}</li>{% endfor %}</ul>
+  {% if till_float.fresh %}<p><a href="{{ url_for('admin_cash_movements', direction=source, _anchor='counted-transfer') }}">Record {{ label }} movement</a></p>{% endif %}
+  {% endfor %}
+  <p><a href="{{ url_for('admin_cash_movements', show_float=1, _anchor='till-float') }}">Review cash counts and history</a></p>
+</section>
+{% endif %}

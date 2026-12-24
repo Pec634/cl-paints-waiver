@@ -39,6 +39,37 @@
 {% else %}<input type="hidden" name="action" value="transfer"><div class="client-grid"><label>From<select name="source" required><option value="">Choose source</option>{% for key,label in transfer_locations.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label><label>To<select name="destination" required><option value="">Choose destination</option>{% for key,label in transfer_locations.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label></div><label>Amount (&pound;)<input type="number" name="amount" min="0.01" max="999999.99" step="0.01" required></label><p>For a till top-up from the safe, choose <strong>Safe → Till</strong>. Use Bank for a cash withdrawal/deposit. Record the transfer when the cash is physically moved.</p>{% endif %}
 <label>Reason / reference<textarea name="reason" maxlength="1000" rows="2" placeholder="For example: till float top-up before the next event" required></textarea></label><label>Recorded / checked by<input name="checked_by" maxlength="255" required></label><div><button class="btn primary" type="submit">{{ 'Save transfer' if state.till is not none else 'Save initial counts' }}</button></div></form>{% endif %}
 <p>Saved records are retained. To correct a transfer, record its reverse with an explanation, then record the correct movement.</p></section>
+{% if state.till is not none and not state.active and not closed_event %}
+{% set retry_transfer = request.method == 'POST' and request.form.get('action') == 'denomination_transfer' %}
+{% set transfer_direction = request.form.get('source') if retry_transfer else request.args.get('direction') %}
+<details class="panel" id="counted-transfer" {% if retry_transfer or transfer_direction in ('safe', 'till') %}open{% endif %}>
+  <summary>Record a till and safe transfer by denomination</summary>
+  <form method="post" class="client-form" data-warn-unsaved data-counted-transfer>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="movement_token" value="{{ movement_token }}">
+    <input type="hidden" name="version" value="{{ state.version }}">
+    <input type="hidden" name="action" value="denomination_transfer">
+    <label>Direction<select name="source" required>
+      <option value="">Choose direction</option>
+      <option value="till" {% if transfer_direction == 'till' %}selected{% endif %}>Till to Safe</option>
+      <option value="safe" {% if transfer_direction == 'safe' %}selected{% endif %}>Safe to Till</option>
+    </select></label>
+    <fieldset><legend>Notes and coins moved</legend>
+      <p>Enter the number of each note or coin you actually moved.</p>
+      <div class="pitch-count-grid">{% for pence, label in denominations %}
+        <label>{{ ('£' ~ (pence // 100)) if pence >= 100 else label }} quantity
+          <input type="number" name="denom_transfer_{{ pence }}" min="0" max="999999" step="1" value="{{ request.form.get('denom_transfer_' ~ pence, 0) if retry_transfer else suggested_counts.get(pence, 0) }}" inputmode="numeric" data-transfer-pence="{{ pence }}" required>
+        </label>
+      {% endfor %}</div>
+      <p>Transfer total <output data-transfer-total>&pound;0.00</output></p>
+    </fieldset>
+    <label>Reason / reference<textarea name="reason" maxlength="1000" rows="2" required>{{ request.form.get('reason', '') if retry_transfer else '' }}</textarea></label>
+    <label>Recorded / checked by<input name="checked_by" maxlength="255" value="{{ request.form.get('checked_by', '') if retry_transfer else '' }}" required></label>
+    <label><input type="checkbox" name="movement_confirmed" value="yes" required> I physically moved these notes and coins.</label>
+    <button class="btn primary" type="submit">Confirm movement</button>
+  </form>
+</details>
+{% endif %}
 {% if not closed_event %}<details class="panel" id="till-float" {% if request.args.get('show_float') == '1' %}open{% endif %}><summary>Till float &amp; coin counts</summary>{% include '_till_denominations.html' %}</details>{% endif %}
 <section class="panel" id="money-history"><h2>Money movement history</h2><p>Booking cash receipts use the date cash was received. Other records use the date they were saved.</p><p>To enter a past receipt, open the booking payments, choose Cash and enter the amount and date received. <a href="{{ url_for('payments_overview', filter='all') }}">Find booking payments</a></p><form method="get" class="portal-filter"><label>From date<input type="date" name="start" value="{{ start }}"></label><label>To date<input type="date" name="end" value="{{ end }}"></label><button class="btn">Filter history</button><a class="btn" href="{{ url_for('admin_cash_movements') }}#money-history">Clear filters</a></form>
 <div class="cash-history-scroll" role="region" aria-label="Money movement history records" tabindex="0">
@@ -50,6 +81,10 @@
 <a href="{{ url_for('admin_payments', booking_id=item.entry.booking_id, _anchor='payment-' ~ item.entry.id) }}">View booking payment</a>
 {% elif item.movement %}{% set move = item.movement %}<h3>{% if move.kind == 'cash_check' %}Till cash sheet &middot; no pitch fee{% elif move.kind == 'pitch_fee' %}Pitch fee payment &middot; &pound;{{ '%.2f'|format(move.amount) }} &middot; paid from {{ locations[move.source] }}{% elif move.kind == 'opening' %}Initial physical cash counts{% else %}{{ locations[move.source] }} → {{ locations[move.destination] }} &middot; &pound;{{ '%.2f'|format(move.amount) }}{% endif %}</h3>{% if move.kind == 'opening' %}<p>Till &pound;{{ move.opening_till }} &middot; Safe &pound;{{ move.opening_safe }}</p>{% endif %}<p>{{ move.reason }}</p><p>Recorded / checked by {{ move.checked_by }} &middot; Record #{{ move.id }}</p>
 {% if move.event_id %}<p>Linked event: <a href="{{ url_for('admin_events') }}">{{ event_names.get(move.event_id, 'Event #' ~ move.event_id) }}</a></p>{% endif %}{% if fee_counts.get(move.id) %}{% set fee = fee_counts[move.id] %}{% include '_pitch_fee_history.html' %}{% endif %}
+{% if move.id in transfer_counts_by_id %}<details><summary>Transferred notes and coins</summary><ul>
+{% for pence, label in denominations %}{% set quantity = transfer_counts_by_id[move.id].get(pence|string, 0) %}
+{% if quantity %}<li>{{ quantity }} × {{ ('£' ~ (pence // 100)) if pence >= 100 else label }}</li>{% endif %}
+{% endfor %}</ul></details>{% endif %}
 {% elif item.kind == 'denominations' %}<h3>{{ 'Default till float updated' if item.count.kind == 'target' else 'Till denomination count' }} &middot; &pound;{{ item.count.total }}</h3><p>{{ item.count.checked_by }} &middot; {{ item.count.note }}</p>{% if item.count.expected_total is not none %}<p>Expected at count: &pound;{{ item.count.expected_total }} &middot; Difference: &pound;{{ item.count.total - item.count.expected_total }}</p>{% endif %}<details><summary>Saved note and coin quantities</summary>{% for pence,quantity in item.count.counts.items() %}<p>&pound;{{ '%.2f'|format(pence|int / 100) }} &times; {{ quantity }}</p>{% endfor %}</details>
 {% else %}{% set sheet = item.sheet %}{% set figures = sheet.values %}<h3>Booking #{{ sheet.booking_id }} &middot; {{ sheet.event_date }} &middot; Day {{ sheet.event_index+1 }} &middot; {{ sheet.phase }}</h3>{% if figures.get('no_cash_handled') %}<p>No physical cash handled — invoice reconciliation only.</p>{% else %}<p>Opening: till &pound;{{ figures.opening_till }}, safe &pound;{{ figures.opening_safe }}.{% if sheet.phase == 'Closed' %} Counted close: till &pound;{{ figures.closing_till }}, safe &pound;{{ figures.closing_safe }}.{% endif %}</p><details><summary>Event cash movements &amp; counts</summary>{% for key,label in cash_fields if figures.get(key,'0')|float != 0 %}<p>{{ label }}: &pound;{{ figures[key] }}</p>{% endfor %}<p>Invoice cash into till: &pound;{{ figures.get('invoice_cash_till','0.00') }} &middot; into safe: &pound;{{ figures.get('invoice_cash_safe','0.00') }}</p></details>{% endif %}<p>Revision {{ sheet.revision }} &middot; {{ figures.checked_by or sheet.recorded_by }}</p><a class="btn" href="{{ url_for('admin_booking_cashup', booking_id=sheet.booking_id, day=sheet.event_index) }}">Open cash sheet &amp; full revision history</a>{% endif %}</article>{% else %}<p>No cash records match these dates.</p>{% endfor %}
 </div>
@@ -60,4 +95,5 @@
 .cash-history-scroll:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 </style>
 <script src="{{ url_for('static', filename='pitch-fee.js') }}" defer></script>
+<script src="{{ url_for('static', filename='cash-transfer-count.js') }}" defer></script>
 {% endblock %}

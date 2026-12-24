@@ -231,6 +231,33 @@ class CashJournalTest(unittest.TestCase):
         self.denominations('count', denom_till_100='142')
         self.assertIn(b'The last till count matches the default float.', self.admin.get(self.path).data)
 
+    def test_dashboard_warning_clears_only_after_both_denomination_transfers(self):
+        self.opening()
+        self.denominations('target', denom_till_2000='1')
+        self.denominations('count', denom_till_1000='2')
+        dashboard = self.admin.get('/admin/dashboard').data
+        self.assertIn(b'Record Safe to Till movement', dashboard)
+        self.assertIn(b'Record Till to Safe movement', dashboard)
+        float_page = self.admin.get(self.path, query_string={'show_float': 1})
+        self.assertIn(b'direction=safe&amp;pence=2000', float_page.data)
+        form_page = self.admin.get(self.path, query_string={'direction': 'safe', 'pence': 2000})
+        self.assertIn(b'name="denom_transfer_2000" min="0" max="999999" step="1" value="1"', form_page.data)
+
+        self.move(action='denomination_transfer', source='safe', denom_transfer_2000='1')
+        self.assertEqual(main.CashMovement.query.count(), 1)
+        self.move(action='denomination_transfer', source='safe', denom_transfer_2000='1', movement_confirmed='yes')
+        dashboard = self.admin.get('/admin/dashboard').data
+        self.assertNotIn(b'Record Safe to Till movement', dashboard)
+        self.assertIn(b'Record Till to Safe movement', dashboard)
+        self.move(action='denomination_transfer', source='till', denom_transfer_1000='2', movement_confirmed='yes')
+        self.assertNotIn(b'Cash needs attention', self.admin.get('/admin/dashboard').data)
+        page = self.admin.get(self.path).get_data(as_text=True)
+        self.assertIn('Transferred notes and coins', page)
+        self.assertIn('1 × £20', page)
+        self.assertIn('2 × £10', page)
+        state = main.app.extensions['cash_journal_position']()
+        self.assertEqual((state['till'], state['safe']), (Decimal('20'), Decimal('100')))
+
     def test_counts_validate_quantities_and_require_discrepancy_explanation(self):
         self.opening()
         for changes in (dict(denom_till_100='-1'), dict(denom_till_100='1.5'),

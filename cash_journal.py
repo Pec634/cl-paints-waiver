@@ -143,9 +143,12 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
             rows.append(dict(pence=pence, label=label, desired=desired, actual=actual,
                 safe_quantity=safe_quantity, safe_value=Decimal(safe_quantity)*pence/100 if safe_quantity is not None else None,
                 short=max(0, desired-actual), surplus=max(0, actual-desired)))
+        current_total = sum(Decimal(row['actual'])*row['pence']/100 for row in rows) if current is not None else None
         return dict(target=target, counted=counted, current=current, current_at=at, source=source, fresh=fresh, rows=rows,
+            active=state['active'], discrepancy=(current_total - state['till']
+                if current_total is not None and state['till'] is not None else None),
             safe_fresh=safe_fresh, safe_count_at=baseline.recorded_at if safe_counts is not None else None,
-            current_total=sum(Decimal(row['actual'])*row['pence']/100 for row in rows) if current is not None else None,
+            current_total=current_total,
             short_total=sum(Decimal(row['short'])*row['pence']/100 for row in rows))
 
     app.extensions['till_float_view'] = till_view
@@ -212,6 +215,8 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                 if request.form.get('version') != state['version']:
                     raise ValueError('Cash records changed. Review the latest balances before saving.')
                 action = request.form.get('action')
+                transfer_counts = None
+                adjusted_count = None
                 payment_event = None
                 if action in ('pitch_fee', 'till_sheet') and request.form.get('event_id'):
                     payment_event = db.session.get(Event, request.form.get('event_id', type=int))
@@ -256,13 +261,31 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                     movement = Movement(token=token, kind='opening', source='other', destination='other', amount=0,
                         opening_till=money(request.form.get('opening_till')), opening_safe=money(request.form.get('opening_safe')),
                         reason=reason, checked_by=checker)
-                elif action == 'transfer':
+                elif action in ('transfer', 'denomination_transfer'):
                     source, destination = request.form.get('source'), request.form.get('destination')
-                    amount = money(request.form.get('amount'))
+                    if action == 'denomination_transfer':
+                        if source not in ('till', 'safe'):
+                            raise ValueError('Choose Till to Safe or Safe to Till.')
+                        if request.form.get('movement_confirmed') != 'yes':
+                            raise ValueError('Confirm that you physically moved these notes and coins.')
+                        destination = 'safe' if source == 'till' else 'till'
+                        transfer_counts, amount = read_counts(request.form, 'transfer')
+                        if amount <= 0:
+                            raise ValueError('Enter the notes and coins moved.')
+                    else:
+                        amount = money(request.form.get('amount'))
                     if state['till'] is None or amount <= 0 or source not in LOCATIONS or destination not in LOCATIONS or source == destination:
                         raise ValueError('Choose different source/destination locations and enter a positive amount.')
                     if source not in ('till', 'safe') and destination not in ('till', 'safe'):
                         raise ValueError('A cash transfer must involve the till or safe.')
+                    if transfer_counts is not None:
+                        view = till_view(state)
+                        if view['fresh']:
+                            sign = 1 if destination == 'till' else -1
+                            candidate = {key: view['current'].get(key, 0) + sign * count
+                                for key, count in transfer_counts.items()}
+                            if min(candidate.values()) >= 0:
+                                adjusted_count = candidate
                     if source in ('till', 'safe') and amount > state[source]:
                         raise ValueError('The amount exceeds the expected cash available at the source. Check the cash history first.')
                     movement = Movement(token=token, kind='transfer', source=source, destination=destination,
@@ -270,6 +293,17 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                 else:
                     abort(400)
                 db.session.add(movement)
+                if transfer_counts is not None:
+                    db.session.flush()
+                    db.session.add(TillCount(kind='transfer', counts_json=json.dumps(transfer_counts),
+                        total=amount, cash_version=f'transfer:{movement.id}', checked_by=checker, note=reason))
+                    if adjusted_count is not None:
+                        version = state['version'].split(':')
+                        version[1] = str(movement.id)
+                        db.session.add(TillCount(kind='count', counts_json=json.dumps(adjusted_count),
+                            total=sum(Decimal(key)*count/100 for key, count in adjusted_count.items()),
+                            expected_total=state['till'] + sign * amount, cash_version=':'.join(version),
+                            checked_by=checker, note=f'Till quantities updated by cash transfer #{movement.id}'))
                 if action in ('pitch_fee', 'till_sheet') and source == 'till':
                     db.session.flush()
                     cash_version = position()['version']
@@ -282,11 +316,24 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                 flash('Till cash sheet saved. Review the float transfer guidance below.' if action == 'till_sheet' else 'Pitch fee payment recorded.' if action == 'pitch_fee' else 'Cash record saved. Booking payments and sales income were not changed.', 'success')
                 if action == 'till_sheet':
                     return redirect(url_for('admin_cash_movements', show_float=1, _anchor='till-float'))
+                if action == 'denomination_transfer':
+                    return redirect(url_for('admin_cash_movements', show_float=1, _anchor='till-float'))
                 return redirect(url_for('admin_cash_movements'))
             except (ValueError, IntegrityError) as exc:
                 db.session.rollback()
                 flash(str(exc) if not isinstance(exc, IntegrityError) else 'This movement was already saved. Reload the journal.', 'error')
         state = position()
+        float_view = till_view(state)
+        direction = request.args.get('direction')
+        denomination = request.args.get('pence', type=int)
+        suggested_counts = {}
+        if direction in ('safe', 'till') and float_view['fresh'] and float_view['target']:
+            row = next((item for item in float_view['rows'] if item['pence'] == denomination), None)
+            if row:
+                quantity = row['short'] if direction == 'safe' else row['surplus']
+                if direction == 'safe' and float_view['safe_fresh']:
+                    quantity = min(quantity, row['safe_quantity'])
+                suggested_counts[denomination] = quantity
         token = session.setdefault('cash_movement_token', secrets.token_urlsafe(32))
         # Keep the last submission token for retry detection; replace it only on a subsequent GET.
         if request.method == 'GET' and Movement.query.filter_by(token=token).first():
@@ -298,6 +345,8 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
             fee_counts[int(used.cash_version.rsplit(':', 1)[1])] = dict(used=used, remaining=remaining)
         for item in Movement.query.all():
             history.append(dict(at=item.recorded_at, kind=item.kind, movement=item, sheet=None))
+        transfer_counts_by_id = {int(item.cash_version.split(':')[-1]): item.counts
+            for item in TillCount.query.filter_by(kind='transfer')}
         for sheet in latest_checks():
             history.append(dict(at=sheet.recorded_at, kind='event', movement=None, sheet=sheet))
         for count in TillCount.query.filter(TillCount.kind.in_(('target', 'count'))).all():
@@ -329,7 +378,9 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
             history=history[(page-1)*25:page*25], has_next=len(history)>page*25, page=page,
             start=start, end=end, csrf=csrf, movement_token=token, locations=PAYMENT_LOCATIONS,
             transfer_locations=LOCATIONS, cash_fields=CLOSE_FIELDS,
-            till_float=till_view(state), fee_counts=fee_counts, denominations=DENOMINATIONS,
+            till_float=float_view, fee_counts=fee_counts, denominations=DENOMINATIONS,
+            suggested_counts=suggested_counts,
+            transfer_counts_by_id=transfer_counts_by_id,
             closed_event=closed_event, linked_event=linked_event,
             event_names={event.id: event.name for event in Event.query.all()},
             payment_events=Event.query.order_by(Event.event_date.desc(), Event.id.desc()).all()))

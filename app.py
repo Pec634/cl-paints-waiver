@@ -771,6 +771,7 @@ def admin_dashboard():
     return render_template(
         "admin_dashboard.html", today=today, outstanding_balance=outstanding_balance,
         dashboard_actions=actions,
+        till_float=app.extensions['till_float_view'](),
         saved_booking_draft_count=app.extensions['booking_drafts'].active().count(),
         overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
         dashboard_action_total=(pending_query.count() + expiring_query.count() + web_enquiries.count()
