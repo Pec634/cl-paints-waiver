@@ -239,7 +239,7 @@ class CashJournalTest(unittest.TestCase):
         self.assertIn(b'Record Safe to Till movement', dashboard)
         self.assertIn(b'Record Till to Safe movement', dashboard)
         float_page = self.admin.get(self.path, query_string={'show_float': 1})
-        self.assertIn(b'id="float-denomination-2000" method="post"', float_page.data)
+        self.assertIn(b'id="float-denomination-2000" method="post" action="/admin/cash-movements"', float_page.data)
         form_page = self.admin.get(self.path, query_string={'direction': 'safe', 'pence': 2000})
         self.assertIn(b'name="denom_transfer_2000" min="0" max="999999" step="1" value="1"', form_page.data)
 
@@ -304,7 +304,8 @@ class CashJournalTest(unittest.TestCase):
                 result.getElementById(form.id).elements.quantity.setAttribute('value', '1');
                 result.getElementById(form.id).elements.counted.setAttribute('value', '1');
                 result.querySelector('#cash-balances strong').textContent = '£30.00';
-                window.fetch = async (_, options) => {
+                window.fetch = async (url, options) => {
+                    assert(url === '/admin/cash-movements', 'the request did not target the cash movements route');
                     assert(options.method === 'POST' && options.body.get('quantity') === '1', 'wrong in-place save request');
                     return {ok: true, text: async () => result.documentElement.outerHTML};
                 };

@@ -12,7 +12,7 @@
 {% if till_float.fresh and state.till is not none and not closed_event and (row.short or row.surplus) %}
 {% set remaining = row.short or row.surplus %}
 {% set suggested = [remaining, row.safe_quantity]|min if row.short and till_float.safe_fresh else remaining %}
-<form id="float-denomination-{{ row.pence }}" method="post" class="till-float-confirm" data-float-confirm>
+<form id="float-denomination-{{ row.pence }}" method="post" action="{{ url_for('admin_cash_movements') }}" class="till-float-confirm" data-float-confirm>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <input type="hidden" name="movement_token" value="{{ movement_token }}">
     <input type="hidden" name="version" value="{{ state.version }}">

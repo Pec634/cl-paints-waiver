@@ -26,7 +26,7 @@ if (floatFigures) {
     floatFigures.setAttribute('aria-busy', 'true');
     feedback.textContent = 'Saving movement…';
     try {
-      const response = await fetch(form.action, {method: 'POST', body, credentials: 'same-origin', cache: 'no-store'});
+      const response = await fetch(form.getAttribute('action'), {method: 'POST', body, credentials: 'same-origin', cache: 'no-store'});
       if (!response.ok) throw new Error('Could not verify the movement. Review the latest cash history before trying again.');
       const next = new DOMParser().parseFromString(await response.text(), 'text/html');
       const nextFigures = next.getElementById(floatFigures.id);
