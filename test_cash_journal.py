@@ -113,6 +113,17 @@ class CashJournalTest(unittest.TestCase):
         self.assertTrue(main.app.extensions['till_float_view']()['fresh'])
         self.assertEqual(main.app.extensions['cash_journal_position']()['till'], Decimal('20'))
 
+    def test_pitch_fee_can_link_to_private_event(self):
+        event = main.Event(name='Private hire', booking_id=self.booking.id, booking_day_number=1)
+        main.db.session.add(event)
+        main.db.session.commit()
+        self.assertFalse(main.app.extensions['kiosk_public_event'](event))
+        page = self.admin.get(self.path, query_string={'event_id': event.id})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(f'value="{event.id}" selected>Private hire'.encode(), page.data)
+        self.move(action='pitch_fee', source='sumup', amount='25', event_id=event.id)
+        self.assertEqual(main.CashMovement.query.one().event_id, event.id)
+
     def test_cash_sheet_without_fee_carries_balances_and_preserves_count(self):
         self.opening()
         self.denominations('target', denom_till_100='10', denom_till_1000='1')

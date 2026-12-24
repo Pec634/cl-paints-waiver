@@ -190,8 +190,6 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
         linked_event = None
         if request.args.get('event_id'):
             linked_event = db.get_or_404(Event, request.args.get('event_id', type=int))
-            if not app.extensions['kiosk_public_event'](linked_event):
-                abort(404)
         if request.args.get('closed_event'):
             closed_event = db.get_or_404(Event, request.args.get('closed_event', type=int))
             if closed_event.status != 'Closed' or not app.extensions['kiosk_public_event'](closed_event):
@@ -217,8 +215,8 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                 payment_event = None
                 if action in ('pitch_fee', 'till_sheet') and request.form.get('event_id'):
                     payment_event = db.session.get(Event, request.form.get('event_id', type=int))
-                    if not payment_event or not app.extensions['kiosk_public_event'](payment_event):
-                        raise ValueError('Choose a valid public event for this payment.')
+                    if not payment_event:
+                        raise ValueError('Choose a valid event for this payment.')
                 bank_pitch = action in ('pitch_fee', 'till_sheet') and request.form.get('source') == 'sumup'
                 if state['active'] and not bank_pitch:
                     raise ValueError('An event cash sheet is open or in draft. Record this movement on that sheet, or close it before making a non-event transfer.')
@@ -334,7 +332,6 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
             till_float=till_view(state), fee_counts=fee_counts, denominations=DENOMINATIONS,
             closed_event=closed_event, linked_event=linked_event,
             event_names={event.id: event.name for event in Event.query.all()},
-            payment_events=[event for event in Event.query.order_by(Event.event_date.desc(), Event.id.desc()).all()
-                if app.extensions['kiosk_public_event'](event)]))
+            payment_events=Event.query.order_by(Event.event_date.desc(), Event.id.desc()).all()))
         response.headers['Cache-Control'] = 'private, no-store'
         return response
