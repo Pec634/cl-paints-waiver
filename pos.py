@@ -445,14 +445,18 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if 'waiver_id' in request.args and not (waiver_id and 1 <= waiver_id <= 2_147_483_647):
             return jsonify(error='Choose a valid waiver.'), 400
         context = waiver_search_context(waiver_id)
-        return jsonify(html=render_template('_pos_waiver_results.html', **context), count=len(context['matches']))
+        response = jsonify(html=render_template('_pos_waiver_results.html', **context), count=len(context['matches']))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
 
     @app.get('/admin/pos/waivers/<int:waiver_id>')
     @admin_required
     def pos_waiver_detail(waiver_id):
         waiver=db.get_or_404(Waiver,waiver_id)
-        return render_template('pos_waiver_detail.html',waiver=waiver,status=waiver_status(waiver),
-            people=loyalty.people(waiver) if loyalty else waiver.participants)
+        response = app.make_response(render_template('pos_waiver_detail.html',waiver=waiver,status=waiver_status(waiver),
+            people=loyalty.people(waiver) if loyalty else waiver.participants))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
 
     def till_event_selection(events, day):
         linked = session.get('pos_till_event', {})

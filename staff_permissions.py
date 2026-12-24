@@ -57,7 +57,7 @@ MODULE_AREAS = {
 ENDPOINT_AREAS = {}
 for area, names in {
     'bookings': 'admin_bookings admin_booking_detail admin_booking_requests_pdf admin_manage_booking admin_create_booking_events admin_booking_on_behalf admin_booking_pack admin_booking_pack_library',
-    'events': 'admin_events admin_event_from_booking admin_create_event admin_event_start_time admin_rename_event admin_set_event_status admin_archive_event admin_restore_event admin_delete_event admin_event_waiver_qr admin_event_waiver_print',
+    'events': 'admin_events admin_event_from_booking admin_create_event admin_event_start_time admin_rename_event admin_set_event_status admin_archive_event admin_restore_event admin_delete_event admin_event_waiver_qr admin_event_waiver_print admin_social_waiver_qr admin_social_waiver_png',
     'moodboards': 'admin_moodboard_upload admin_moodboard_rename admin_moodboard_delete admin_moodboard admin_moodboard_prices event_moodboard_editor admin_event_moodboard admin_event_moodboard_save admin_event_moodboard_copy admin_event_moodboard_qr admin_event_moodboard_print admin_event_account_qr admin_event_public_link_qr',
     'waivers': 'admin_waivers admin_participants admin_archived_waivers admin_legacy_waivers admin_waiver_detail archive_waiver delete_waiver participant_photo_image',
     'rewards': 'admin_rewards admin_create_referral_code admin_import_referral_codes admin_deactivate_referral_code',
@@ -76,7 +76,7 @@ for area, names in {
 # These must never be delegated, even when a module contains other allowed routes.
 OWNER_ONLY = frozenset(('pos_staff_manage','admin_dashboard','admin_settings','settings_qr_code',
     'backups','rewards.download_database_backup','rewards.import_legacy_data','import_rewards_transfer',
-    'admin_global_search','communications_configuration','wedding_followup_settings',
+    'admin_global_search','admin_clear_participant_allergy','communications_configuration','wedding_followup_settings',
     'communications_automated_emails','workflow_email_page','workflow_email_data','staff_check_rules',
     'google_calendar_connect','google_calendar_callback','google_calendar_disconnect','admin_google_calendar'))
 SHARED_PRIVATE = frozenset(('invoice_document','participant_photo_image','native_media','native_field_file','sumup_payment_refresh'))

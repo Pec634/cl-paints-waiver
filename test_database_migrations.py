@@ -34,6 +34,10 @@ class DatabaseMigrationTest(unittest.TestCase):
             with closing(sqlite3.connect(database)) as connection:
                 connection.executescript('''
                     DELETE FROM portal_schema_revision WHERE revision = '0002_operational_records';
+                    DELETE FROM portal_schema_revision WHERE revision = '0012_participant_allergy';
+                    ALTER TABLE participant DROP COLUMN allergy_status;
+                    ALTER TABLE participant DROP COLUMN allergy_details;
+                    ALTER TABLE participant DROP COLUMN allergy_consent_version;
                     DROP INDEX ix_outgoing_email_delivery_key;
                     ALTER TABLE outgoing_email DROP COLUMN delivery_key;
                     INSERT INTO outgoing_email (recipient, sender, subject, body_text, body_html,
@@ -47,11 +51,13 @@ class DatabaseMigrationTest(unittest.TestCase):
             upgrade = command('db-upgrade')
             self.assertEqual(upgrade.returncode, 0, upgrade.stderr)
             self.assertIn('Applied 0002_operational_records', upgrade.stdout)
+            self.assertIn('0012_participant_allergy', upgrade.stdout)
             current = command('db-check')
             self.assertEqual(current.returncode, 0, current.stderr)
 
             with closing(sqlite3.connect(database)) as connection, closing(sqlite3.connect(snapshot)) as copy:
                 self.assertIn('event_id', {column[1] for column in connection.execute('PRAGMA table_info(waiver)')})
+                self.assertTrue({'allergy_status','allergy_details','allergy_consent_version'} <= {column[1] for column in connection.execute('PRAGMA table_info(participant)')})
                 row = connection.execute('SELECT kind, body_text, body_html, attachments FROM outgoing_email').fetchone()
                 self.assertEqual((row[0], row[2], row[3]), ('security', '', '[]'))
                 self.assertNotIn('dummy content', row[1])

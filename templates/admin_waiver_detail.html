@@ -1,3 +1,4 @@
+{% from '_allergy_flag.html' import allergy_flag %}
 {% from '_participant_photo_button.html' import photo_button with context %}
 {% extends 'base.html' %}
 
@@ -120,6 +121,16 @@ Waiver Details | CL Paints
                 <strong>Gender:</strong>
                 {{ participant.gender }}
             </p>
+            <p>{{ allergy_flag(participant) }}</p>
+            {% if participant.allergy_status in ('yes','no') and not session.get('pos_staff_id') and session.get('admin_authenticated') %}
+            <details><summary>Remove recorded allergy answer</summary>
+                <form method="post" action="{{ url_for('admin_clear_participant_allergy', waiver_id=waiver.id, participant_id=participant.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ waiver_csrf }}">
+                    <label><input type="checkbox" name="confirmed" value="yes" required> I have verified the request to remove this allergy answer.</label>
+                    <button class="btn" type="submit">Remove allergy answer only</button>
+                </form>
+            </details>
+            {% endif %}
 
         </div>
 

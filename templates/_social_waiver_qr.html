@@ -1,0 +1,17 @@
+{% if social_waiver_url %}
+<section class="panel" id="social-media-waiver">
+    <h2>Social Media waiver</h2>
+    <p>Permanent public signing link. Waivers are filed under Social Media, not a trading event. Staff can find valid records by reference, name or email in the till.</p>
+    <label for="social-waiver-link">Shareable waiver link</label>
+    <input id="social-waiver-link" type="url" value="{{ social_waiver_url }}" readonly style="width:100%;max-width:100%;box-sizing:border-box" onclick="this.select()">
+    <img class="event-printables-qr" src="{{ url_for('admin_social_waiver_qr') }}" alt="Social Media waiver QR code" width="144" height="144" style="display:block;background:white;margin:10px 0">
+    <div class="paint-actions">
+        <button class="btn" type="button" data-booking-copy="social-waiver-link" data-copy-status="social-waiver-copy-status" data-copy-message="Waiver link copied.">Copy link</button>
+        <a class="btn primary" href="{{ url_for('social_media_waiver') }}" target="_blank" rel="noopener">Open public waiver</a>
+        <a class="btn" href="{{ url_for('admin_social_waiver_png') }}" download="social-media-waiver.png">Download QR (PNG)</a>
+        <a class="btn" href="{{ url_for('admin_social_waiver_qr') }}" download="social-media-waiver.svg">Download QR (SVG)</a>
+    </div>
+    <p id="social-waiver-copy-status" role="status"></p>
+    <script src="{{ url_for('static', filename='booking-share.js') }}" defer></script>
+</section>
+{% endif %}

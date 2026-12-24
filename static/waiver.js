@@ -118,12 +118,32 @@
         };
     }
 
+    panels.addEventListener('change', event => {
+        if (!event.target.hasAttribute('data-allergy-choice')) return;
+        const row = event.target.closest('.person-panel');
+        const status = row.querySelector('[data-field="allergy_status"]');
+        const value = event.target.checked ? event.target.dataset.allergyChoice : '';
+        row.querySelectorAll('[data-allergy-choice]').forEach(choice => {
+            choice.checked = choice.dataset.allergyChoice === value;
+        });
+        status.value = value;
+        const recorded = ['yes','no'].includes(value);
+        const details = row.querySelector('[data-field="allergy_details"]');
+        row.querySelector('.waiver-allergy-details').hidden = value !== 'yes';
+        details.required = value === 'yes';
+        if (value !== 'yes') details.value = '';
+        row.querySelector('.waiver-allergy-permission').hidden = !recorded;
+        row.querySelector('[data-allergy-consent]').checked = false;
+        clearFieldError();
+    });
+
     function readParticipants() {
         return [...panels.children].map((row) => {
             const participant = Object.fromEntries([...row.querySelectorAll('[data-field]')].map(
                 field => [field.dataset.field, field.value.trim()]
             ));
             participant.age = Number(participant.age);
+            participant.allergy_consent = row.querySelector('[data-allergy-consent]').checked;
             return participant;
         });
     }
@@ -141,6 +161,16 @@
                 return showFieldError(age, 'Enter a whole-number age from 2 to 120 for person ' + number + '.');
             }
             if (!gender.value) return showFieldError(gender, 'Select the gender for person ' + number + '.');
+            const allergy = row.querySelector('[data-field="allergy_status"]');
+            const permission = row.querySelector('[data-allergy-consent]');
+            if (!allergy.value) return showFieldError(row.querySelector('[data-allergy-choice]'), 'Choose an allergy answer for person ' + number + '.');
+            const details = row.querySelector('[data-field="allergy_details"]');
+            if (allergy.value === 'yes' && !details.value.trim()) {
+                return showFieldError(details, 'Enter the declared allergy for person ' + number + '.');
+            }
+            if (['yes','no'].includes(allergy.value) && !permission.checked) {
+                return showFieldError(permission, 'Consent to record this answer. If you do not wish to record it online, speak to staff privately.');
+            }
         }
         if (!adultFirst.value.trim()) return showFieldError(adultFirst, "Enter the responsible adult's first name.");
         if (!adultLast.value.trim()) return showFieldError(adultLast, "Enter the responsible adult's last name.");

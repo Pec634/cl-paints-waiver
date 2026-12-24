@@ -1,12 +1,12 @@
-{% extends 'base.html' %}{% block title %}{{ 'Face Painting Waiver' if pos_waiver else 'Public Event Waiver' }} | CL Paints{% endblock %}{% block body %}
+{% extends 'base.html' %}{% block title %}{{ 'Face Painting Waiver' if pos_waiver or social_waiver else 'Public Event Waiver' }} | CL Paints{% endblock %}{% block body %}
 <link rel="stylesheet" href="{{ url_for('static', filename='waiver.css') }}">
 {% set signing_account = responsible_account if not pos_waiver else none %}
 <div
     class="waiver"
     id="waiverApp"
     data-event-id="{{ current_event.id if current_event else '' }}"
-    data-submit-url="{{ url_for('pos_waiver_new') if pos_waiver else (url_for('kiosk_submit') if kiosk_item else (url_for('create_waiver') if account_waiver else url_for('create_waiver', event_id=current_event.id))) }}"
-    data-csrf-token="{{ kiosk_item.csrf if kiosk_item else (client_csrf if account_waiver or pos_waiver else '') }}"
+    data-submit-url="{{ url_for('pos_waiver_new') if pos_waiver else (url_for('kiosk_submit') if kiosk_item else (url_for('create_social_media_waiver') if social_waiver else (url_for('create_waiver') if account_waiver else url_for('create_waiver', event_id=current_event.id)))) }}"
+    data-csrf-token="{{ kiosk_item.csrf if kiosk_item else (client_csrf if account_waiver or pos_waiver or social_waiver else '') }}"
     {% if pos_waiver %}data-pos-waiver-token="{{ pos_waiver_token }}"{% endif %}
     {% if pos_waiver_embedded %}data-pos-waiver-embedded{% endif %}>
     {% if not pos_waiver_embedded %}
@@ -33,13 +33,16 @@
 
 <div class="event">
     <strong>
-        {% if pos_waiver %}{{ current_event.name if current_event else 'General till waiver' }}{% else %}{{ 'Your face painting waiver' if account_waiver else 'Public Event Waiver for - ' ~ current_event.name }}{% endif %}
+        {% if social_waiver %}Event: {{ social_waiver_name }}{% elif pos_waiver %}{{ current_event.name if current_event else 'General till waiver' }}{% else %}{{ 'Your face painting waiver' if account_waiver else 'Public Event Waiver for - ' ~ current_event.name }}{% endif %}
     </strong>
 
 
 
     {% if pos_waiver %}
         <p>Your waiver lasts 12 months, provided the information remains accurate.</p>
+    {% elif social_waiver %}
+        <span class="open">Always available</span>
+        <p>Complete this waiver before visiting a CL Paints public event. It is valid for 12 months, provided the information remains accurate. Keep your reference or confirmation email. At each visit, staff will confirm the people covered and check that consent and health information are still current.</p>
     {% elif account_waiver %}
         <p>Add everyone you are responsible for who may be painted. You can find your signed waiver in My waivers &amp; members. Bring your valid waiver to public events and use the event loyalty QR code to record attendance.</p>
     {% elif current_event and current_event.status == "Open" %}
@@ -61,7 +64,7 @@
         </p>
     {% endif %}
 </div>
-{% if pos_waiver or account_waiver or (current_event and current_event.status in ["Open", "Closing Soon"]) %}
+{% if pos_waiver or account_waiver or social_waiver or (current_event and current_event.status in ["Open", "Closing Soon"]) %}
 
 <hr class="section-divider">
 
@@ -192,7 +195,7 @@
     <div class="waiver-confirmation-top">
         <div class="waiver-valid">
             <div class="waiver-confirmation-status"><div class="tick" aria-hidden="true">✓</div><h1 tabindex="-1">Waiver confirmed</h1></div>
-            {% if not pos_waiver %}<p class="waiver-confirmation-show">Show this screen to CL Paints staff before face painting.</p>{% endif %}
+            {% if not pos_waiver %}<p class="waiver-confirmation-show">{% if social_waiver %}Keep your reference or confirmation email and show it to CL Paints staff at your next public event. Tell staff about any changes before being painted.{% else %}Show this screen to CL Paints staff before face painting.{% endif %}</p>{% endif %}
             <div class="waiver-confirmation-reference">
                 <span>Waiver reference</span>
                 <strong id="summaryReference">Pending</strong>
@@ -204,7 +207,7 @@
             <ul id="confirmationParticipants" class="waiver-confirmation-participants" aria-label="Participants covered"></ul>
             <details class="waiver-summary waiver-confirmation-details"{% if pos_waiver %} open{% endif %}>
                 <summary>View waiver details</summary>
-                {% if current_event and not account_waiver %}<p class="confirmation-event">Event: <strong>{{ current_event.name }}</strong></p>{% endif %}
+                {% if social_waiver %}<p class="confirmation-event">Event: <strong>{{ social_waiver_name }}</strong></p>{% elif current_event and not account_waiver %}<p class="confirmation-event">Event: <strong>{{ current_event.name }}</strong></p>{% endif %}
 
                 <div class="summary-row">
                     <span>Responsible Adult</span>
@@ -228,7 +231,7 @@
         </div>
     </div>
 
-    {% if account_waiver %}<p class="confirmation-event">Your waiver is linked to your account. <a href="{{ url_for('loyalty.waivers') }}">View my waivers &amp; members</a></p>{% endif %}
+    {% if account_waiver or (social_waiver and signing_account) %}<p class="confirmation-event">Your waiver is linked to your account. <a href="{{ url_for('loyalty.waivers') }}">View my waivers &amp; members</a></p>{% endif %}
 
     {% if not signing_account and not pos_waiver and not kiosk_item %}
     <section class="panel waiver-confirmation-signup" aria-labelledby="waiver-account-heading">
@@ -251,17 +254,17 @@
         </div>
         <a class="btn" href="{{ url_for('booking_request') }}" target="_blank" rel="noopener">Request a booking <span>(new tab)</span></a>
     </section>
-    <iframe
+    {% if not social_waiver %}<iframe
         class="waiver-review-collector"
         title="CL Paints Trustpilot Review Collector"
         src="https://widget.trustpilot.com/trustboxes/56278e9abfbbba0bdcd568bc/index.html?businessunitId=69ad9da21a30a0453db20e90&amp;locale=en-GB&amp;styleHeight=52px&amp;styleWidth=100%25"
         loading="lazy"
         referrerpolicy="no-referrer"></iframe>
-    <p class="center"><a href="https://www.trustpilot.com/review/clpaints.com" target="_blank" rel="noopener noreferrer">Leave a review on Trustpilot (new tab)</a></p>
+    <p class="center"><a href="https://www.trustpilot.com/review/clpaints.com" target="_blank" rel="noopener noreferrer">Leave a review on Trustpilot (new tab)</a></p>{% endif %}
     {% endif %}
     {% if pos_waiver and not pos_waiver_embedded %}<a class="btn primary" id="posWaiverReturn" href="{{ url_for('pos_home') }}">Find waiver in the till</a>{% endif %}
 </section>
-{% if pos_waiver or account_waiver or current_event.status in ['Open', 'Closing Soon'] %}
+{% if pos_waiver or account_waiver or social_waiver or current_event.status in ['Open', 'Closing Soon'] %}
 <dialog id="waiver-remove-people" class="waiver-remove-people" aria-labelledby="waiver-remove-title">
     <h2 id="waiver-remove-title">Choose who to remove</h2>
     <p id="waiver-remove-instructions"></p>
@@ -283,6 +286,27 @@
             <option value="Female">Female</option>
             <option value="Gender Neutral">Gender Neutral</option>
         </select></label>
+        <div class="waiver-allergy">
+            <div role="group" aria-label="Allergies relevant to face painting or cosmetic products">
+                <p><strong>Does this participant have any known allergies relevant to face painting or cosmetic products?</strong></p>
+                <p class="small-note">Tick one option for every participant (required).</p>
+                <input type="hidden" data-field="allergy_status" value="">
+                <label class="check"><input type="checkbox" data-allergy-choice="yes"> Yes, allergy to declare</label>
+                <label class="check"><input type="checkbox" data-allergy-choice="no"> No known allergies</label>
+            </div>
+            <div class="waiver-allergy-details" hidden>
+                <label>What allergy or allergies does this participant have? (required)
+                    <textarea data-field="allergy_details" maxlength="250" rows="2" placeholder="List the relevant allergies only"></textarea>
+                </label>
+                <p class="small-note">Please enter only allergies relevant to face painting. You can discuss any other concerns privately with staff.</p>
+            </div>
+            <div class="waiver-allergy-permission" hidden>
+                <label class="check"><input type="checkbox" data-allergy-consent>
+                    I explicitly consent to CL Paints recording this person's allergy answer and any allergy details entered for face painting safety and showing it to authorised staff when checking the waiver. I have authority to give this consent and can withdraw it via info@clpaints.com.
+                </label>
+                <p class="small-note">If you do not wish to record allergy information online, speak to staff privately before submitting. Please tell staff about any changes before being painted.</p>
+            </div>
+        </div>
     </div>
 </template>
 <noscript><p>Enable JavaScript to sign this waiver, or ask CL Paints staff for help.</p></noscript>

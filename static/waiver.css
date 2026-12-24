@@ -172,3 +172,8 @@
     min-height: 2.75rem;
     overflow-wrap: anywhere;
 }
+
+.waiver .waiver-allergy{padding:12px;border:1px solid #d9e3f0;border-radius:10px;margin-top:10px;background:#f7f9fd}
+.waiver .waiver-allergy-details[hidden],.waiver .waiver-allergy-permission[hidden],.waiver .waiver-allergy-discuss[hidden]{display:none}
+
+.waiver .waiver-allergy-details textarea{display:block;width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #b6c8dd;border-radius:8px;margin-top:6px;resize:vertical}

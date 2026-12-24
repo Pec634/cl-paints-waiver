@@ -2,6 +2,7 @@
 {% block title %}Event printables | CL Paints{% endblock %}
 {% block content %}
 <h1>Event printables</h1>
+{% include '_social_waiver_qr.html' %}
 <div class="printable-workspace">
     {% with event_picker_label = 'Show printables' %}{% include '_event_editor_picker.html' %}{% endwith %}
     <section class="panel" aria-labelledby="printable-selection-title">

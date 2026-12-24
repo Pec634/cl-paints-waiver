@@ -1,3 +1,4 @@
+{% from '_allergy_flag.html' import allergy_flag %}
 {% from '_participant_photo_button.html' import photo_button with context %}
 {% from '_participant_waiver_actions.html' import waiver_actions %}
 {% if q %}
@@ -15,7 +16,7 @@
             <tbody>{% for participant in folder_participants %}
                 {% set waiver = participant.waiver %}
                 <tr class="participant-row">
-                    <td data-label="Participant"><strong>{{ participant.first_name }} {{ participant.last_name }}</strong></td>
+                    <td data-label="Participant"><strong>{{ participant.first_name }} {{ participant.last_name }}</strong> {{ allergy_flag(participant) }}</td>
                     <td data-label="Age">{{ participant.age }}</td>
                     <td data-label="Waiver reference">{{ waiver.waiver_reference }}</td>
                     <td data-label="Signed">{{ waiver.signed_date.strftime('%d/%m/%Y') }}</td>

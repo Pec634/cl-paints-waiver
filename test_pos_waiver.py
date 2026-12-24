@@ -64,7 +64,7 @@ class PosWaiverTest(unittest.TestCase):
         payload = dict(responsible_first_name='Taylor', responsible_last_name='Adult',
             responsible_email='taylor@example.com', signature_text='Taylor Adult',
             liability_acknowledged=True, responsible_authority=True, responsible_accuracy=True,
-            participants=[dict(first_name='Morgan', last_name='Adult', age=8, gender='Gender Neutral')])
+            participants=[dict(first_name='Morgan', last_name='Adult', age=8, gender='Gender Neutral', allergy_status='no',allergy_consent=True)])
         return payload | updates
 
     def test_daily_till_saves_the_signed_waiver_and_makes_it_available_to_exact_lookup(self):

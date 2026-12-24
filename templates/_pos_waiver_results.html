@@ -1,7 +1,14 @@
+{% from '_allergy_flag.html' import allergy_flag %}
       {% for waiver in matches %}{% set status = waiver_status(waiver) %}{% set can_link = status in ('Valid', 'Expiring Soon') %}
         <article class="pos-waiver" data-consent-status="{{ status }}"><strong class="pos-waiver-name">{% if name_matches(waiver.responsible_first_name, waiver.responsible_last_name) %}<mark>{{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}</mark><small> — Account holder match</small>{% else %}{{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}{% endif %}</strong>
           <p class="pos-waiver-identifiers"><span class="pos-waiver-email">Email: {{ waiver.responsible_email }}</span><span class="pos-waiver-ref">Reference: {{ waiver.waiver_reference }}</span></p>
           <p><b>{{ status }}</b> · Expires {{ waiver.expiry_date.strftime('%d/%m/%Y') }}</p>
+          {% set allergic_people = waiver_people[waiver.id]|selectattr('allergy_status','defined')|selectattr('allergy_status','equalto','yes')|list %}
+          {% if allergic_people %}
+          <div class="allergy-alert-box" role="status"><strong>⚠ Allergies declared — check before painting</strong>
+              <ul>{% for person in allergic_people %}<li><strong>{{ person.first_name }} {{ person.last_name }}</strong>: {{ person.allergy_details or 'Details not recorded; ask before painting' }}</li>{% endfor %}</ul>
+          </div>
+          {% endif %}
           {% if waiver_people[waiver.id] %}
           <fieldset class="pos-paint-people">
             <legend>{{ 'Who is being painted? (optional)' if can_link else 'Participants' }}</legend>
@@ -12,6 +19,7 @@
                 {% if can_link %}<label><input type="checkbox" class="pos-paint-person" value="{{ person.id }}" data-person-name="{{ full_name }}">{% endif %}
                 <span>{% if name_matches(person.first_name, person.last_name) %}<mark>{{ full_name }}</mark> <small>Participant match</small>{% else %}{{ full_name }}{% endif %}</span>
                 {% if can_link %}</label>{% endif %}
+                {{ allergy_flag(person) }}
               </li>
               {% endfor %}
             </ul>

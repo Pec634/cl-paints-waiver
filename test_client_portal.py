@@ -441,7 +441,7 @@ class ClientPortalTest(unittest.TestCase):
         data = dict(responsible_first_name='Test', responsible_last_name='Client', responsible_email='someone@example.com',
             signature_text='Test Client', liability_acknowledged=True, responsible_authority=True,
             responsible_accuracy=True, marketing_consent=False,
-            participants=[dict(first_name='Alex', last_name='Client', age=8, gender='Gender Neutral')])
+            participants=[dict(first_name='Alex', last_name='Client', age=8, gender='Gender Neutral', allergy_status='no',allergy_consent=True)])
         self.assertEqual(main.app.test_client().post('/api/waivers/account', json=data).status_code, 401)
         self.assertEqual(self.client.post('/api/waivers/account', json=data).status_code, 400)
         with patch.object(main.resend.Emails, 'send', return_value={}):

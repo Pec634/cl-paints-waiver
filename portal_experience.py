@@ -205,7 +205,9 @@ def register(app, db, Read, Booking, Account, Waiver, Message, Request, Change, 
             waivers = []
             for match in waiver_matches:
                 if waiver := match['waiver']:
+                    people = (*match['participants'], *match['transferred_participants'])
                     waivers.append(dict(title=waiver.waiver_reference, detail=f'{waiver.responsible_first_name} {waiver.responsible_last_name} · {match["status"]}',
+                                        allergy_alerts=[person for person in people if getattr(person, 'allergy_status', None) == 'yes'],
                                         link=url_for('admin_waiver_detail', waiver_id=waiver.id)))
                 else:
                     legacy = match['legacy']

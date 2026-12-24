@@ -270,7 +270,7 @@ class KioskTest(unittest.TestCase):
         item = main.db.session.get(main.KioskSession,self.kiosk_id)
         data = dict(responsible_first_name='Kiosk', responsible_last_name='Customer', responsible_email=self.fixture.account.email,
             signature_text='Kiosk Customer', liability_acknowledged=True, responsible_authority=True, responsible_accuracy=True,
-            participants=[dict(first_name='Alex',last_name='Customer',age=8,gender='Gender Neutral')])
+            participants=[dict(first_name='Alex',last_name='Customer',age=8,gender='Gender Neutral',allergy_status='no',allergy_consent=True)])
         self.assertEqual(self.admin.post('/kiosk/submit',json=data).status_code,400)
         with patch.object(main, 'RESEND_API_KEY', 'synthetic-test-key'), patch.object(main.resend.Emails,'send',return_value={}) as send:
             response = self.admin.post('/kiosk/submit',json=data,headers={'X-CSRF-Token':item.csrf})

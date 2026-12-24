@@ -1,0 +1,9 @@
+{% macro allergy_flag(person) -%}
+{% if person.allergy_status == 'yes' %}
+<span class="allergy-flag allergy-warning">⚠ Allergy declared: {{ person.first_name }} {{ person.last_name }} — {{ person.allergy_details or 'Details not recorded; ask before painting' }}</span>
+{% elif person.allergy_status == 'no' %}
+<span class="allergy-flag allergy-none">No known allergies declared</span>
+{% else %}
+<span class="allergy-flag allergy-unrecorded">Allergy status not recorded — ask before painting</span>
+{% endif %}
+{%- endmacro %}

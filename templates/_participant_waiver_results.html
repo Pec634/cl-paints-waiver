@@ -1,3 +1,4 @@
+{% from '_allergy_flag.html' import allergy_flag %}
 {% from '_participant_photo_button.html' import photo_button with context %}
 {% from '_participant_waiver_actions.html' import waiver_actions %}
 <div class="client-action-row">
@@ -37,7 +38,7 @@
             <dd>
                 {% for person in match.participants %}
                 <div>
-                    {{ person.first_name }} {{ person.last_name }}
+                    {{ person.first_name }} {{ person.last_name }} {{ allergy_flag(person) }}
                     {% if can_manage %}{{ photo_button(person, true) }}{% endif %}
                 </div>
                 {% else %}
@@ -46,7 +47,7 @@
             </dd>
             {% if match.transferred_participants %}
             <dt>Members transferred to this waiver</dt>
-            <dd>{% for person in match.transferred_participants %}{{ person.first_name }} {{ person.last_name }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+            <dd>{% for person in match.transferred_participants %}{{ person.first_name }} {{ person.last_name }} {{ allergy_flag(person) }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
             {% endif %}
         </dl>
         <div class="client-action-row">{{ waiver_actions(waiver, can_manage) }}</div>
@@ -71,7 +72,7 @@
             <dd>{{ values.expiry_date }}</dd>
             {% endif %}
             <dt>Participants</dt>
-            <dd class="client-message">{{ values.get('participants') or 'Not recorded' }}</dd>
+            <dd class="client-message">{{ values.get('participants') or 'Not recorded' }}<br><span class="allergy-flag allergy-unrecorded">Allergy status not recorded — ask before painting</span></dd>
         </dl>
         <div class="client-action-row">
             <a class="btn small" href="{{ url_for('admin_legacy_waivers', record=legacy.id) }}">View legacy waiver</a>

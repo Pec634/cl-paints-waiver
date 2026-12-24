@@ -205,6 +205,11 @@ class Participant(db.Model):
     last_name = db.Column(db.String(100), nullable=False)
     age = db.Column(db.Integer, nullable=False)
     gender = db.Column(db.String(30), nullable=False)
+    # Null means not disclosed (including older waivers), never "no allergy".
+    allergy_status = db.Column(db.String(3), nullable=True)
+    allergy_details = db.Column(db.String(250), nullable=True)
+    allergy_consent_version = db.Column(db.String(30), nullable=True)
+
 
     waiver = db.relationship(
         "Waiver",
@@ -817,6 +822,48 @@ def waiver_event(event_id):
 
     return render_template('waiver.html', current_event=event, responsible_account=get_current_client())
 
+SOCIAL_WAIVER_NAME = 'Social Media'
+
+
+@app.get('/waiver/social-media')
+def social_media_waiver():
+    response = app.make_response(render_template(
+        'waiver.html', social_waiver=True, social_waiver_name=SOCIAL_WAIVER_NAME,
+        responsible_account=get_current_client(),
+        client_csrf=session.setdefault('social_waiver_csrf', secrets.token_urlsafe(32))))
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@app.post('/api/waivers/social-media')
+def create_social_media_waiver():
+    token = session.get('social_waiver_csrf')
+    if not token or not secrets.compare_digest(token, request.headers.get('X-CSRF-Token', '')):
+        return jsonify(success=False, error='Please reopen the waiver form and try again.'), 400
+    return save_waiver(request.get_json(silent=True), None, account=get_current_client(), social_waiver=True)
+
+
+def social_waiver_link():
+    return get_business_settings()['public_app_url'].rstrip('/') + url_for('social_media_waiver')
+
+
+@app.get('/admin/events/social-media/waiver/qr')
+@admin_required
+def admin_social_waiver_qr():
+    return event_printable_qr('social_media_waiver', 'social-media-waiver.svg',
+                              origin=get_business_settings()['public_app_url'])
+
+
+@app.get('/admin/events/social-media/waiver/qr.png')
+@admin_required
+def admin_social_waiver_png():
+    import qrcode
+    output = BytesIO()
+    qrcode.make(social_waiver_link()).save(output, format='PNG')
+    output.seek(0)
+    return send_file(output, mimetype='image/png', download_name='social-media-waiver.png')
+
+
 def saved_event_moodboard_images(event_id):
     return MoodboardImage.query.join(EventMoodboardImage).filter(
         EventMoodboardImage.event_id == event_id, MoodboardImage.active.is_(True)
@@ -882,7 +929,8 @@ def event_printables():
             ))
         if allowed('loyalty.printable') and app.extensions['kiosk_public_event'](event) and db.session.get(loyalty_models[0], event.id):
             tools.append(('Loyalty sign', url_for('loyalty.printable', event_id=event.id)))
-    return render_template('admin_event_printables.html', events=events, event=event, archived=archived, tools=tools)
+    return render_template('admin_event_printables.html', events=events, event=event, archived=archived, tools=tools,
+                           social_waiver_url=social_waiver_link() if allowed('admin_social_waiver_qr') else None)
 
 
 @app.get('/admin/events/<int:event_id>/waiver/print')
@@ -1297,7 +1345,7 @@ def create_waiver(event_id=None):
     return save_waiver(request.get_json(), current_event, account=account)
 
 
-def save_waiver(data, current_event, *, account=None, till_reference=None):
+def save_waiver(data, current_event, *, account=None, till_reference=None, social_waiver=False):
     if not isinstance(data, dict) or not data:
         return jsonify({
             "success": False,
@@ -1332,7 +1380,7 @@ def save_waiver(data, current_event, *, account=None, till_reference=None):
             "success": False,
             "error": "Please enter a valid email address."
         }), 400
-    if till_reference:
+    if till_reference or social_waiver:
         try:
             email = validate_email(email, check_deliverability=False).normalized
         except EmailNotValidError:
@@ -1359,7 +1407,19 @@ def save_waiver(data, current_event, *, account=None, till_reference=None):
         gender = person.get('gender')
         if gender not in ('Male', 'Female', 'Gender Neutral'):
             return jsonify(success=False, error='Invalid participant gender.'), 400
-        people.append(dict(first_name=first_name.strip(), last_name=last_name.strip(), age=age, gender=gender))
+        allergy = person.get('allergy_status')
+        if allergy not in ('yes', 'no'):
+            return jsonify(success=False, error='Declare an allergy or select No known allergies for every participant.'), 400
+        if allergy in ('yes', 'no') and person.get('allergy_consent') is not True:
+            return jsonify(success=False, error='Confirm consent to record the allergy answer. If you do not wish to record it online, speak to staff privately.'), 400
+        details = person.get('allergy_details')
+        if allergy == 'yes' and (not isinstance(details, str) or not 1 <= len(details.strip()) <= 250):
+            return jsonify(success=False, error='Enter the declared allergy (up to 250 characters), or speak to staff privately before submitting.'), 400
+        disclosed = allergy in ('yes', 'no')
+        people.append(dict(first_name=first_name.strip(), last_name=last_name.strip(), age=age, gender=gender,
+                           allergy_status=allergy if disclosed else None,
+                           allergy_details=details.strip() if allergy == 'yes' else None,
+                           allergy_consent_version='2026-12-24-v2' if disclosed else None))
 
     acknowledgements = ('liability_acknowledged', 'responsible_authority', 'responsible_accuracy')
     if any(data.get(key) is not True for key in acknowledgements):
@@ -1386,7 +1446,7 @@ def save_waiver(data, current_event, *, account=None, till_reference=None):
             customer = Customer(customer_number=generate_customer_number(), first_name=adult['responsible_first_name'],
                                 last_name=adult['responsible_last_name'], email=email, email_verified=False)
             db.session.add(customer)
-        event_name = current_event.name if current_event else ('Till waiver' if till_reference else 'Account waiver')
+        event_name = SOCIAL_WAIVER_NAME if social_waiver else (current_event.name if current_event else ('Till waiver' if till_reference else 'Account waiver'))
         waiver = Waiver(
             customer=customer,
             waiver_reference=reference,
@@ -1426,6 +1486,8 @@ def waiver_success(waiver, *, from_till, deliver=True):
     participant_names = ', '.join(f'{person.first_name} {person.last_name}' for person in waiver.participants)
     confirmation_subject = f'CL Paints Waiver Confirmation - {waiver.public_reference}'
 
+    social_visit_note = ('\nBring this reference to future public events. Tell staff about any changes to the participants, their health or allergies, or consent before being painted.\n'
+                         if waiver.event_name == SOCIAL_WAIVER_NAME and waiver.event_id is None and waiver.event_date is None else '')
     confirmation_body = f"""
 Hello {waiver.responsible_first_name},
 
@@ -1440,7 +1502,7 @@ Valid Until: {waiver.expiry_date.strftime('%d/%m/%Y')}
 This waiver remains valid for 12 months from the date completed, subject to the information provided remaining accurate.
 
 Please keep this email for your records.
-
+{social_visit_note}
 CL Paints
 Bringing colour to life, one face at a time!
 www.clpaints.com
@@ -3331,6 +3393,7 @@ def admin_events():
         current_event=current_event, archived_view=archived_view,
         loyalty_event=loyalty_event, loyalty_code=loyalty_code,
         moodboard_event=moodboard_event, waiver_qr_event=waiver_qr_event,
+        social_waiver_url=social_waiver_link() if app.extensions['pos_access'].allowed('admin_social_waiver_qr') else None,
         booking_choices=booking_choices, event_finances=event_finances, event_cashup_urls=event_cashup_urls,
         client_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
         **moodboard_history_context,
@@ -3501,12 +3564,35 @@ def admin_delete_event(event_id):
 @admin_required
 def admin_waiver_detail(waiver_id):
     waiver = db.get_or_404(Waiver, waiver_id)
-    return render_template(
+    response = app.make_response(render_template(
         "admin_waiver_detail.html",
         waiver=waiver,
         waiver_status=waiver.current_status,
         waiver_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
-    )
+    ))
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@app.post('/admin/waivers/<int:waiver_id>/participant/<int:participant_id>/clear-allergy')
+@admin_required
+def admin_clear_participant_allergy(waiver_id, participant_id):
+    # Restrict withdrawal handling to the owner/admin, who verifies the requester's identity.
+    if session.get('pos_staff_id') or not session.get('admin_authenticated'):
+        abort(403)
+    token = session.get('client_csrf')
+    if not token or not secrets.compare_digest(token, request.form.get('csrf_token', '')):
+        abort(400)
+    if request.form.get('confirmed') != 'yes':
+        abort(400)
+    person = Participant.query.filter_by(id=participant_id, waiver_id=waiver_id).first_or_404()
+    person.allergy_status = None
+    person.allergy_details = None
+    person.allergy_consent_version = None
+    db.session.commit()
+    flash('Recorded allergy answer removed. Staff will now need to check with the participant.', 'success')
+    return redirect(url_for('admin_waiver_detail', waiver_id=waiver_id))
+
 
 import rewards as rewards_module
 with app.app_context():
@@ -3900,6 +3986,15 @@ def migrate_pos_product_archive():
             connection.exec_driver_sql('ALTER TABLE pos_product ADD COLUMN archived_at TIMESTAMP')
 
 
+def migrate_participant_allergy():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        columns = {column['name'] for column in inspect(connection).get_columns('participant')}
+        for field, sql_type in (('allergy_status', 'VARCHAR(3)'), ('allergy_details', 'VARCHAR(250)'), ('allergy_consent_version', 'VARCHAR(30)')):
+            if field not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE participant ADD COLUMN {field} {sql_type}')
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
@@ -3914,6 +4009,7 @@ register_migrations(app, db, (
     ('0009_pos_variation_stock', migrate_pos_variation_stock),
     ('0010_pos_variation_prices', migrate_pos_variation_prices),
     ('0011_pos_product_archive', migrate_pos_product_archive),
+    ('0012_participant_allergy', migrate_participant_allergy),
 ))
 
 

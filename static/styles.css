@@ -2796,3 +2796,13 @@ label.moodboard-admin-card > div {
 #bookingSourceOther[hidden] {
     display: none;
 }
+
+/* Private staff safety flags. Labels convey meaning independently of colour. */
+.allergy-flag{display:inline-block;font-size:.85rem;font-weight:700;border:1px solid transparent;border-radius:6px;padding:4px 7px;margin:3px 0;line-height:1.4;white-space:normal}
+.allergy-flag.allergy-warning{background:#fde4e8;color:#92152d;border-color:#d53b55}
+.allergy-flag.allergy-unrecorded{background:#fff3d6;color:#744400;border-color:#e5ba62}
+.allergy-flag.allergy-none{background:#f3f5f8;color:#43516c;border-color:#d8e1f0;font-weight:500}
+
+.allergy-alert-box{display:block;background:#fde4e8;color:#92152d;border:2px solid #d53b55;border-radius:8px;padding:12px;margin:6px 0;overflow-wrap:anywhere}
+.allergy-alert-box ul{padding-left:20px;margin:6px 0 0}
+.allergy-alert-box li{margin:3px 0}
