@@ -56,12 +56,14 @@
     </select></label>
     <fieldset><legend>Notes and coins moved</legend>
       <p>Enter each quantity and tick it once you’ve moved it. Only ticked denominations are saved.</p>
-      <div class="pitch-count-grid">{% for pence, label in denominations %}
+      <div class="pitch-count-grid">{% for row in till_float.rows %}
+        {% set pence = row.pence %}{% set label = row.label %}
         {% set denomination_label = ('£' ~ (pence // 100)) if pence >= 100 else label %}
-        <div><label>{{ denomination_label }} quantity
+        <div class="cash-transfer-row" {% if till_float.fresh and till_float.target %}data-counted="{{ row.actual }}" data-target="{{ row.desired }}"{% endif %}><label>{{ denomination_label }} quantity
           <input type="number" name="denom_transfer_{{ pence }}" min="0" max="999999" step="1" value="{{ request.form.get('denom_transfer_' ~ pence, 0) if retry_transfer else suggested_counts.get(pence, 0) }}" inputmode="numeric" data-transfer-pence="{{ pence }}" required>
         </label>
           <label><input type="checkbox" name="transferred_{{ pence }}" value="yes" aria-label="{{ denomination_label }} moved" {% if retry_transfer and request.form.get('transferred_' ~ pence) == 'yes' %}checked{% endif %}> Moved</label>
+          <output data-transfer-remaining aria-live="polite"></output>
         </div>
       {% endfor %}</div>
       <p>Confirmed transfer total <output data-transfer-total aria-live="polite">&pound;0.00</output></p>
@@ -95,6 +97,9 @@
 .pitch-count-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:12px}.pitch-count-grid input{width:100%;box-sizing:border-box}.pitch-count-summary{padding:12px;background:#f3f6f3;border:1px solid var(--border);border-radius:8px}.pitch-fee-panel fieldset{min-width:0;margin:12px 0}.pitch-fee-panel [hidden]{display:none!important}
 .cash-history-scroll{max-height:60vh;max-height:60dvh;overflow-y:auto;scrollbar-gutter:stable;padding:4px 12px 4px 4px;margin:12px 0;overflow-wrap:anywhere}
 .cash-history-scroll:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.cash-transfer-row{background:#fff;border:1px solid var(--border);border-radius:8px;padding:.6rem;min-width:0}
+.cash-transfer-row[data-transfer-state=complete]{background:#e7f5ec;border-color:#65a37b;color:#16472a}
+.cash-transfer-row output{display:block;font-weight:600;font-size:.9rem}
 </style>
 <script src="{{ url_for('static', filename='pitch-fee.js') }}" defer></script>
 <script src="{{ url_for('static', filename='cash-transfer-count.js') }}" defer></script>

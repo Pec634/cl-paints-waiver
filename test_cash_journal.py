@@ -251,12 +251,30 @@ class CashJournalTest(unittest.TestCase):
         dashboard = self.admin.get('/admin/dashboard').data
         self.assertNotIn(b'Record Safe to Till movement', dashboard)
         self.assertIn(b'Record Till to Safe movement', dashboard)
-        self.move(action='denomination_transfer', source='till', denom_transfer_1000='2', transferred_1000='yes')
+        if browsers.EDGE.is_file():
+            form_page = self.admin.get(self.path, query_string={'direction': 'till', 'pence': 1000})
+            self.browser(form_page.data, '''
+                const form = document.querySelector('[data-counted-transfer]');
+                const quantity = form.elements.denom_transfer_1000;
+                const row = quantity.closest('.cash-transfer-row');
+                const remaining = row.querySelector('[data-transfer-remaining]');
+                assert(remaining.textContent === '2 left to move Till to Safe', 'the full surplus should be shown');
+                form.elements.transferred_1000.click();
+                assert(row.dataset.transferState === 'complete', 'a fully ticked denomination should turn green');
+                quantity.value = '1';
+                quantity.dispatchEvent(new Event('input', {bubbles:true}));
+                assert(row.dataset.transferState === 'pending' && remaining.textContent === '1 left to move Till to Safe', 'editing the quantity should update the amount left');
+            ''')
+        self.move(action='denomination_transfer', source='till', denom_transfer_1000='1', transferred_1000='yes')
+        self.assertIn(b'Record Till to Safe movement', self.admin.get('/admin/dashboard').data)
+        remainder = self.admin.get(self.path, query_string={'direction': 'till', 'pence': 1000})
+        self.assertIn(b'name="denom_transfer_1000" min="0" max="999999" step="1" value="1"', remainder.data)
+        self.move(action='denomination_transfer', source='till', denom_transfer_1000='1', transferred_1000='yes')
         self.assertNotIn(b'Cash needs attention', self.admin.get('/admin/dashboard').data)
         page = self.admin.get(self.path).get_data(as_text=True)
         self.assertIn('Transferred notes and coins', page)
         self.assertIn('1 × £20', page)
-        self.assertIn('2 × £10', page)
+        self.assertEqual(page.count('1 × £10'), 2)
         state = main.app.extensions['cash_journal_position']()
         self.assertEqual((state['till'], state['safe']), (Decimal('20'), Decimal('100')))
 
