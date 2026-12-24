@@ -86,6 +86,8 @@
   const money = pence => `£${(pence / 100).toFixed(2)}`;
   const quantityWarning = get('pos-participant-quantity-warning');
   const parsePrice = value => /^\d+(\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 99999 ? Math.round(Number(value) * 100) : null;
+  const variationPrice = (button, prices, variation) =>
+    parsePrice(Object.hasOwn(prices, variation) ? prices[variation] : button.dataset.productPrice);
   function updateSaleOptions() {
     const selectedEvent = get('pos-trading-event');
     const recipients = document.querySelectorAll('input[name=loyalty_participant_id]:checked').length;
@@ -172,7 +174,8 @@
     if (Number(person?.points) !== 3) return 0;
     const line = items.find(item => {
       const product = products.find(button => Number(button.dataset.productId) === item.product_id);
-      return product?.dataset.loyaltyReward === 'true' && parsePrice(product.dataset.productPrice) === item.pence;
+      return product?.dataset.loyaltyReward === 'true' &&
+        variationPrice(product, JSON.parse(product.dataset.variationPrices || '{}'), item.variation) === item.pence;
     });
     return line?.pence || 0;
   }
@@ -201,6 +204,7 @@
     get('pos-error').textContent = '';
     render();
     if (get('pos-library-status')) get('pos-library-status').textContent = `${item.name} added to basket.`;
+    return true;
   }
   function render() {
     get('pos-basket').replaceChildren();
@@ -288,7 +292,8 @@
     document.querySelectorAll('[data-product-id]').forEach(button => {
       const count = items.filter(item => item.product_id === Number(button.dataset.productId)).reduce((sum,item) => sum + item.quantity, 0);
       button.dataset.basketQuantity = String(count);
-      button.setAttribute('aria-label', `${button.dataset.productName}, £${button.dataset.productPrice}${count ? `, ${count} in basket` : ''}`);
+      const priceLabel = button.dataset.variationPrices && button.dataset.variationPrices !== '{}' ? 'See variation prices' : `£${button.dataset.productPrice}`;
+      button.setAttribute('aria-label', `${button.dataset.productName}, ${priceLabel}${count ? `, ${count} in basket` : ''}`);
     });
     document.dispatchEvent(new CustomEvent('pos-basket-updated', {detail:{waiver:waiver?.label || ''}}));
     for (const control of get('pos-checkout').elements) {
@@ -453,6 +458,10 @@
     const variations = [...new Set(form.elements.variations.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean))];
     const stored = form.elements.variation_colours;
     const colours = new Map(Object.entries(JSON.parse(stored.value)));
+    const stockField = form.elements.variation_stock;
+    const stocks = new Map(Object.entries(JSON.parse(stockField.value)));
+    const priceField = form.elements.variation_prices;
+    const prices = new Map(Object.entries(JSON.parse(priceField.value)));
     const rows = variations.slice(0, 50).map(name => {
       const row = document.createElement('div');
       const label = document.createElement('label');
@@ -470,6 +479,41 @@
       label.append(select);
       row.append(label);
       addColourPalette(select, label.firstChild.textContent);
+      const stockLabel = document.createElement('label');
+      stockLabel.textContent = `Stock on hand for ${name}`;
+      const stock = document.createElement('input');
+      stock.type = 'number';
+      stock.min = '0';
+      stock.max = '9999999';
+      stock.step = '1';
+      stock.placeholder = 'Uses shared stock';
+      stock.value = stocks.get(name) ?? '';
+      stock.addEventListener('input', () => {
+        if (!stock.validity.valid) return;
+        if (stock.value === '') stocks.delete(name);
+        else stocks.set(name, Number(stock.value));
+        stockField.value = JSON.stringify(Object.fromEntries(stocks));
+      });
+      stockLabel.append(stock);
+      row.append(stockLabel);
+      const priceLabel = document.createElement('label');
+      priceLabel.textContent = `Price for ${name} (£)`;
+      const price = document.createElement('input');
+      price.type = 'number';
+      price.min = '0.01';
+      price.max = '99999';
+      price.step = '0.01';
+      price.inputMode = 'decimal';
+      price.placeholder = 'Uses item price';
+      price.value = prices.get(name) ?? '';
+      price.addEventListener('input', () => {
+        if (!price.validity.valid) return;
+        if (price.value === '') prices.delete(name);
+        else prices.set(name, Number(price.value).toFixed(2));
+        priceField.value = JSON.stringify(Object.fromEntries(prices));
+      });
+      priceLabel.append(price);
+      row.append(priceLabel);
       return row;
     });
     container.replaceChildren(...rows);
@@ -733,6 +777,7 @@
   }
   const picker = get('pos-variation-picker');
   const variationGrid = get('pos-variation-grid');
+  const variationBasketStatus = get('pos-variation-basket-status');
   const editVariationColours = get('pos-variation-edit-colours');
   const saveVariationColours = get('pos-variation-save-colours');
   const variationColourStatus = get('pos-variation-colour-status');
@@ -766,7 +811,10 @@
       return;
     }
     get('pos-variation-title').textContent = item.name;
+    variationBasketStatus.textContent = '';
     const variations = JSON.parse(button.dataset.variations);
+    const prices = JSON.parse(button.dataset.variationPrices || '{}');
+    const showPrices = Object.keys(prices).length > 0;
     const editor = variationColourEditors.get(button.dataset.productId);
     function colourChanges() {
       const queued = pendingEdits.get(button.dataset.productId);
@@ -783,13 +831,29 @@
       }
       const queued = editing ? pendingEdits.get(button.dataset.productId) : null;
       const colours = JSON.parse(queued?.variation_colours || button.dataset.variationColours);
+      const stocks = JSON.parse(button.dataset.variationStock || '{}');
       const itemColour = queued?.tile_colour ?? button.closest('.pos-product-entry').style.getPropertyValue('--pos-tile-colour');
       variationGrid.replaceChildren(...variations.map(variation => {
         const choice = document.createElement('button');
         choice.type = 'button';
-        choice.disabled = variationSaving;
+        const stock = Object.hasOwn(stocks, variation) ? stocks[variation] : Number(button.dataset.sharedStock || NaN);
+        choice.disabled = variationSaving || (!editing && stock === 0);
         choice.className = 'pos-variation-tile';
-        choice.textContent = variation;
+        const name = document.createElement('strong');
+        name.textContent = variation;
+        choice.append(name);
+        const pence = variationPrice(button, prices, variation);
+        if (!editing && showPrices) {
+          const price = document.createElement('span');
+          price.className = 'pos-variation-price';
+          price.textContent = money(pence);
+          choice.append(price);
+        }
+        if (!editing && Object.hasOwn(stocks, variation)) {
+          const availability = document.createElement('small');
+          availability.textContent = stock === 0 ? 'Out of stock' : `${stock} left`;
+          choice.append(availability);
+        }
         const colour = (Object.hasOwn(colours, variation) && colours[variation]) || itemColour;
         choice.style.setProperty('--pos-tile-colour', colour);
         choice.style.setProperty('--pos-tile-text', tileColourText(colour));
@@ -807,8 +871,14 @@
             openColourDialog(select, `Tile colour for ${variation}`);
             return;
           }
-          if (!button.disabled) addItem({...item, name: `${item.name} · ${variation}`, variation});
-          picker.close();
+          if (button.disabled || pence === null) return;
+          if (addItem({...item, name: `${item.name} · ${variation}`, variation, pence})) {
+            const quantity = items.filter(line => line.product_id === item.product_id && line.variation === variation)
+              .reduce((total, line) => total + line.quantity, 0);
+            variationBasketStatus.textContent = `${variation} added. ${quantity} in basket.`;
+          } else {
+            variationBasketStatus.textContent = get('pos-error').textContent;
+          }
         });
         return choice;
       }));
@@ -860,7 +930,7 @@
     products.forEach(button => {
       const matches = button.dataset.productName.toLowerCase().includes(query) ||
         (query && JSON.parse(button.dataset.variations || '[]').some(name => name.toLowerCase().includes(query)));
-      button.hidden = !matches ||
+      button.hidden = button.dataset.archived === 'true' || !matches ||
         (category && button.dataset.productCategory!==category) || (shortcuts && button.dataset.productShortcut!=='true');
       button.closest('.pos-product-entry').hidden = button.hidden;
     });
@@ -915,9 +985,15 @@
       });
       if (!response.ok || response.redirected) return;
       const stock = await response.json();
+      let archiveChanged = false;
       products.forEach(button => {
         const entry = stock[button.dataset.productId];
-        button.disabled = entry?.available === 0;
+        const archived = Boolean(entry?.archived);
+        if (archived !== (button.dataset.archived === 'true')) archiveChanged = true;
+        button.dataset.archived = String(archived);
+        button.disabled = archived || entry?.available === 0;
+        button.dataset.variationStock = JSON.stringify(entry?.variations || {});
+        button.dataset.sharedStock = entry?.shared ?? '';
         let warning = button.querySelector('.pos-stock-warning');
         if (!warning && entry?.low) {
           warning = document.createElement('span');
@@ -929,6 +1005,7 @@
           warning.textContent = entry?.low ? (entry.available ? `Low stock · ${entry.available} left` : 'Out of stock') : '';
         }
       });
+      if (archiveChanged) filterProducts();
     } catch (_) {
       // Leave the last available stock information in place until the next refresh.
     } finally {

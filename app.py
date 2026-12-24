@@ -3879,6 +3879,27 @@ def migrate_till_event_finish():
             connection.exec_driver_sql('ALTER TABLE event ADD COLUMN finish_time TIME')
 
 
+def migrate_pos_variation_stock():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        if 'variation_stock_json' not in {column['name'] for column in inspect(connection).get_columns('pos_product')}:
+            connection.exec_driver_sql('ALTER TABLE pos_product ADD COLUMN variation_stock_json TEXT')
+
+
+def migrate_pos_variation_prices():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        if 'variation_prices_json' not in {column['name'] for column in inspect(connection).get_columns('pos_product')}:
+            connection.exec_driver_sql('ALTER TABLE pos_product ADD COLUMN variation_prices_json TEXT')
+
+
+def migrate_pos_product_archive():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        if 'archived_at' not in {column['name'] for column in inspect(connection).get_columns('pos_product')}:
+            connection.exec_driver_sql('ALTER TABLE pos_product ADD COLUMN archived_at TIMESTAMP')
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
@@ -3890,6 +3911,9 @@ register_migrations(app, db, (
     ('0008_till_event_finish', migrate_till_event_finish),
     ('0006_event_progress', lambda: EventProgress.__table__.create(db.engine, checkfirst=True)),
     ('0007_painted_count_audit', lambda: EventPaintAdjustment.__table__.create(db.engine, checkfirst=True)),
+    ('0009_pos_variation_stock', migrate_pos_variation_stock),
+    ('0010_pos_variation_prices', migrate_pos_variation_prices),
+    ('0011_pos_product_archive', migrate_pos_product_archive),
 ))
 
 

@@ -93,18 +93,19 @@
       </div>
       <div class="pos-product-grid" data-columns="{{ tile_columns }}" aria-label="Items for sale">
       {% for product in products %}<div class="pos-product-entry"{% if product.tile_colour %} style="--pos-tile-colour:{{ product.tile_colour }}"{% endif %}>
-      <button type="button" class="pos-product" {% if product.stock_quantity == 0 %}disabled{% endif %} {% if product.variations %}aria-haspopup="dialog" data-variations="{{ product.variations|tojson|forceescape }}" data-variation-colours="{{ product.variation_colours|tojson|forceescape }}"{% if pos_manager %} data-variation-save-url="{{ url_for('pos_variation_colours_save', product_id=product.id) }}"{% endif %}{% endif %} data-loyalty-reward="{{ 'true' if product.loyalty_reward else 'false' }}" data-product-id="{{ product.id }}" data-product-category="{{ product.category }}" data-product-shortcut="{{ 'true' if product.shortcut else 'false' }}" data-product-name="{{ product.name }}" data-product-price="{{ '%.2f'|format(product.price) }}"><strong>{% if product.shortcut %}&#9733; {% endif %}{{ product.name }}</strong><span>£{{ '%.2f'|format(product.price) }}</span>{% if product.low_stock %}<span class="pos-stock-warning">{{ 'Out of stock' if product.stock_quantity == 0 else 'Low stock · ' ~ product.stock_quantity ~ ' left' }}</span>{% endif %}</button></div>{% else %}<p>Add your first item below to start using the till library.</p>{% endfor %}
+      <button type="button" class="pos-product" {% if product.available_stock == 0 %}disabled{% endif %} {% if product.variations %}aria-haspopup="dialog" data-variations="{{ product.variations|tojson|forceescape }}" data-shared-stock="{{ product.stock_quantity if product.stock_quantity is not none else '' }}" data-variation-prices="{{ product.variation_prices|tojson|forceescape }}" data-variation-stock="{{ product.variation_stock|tojson|forceescape }}" data-variation-colours="{{ product.variation_colours|tojson|forceescape }}"{% if pos_manager %} data-variation-save-url="{{ url_for('pos_variation_colours_save', product_id=product.id) }}"{% endif %}{% endif %} data-loyalty-reward="{{ 'true' if product.loyalty_reward else 'false' }}" data-product-id="{{ product.id }}" data-product-category="{{ product.category }}" data-product-shortcut="{{ 'true' if product.shortcut else 'false' }}" data-product-name="{{ product.name }}" data-product-price="{{ '%.2f'|format(product.price) }}"><strong>{% if product.shortcut %}&#9733; {% endif %}{{ product.name }}</strong><span>{% if product.variation_prices %}See variation prices{% else %}&pound;{{ '%.2f'|format(product.price) }}{% endif %}</span>{% if product.low_stock %}<span class="pos-stock-warning">{{ 'Out of stock' if product.available_stock == 0 else 'Low stock · ' ~ product.available_stock ~ ' left' }}</span>{% endif %}</button></div>{% else %}<p>Add your first item below to start using the till library.</p>{% endfor %}
       </div>
       <dialog id="pos-variation-picker" class="pos-library-dialog" aria-labelledby="pos-variation-title">
         <header class="pos-library-dialog-heading">
           <h3 id="pos-variation-title"></h3>
-          <button type="button" class="pos-secondary" data-pos-library-close>Cancel</button>
+          <button type="button" class="pos-secondary" data-pos-library-close>Done</button>
         </header>
         {% if pos_manager %}<div class="pos-library-actions">
           <button type="button" class="pos-secondary" id="pos-variation-edit-colours" aria-pressed="false">Edit colours</button>
           <button type="button" id="pos-variation-save-colours" hidden disabled>Save colours</button>
         </div><p id="pos-variation-colour-status" role="status" hidden></p>{% endif %}
         <div class="pos-variation-grid" id="pos-variation-grid"></div>
+        <p id="pos-variation-basket-status" class="pos-variation-basket-status" role="status"></p>
       </dialog>
       {% if pos_manager %}
         <dialog id="pos-colour-dialog" class="pos-library-dialog" aria-labelledby="pos-colour-title">
@@ -132,6 +133,7 @@
         </form>
         <div class="pos-library-actions">
           <button type="button" data-pos-library-open="pos-new-item">Add item</button>
+          <a class="btn pos-secondary" href="{{ url_for('pos_product_history') }}">Product history</a>
           {% if products %}<button type="button" class="pos-secondary" data-pos-library-open="pos-tile-order">Rearrange tiles</button>{% endif %}
         </div>
         <p id="pos-order-saved" role="status"></p>
@@ -196,7 +198,7 @@
                     {% include '_pos_item_editor.html' %}
                     <form method="post" action="{{ url_for('pos_library_delete', product_id=product.id) }}">
                       <input type="hidden" name="csrf_token" value="{{ session.client_csrf }}">
-                      <button class="pos-secondary" aria-label="Remove {{ product.name }} from library">Remove</button>
+                      <button class="pos-secondary" aria-label="Archive {{ product.name }}">Archive</button>
                     </form>
                   </div></td>
                 </tr>

@@ -165,6 +165,9 @@ def define_product_model(db):
         shortcut = db.Column(db.Boolean, nullable=False, default=False)
         variations_text = db.Column(db.Text)
         variation_colours_json = db.Column(db.Text)
+        variation_stock_json = db.Column(db.Text)
+        variation_prices_json = db.Column(db.Text)
+        archived_at = db.Column(db.DateTime)
         tile_colour = db.Column(db.String(7))
         tile_position = db.Column(db.Integer)
         stock_quantity = db.Column(db.Integer)
@@ -180,8 +183,31 @@ def define_product_model(db):
             return json.loads(self.variation_colours_json or '{}')
 
         @property
+        def variation_stock(self):
+            return json.loads(self.variation_stock_json or '{}')
+
+        @property
+        def variation_prices(self):
+            return json.loads(self.variation_prices_json or '{}')
+
+        def price_for(self, variation):
+            override = self.variation_prices.get(variation)
+            return Decimal(override) if override is not None else self.price
+
+        @property
+        def available_stock(self):
+            stocks = self.variation_stock
+            if not stocks or not self.variations:
+                return self.stock_quantity
+            counts = [stocks[name] for name in self.variations if name in stocks]
+            if len(counts) < len(self.variations):
+                counts.append(self.stock_quantity)
+            return sum(counts) if None not in counts else None
+
+        @property
         def low_stock(self):
-            return self.stock_quantity is not None and self.stock_quantity <= (self.stock_warning or 0)
+            available = self.available_stock
+            return available is not None and available <= (self.stock_warning or 0)
 
     class PosCategory(db.Model):
         name = db.Column(db.String(60), primary_key=True)
@@ -348,6 +374,14 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 loyalty.award(sale)
         else:
             for identity, quantity in json.loads(sale.reserved_stock_json or '{}').items():
+                if identity.startswith('['):
+                    product_id, variation = json.loads(identity)
+                    product = Product.query.filter_by(id=product_id).populate_existing().with_for_update().first()
+                    if product and variation in product.variation_stock:
+                        stock = product.variation_stock
+                        stock[variation] += quantity
+                        save_variation_stock(product, stock)
+                    continue
                 Product.query.filter_by(id=int(identity)).update(
                     {Product.stock_quantity: Product.stock_quantity + quantity}, synchronize_session=False)
             if loyalty:
@@ -633,7 +667,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             event_progress_url=url_for('pos_event_progress') if 'event_progress' in app.extensions else None,
             event_timers=till_timing(till_events, day), timer_day=day,
             pending_loyalty_reviews=ledger.Refund.query.filter_by(loyalty_review_status='Needs review').order_by(ledger.Refund.id.desc()).limit(50).all() if ledger else [],
-            products=Product.query.order_by(Product.tile_position.is_(None), Product.tile_position,
+            products=Product.query.filter_by(archived_at=None).order_by(Product.tile_position.is_(None), Product.tile_position,
                 Product.name, Product.id).all(),
             product_categories=sorted({'General'} | {row.name for row in Product.Category.query.all()} |
                 {row[0] for row in db.session.query(Product.category).distinct().all()}, key=str.casefold),
@@ -648,6 +682,21 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     def till_timing(events, today):
         lookup = app.extensions.get('event_till_timers')
         return lookup(events, today) if lookup else dict(trading={}, bookings=[])
+
+    @app.get('/admin/pos/product-history')
+    @admin_required
+    def pos_product_history():
+        if access:
+            access.require_manager()
+        from pos_product_history import product_history
+        selected = request.args.get('product', '')
+        month = request.args.get('month', '')
+        page = max(1, request.args.get('page', 1, type=int))
+        recorded_at = func.coalesce(Sale.paid_at, Sale.created_at)
+        sales = db.session.query(recorded_at, Sale.items_json).filter(
+            Sale.status == 'Paid', ~Sale.booking_extension.has()).order_by(recorded_at.desc(), Sale.id.desc()).yield_per(200)
+        report = product_history(Product.query.all(), sales, selected, month, page)
+        return render_template('admin_pos_product_history.html', **report, selected=selected, month=month, page=page)
 
     @app.get('/admin/pos/event-timing')
     @admin_required
@@ -680,7 +729,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             return jsonify(error='Choose two or three columns.'), 400
         if len(raw_ids) != len(ids) or len(set(ids)) != len(ids):
             return jsonify(error='The tile order is invalid.'), 400
-        products = {product.id: product for product in Product.query.order_by(Product.id).with_for_update().all()}
+        products = {product.id: product for product in Product.query.filter_by(archived_at=None)
+            .order_by(Product.id).with_for_update().all()}
         if not ids or set(ids) != products.keys():
             db.session.rollback()
             return jsonify(error='The library changed. Reopen the till page before rearranging tiles.'), 409
@@ -698,8 +748,10 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     @app.get('/admin/pos/stock')
     @admin_required
     def pos_stock():
-        return jsonify({product.id: {'available': product.stock_quantity, 'low': product.low_stock}
-            for product in Product.query.filter(Product.stock_quantity.isnot(None)).all()})
+        return jsonify({product.id: {'available': product.available_stock, 'low': product.low_stock,
+            'variations': product.variation_stock, 'shared': product.stock_quantity, 'archived': product.archived_at is not None}
+            for product in Product.query.filter(db.or_(Product.stock_quantity.isnot(None),
+                Product.variation_stock_json.isnot(None), Product.archived_at.isnot(None))).all()})
 
     @app.get('/admin/pos/cash-export')
     @admin_required
@@ -732,22 +784,44 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 db.session.rollback()
         return redirect(url_for('pos_home', manage=1, _anchor='pos-library'))
 
+    def save_variation_stock(product, stock):
+        updated = Product.query.filter_by(id=product.id, variation_stock_json=product.variation_stock_json).update(
+            {Product.variation_stock_json: json.dumps(stock) if stock else None}, synchronize_session=False)
+        if not updated:
+            raise ValueError('Variation stock changed. Check the latest quantities and try again.')
+        db.session.expire(product, ['variation_stock_json'])
+
     def take_stock(items):
         quantities = {}
         for item in items:
             identity = item.get('product_id')
             if identity:
-                quantities[identity] = quantities.get(identity, 0) + item['quantity']
+                counts = quantities.setdefault(identity, {})
+                variation = item.get('variation', '')
+                counts[variation] = counts.get(variation, 0) + item['quantity']
         reserved = {}
-        for identity, quantity in sorted(quantities.items()):
-            updated = Product.query.filter(Product.id == identity, Product.stock_quantity >= quantity).update(
-                {Product.stock_quantity: Product.stock_quantity - quantity}, synchronize_session=False)
-            if updated:
-                reserved[identity] = quantity
-            else:
-                available = db.session.query(Product.stock_quantity).filter_by(id=identity).first()
-                if available and available[0] is not None:
+        for identity, counts in sorted(quantities.items()):
+            product = Product.query.filter_by(id=identity).populate_existing().with_for_update().first()
+            if product is None:
+                raise ValueError('An item is no longer in the library.')
+            stock = product.variation_stock
+            allocated = counts.keys() & stock.keys()
+            for variation in allocated:
+                quantity = counts[variation]
+                if stock[variation] < quantity:
+                    raise ValueError(f'Insufficient stock for {product.name} · {variation}.')
+                stock[variation] -= quantity
+                reserved[json.dumps([identity, variation])] = quantity
+            quantity = sum(counts[name] for name in counts.keys() - allocated)
+            if quantity and product.stock_quantity is not None:
+                updated = Product.query.filter(Product.id == identity, Product.stock_quantity >= quantity,
+                    Product.variation_stock_json == product.variation_stock_json).update(
+                    {Product.stock_quantity: Product.stock_quantity - quantity}, synchronize_session=False)
+                if not updated:
                     raise ValueError('Insufficient stock for an item in this basket. Check the library and adjust the quantity.')
+                reserved[identity] = quantity
+            if allocated:
+                save_variation_stock(product, stock)
         return reserved
 
     def valid_tile_colour(colour):
@@ -767,7 +841,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if not isinstance(changes, dict) or not changes or any(
                 colour is not None and not valid_tile_colour(colour) for colour in changes.values()):
             return jsonify(error='Choose valid variation colours.'), 400
-        product = Product.query.filter_by(id=product_id).with_for_update().first_or_404()
+        product = Product.query.filter_by(id=product_id, archived_at=None).with_for_update().first_or_404()
         if not changes.keys() <= set(product.variations):
             db.session.rollback()
             return jsonify(error='The variations changed. Reopen the till before saving colours.'), 409
@@ -803,6 +877,30 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             if not isinstance(colours, dict) or any(not valid_tile_colour(value) for value in colours.values()):
                 raise ValueError('Choose a valid colour for each variation.')
             product.variation_colours_json = json.dumps({name: colours[name] for name in options if name in colours})
+            prices = json.loads(fields['variation_prices']) if 'variation_prices' in fields else product.variation_prices
+            if not isinstance(prices, dict) or any(not isinstance(price, str) for price in prices.values()):
+                raise ValueError('Enter a valid price for each variation, or leave it blank to use the item price.')
+            checked_prices = {}
+            for name in options:
+                if name in prices:
+                    parsed, _ = parse_items(json.dumps([dict(name=name, quantity=1, price=prices[name])]))
+                    checked_prices[name] = parsed[0]['price']
+            product.variation_prices_json = json.dumps(checked_prices) if checked_prices else None
+            current_stock = product.variation_stock
+            stock = json.loads(fields['variation_stock']) if 'variation_stock' in fields else current_stock
+            if not isinstance(stock, dict) or any(type(value) is not int or not 0 <= value <= 9999999 for value in stock.values()):
+                raise ValueError('Variation stock must be a whole number from 0 to 9,999,999.')
+            original_stock = json.loads(fields.get('original_variation_stock', '{}'))
+            if 'variation_stock' in fields and stock == original_stock:
+                stock = current_stock
+            stock = {name: stock[name] for name in options if name in stock}
+            if stock != current_stock:
+                if product.id is None:
+                    product.variation_stock_json = json.dumps(stock)
+                else:
+                    if 'variation_stock' in fields and original_stock != current_stock:
+                        raise ValueError('Variation stock changed while the library was open. Reload before editing stock.')
+                    save_variation_stock(product, stock)
             for field in ('stock_quantity', 'stock_warning'):
                 raw = fields.get(field, '').strip()
                 if raw and (not raw.isascii() or not raw.isdecimal() or len(raw) > 7):
@@ -820,7 +918,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                     if not updated:
                         raise ValueError('Stock changed while the library was open. Check the latest quantity and try again.')
                     db.session.expire(product, ['stock_quantity'])
-            if product.stock_quantity is None and product.stock_warning is not None:
+            if product.stock_quantity is None and not stock and product.stock_warning is not None:
                 raise ValueError('Enter stock on hand to use a low-stock warning.')
             product.loyalty_reward = fields.get('loyalty_reward') == 'yes'
 
@@ -831,7 +929,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if access:
             access.require_manager()
         product_id = request.form.get('product_id')
-        product = db.get_or_404(Product, product_id) if product_id else Product()
+        product = Product.query.filter_by(id=product_id, archived_at=None).with_for_update().first_or_404() if product_id else Product()
         try:
             update_library_item(product, request.form)
             db.session.add(product)
@@ -863,7 +961,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         except ValueError:
             return jsonify(error='The item changes are invalid.'), 400
 
-        products = Product.query.filter(Product.id.in_(updates)).order_by(Product.id).with_for_update().all()
+        products = Product.query.filter(Product.id.in_(updates), Product.archived_at.is_(None)).order_by(Product.id).with_for_update().all()
         if len(products) != len(updates):
             db.session.rollback()
             return jsonify(error='An edited item has been removed. Discard its changes before saving.'), 409
@@ -883,10 +981,11 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
     def pos_library_delete(product_id):
         check()
         if access: access.require_manager()
-        product = db.get_or_404(Product, product_id)
-        db.session.delete(product)
+        product = Product.query.filter_by(id=product_id).with_for_update().first_or_404()
+        if product.archived_at is None:
+            product.archived_at = datetime.utcnow()
         db.session.commit()
-        flash('Item removed from the library. Existing sales and baskets are unchanged.', 'success')
+        flash('Item archived. You can find it in Product history.', 'success')
         return redirect(url_for('pos_home', manage=1, _anchor='pos-library'))
 
     @app.post('/admin/pos/sales')
@@ -911,17 +1010,20 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 sale_form['loyalty_event_id'] = selected if selected in eligible_ids else ''
             original_total = total
             reward_index = None
+            product_ids = {item['product_id'] for item in items if 'product_id' in item}
+            products = {product.id: product for product in Product.query.filter(
+                Product.id.in_(product_ids), Product.archived_at.is_(None)).order_by(Product.id).with_for_update()}
             for index, item in enumerate(items):
                 if 'product_id' not in item:
                     raise ValueError('Remove the custom item and add a saved item from the till tiles.')
-                product = db.session.get(Product, item['product_id'])
+                product = products.get(item['product_id'])
                 if not product:
                     raise ValueError('A basket item was removed from the library. Remove it from the basket to continue.')
                 variation = item.get('variation')
                 if (product.variations or variation) and variation not in product.variations:
                     raise ValueError('Choose a saved variation for this item.')
                 expected_name = f'{product.name} · {variation}' if variation else product.name
-                if Decimal(item['price']) != product.price or item['name'] != expected_name:
+                if Decimal(item['price']) != product.price_for(variation) or item['name'] != expected_name:
                     raise ValueError('A basket item differs from its saved details. Remove it and add it again from the library.')
                 if product.loyalty_reward and reward_index is None:
                     reward_index = index

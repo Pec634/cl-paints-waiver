@@ -1,0 +1,33 @@
+.product-month-chart {
+    display: flex;
+    gap: .5rem;
+    margin: 1rem 0;
+    padding: .5rem;
+    overflow-x: auto;
+    list-style: none;
+}
+.product-month-chart li { flex: 0 0 4.8rem; }
+.product-month-chart a {
+    display: grid;
+    gap: .2rem;
+    padding: .25rem;
+    text-align: center;
+    border-radius: .35rem;
+}
+.product-month-chart a[aria-current], .product-month-chart a:hover { background: #f6eaf1; }
+.product-bar-track { position: relative; height: 8rem; border-bottom: 1px solid #987b91; }
+.product-bar-track span {
+    position: absolute;
+    inset: auto 15% 0;
+    height: var(--bar-height);
+    background: #872057;
+    border-radius: .25rem .25rem 0 0;
+}
+.product-history-table { overflow-x: auto; }
+.product-history-table table { width: 100%; border-collapse: collapse; }
+.product-history-table :is(th, td) {
+    text-align: left;
+    padding: .6rem;
+    border-bottom: 1px solid var(--border, #ddd3dc);
+}
+.product-history-table ul { margin: 0; padding-left: 1rem; }

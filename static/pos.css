@@ -277,7 +277,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .5rem;
 }
-.pos-variation-grid { margin-top: .75rem; }
+.pos-variation-grid { margin-top: .75rem; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
 .pos-colour-palette { display: flex; flex-wrap: wrap; gap: .25rem; min-width: 7.5rem; }
 #pos-colour-dialog { width: min(27rem, calc(100vw - 1.5rem)); }
 .pos-colour-wheel {
@@ -345,12 +345,25 @@
   font-size: .85rem;
 }
 .pos-main .pos-variation-tile {
+  display: grid;
+  place-content: center;
+  gap: .35rem;
+  min-height: 6.75rem;
   margin: 0;
+  padding: 1rem;
   background: var(--pos-tile-colour, var(--soft));
   color: var(--pos-tile-text, var(--text));
   border: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
+.pos-variation-tile strong { font-size: 1.2rem; line-height: 1.25; }
+.pos-variation-tile .pos-variation-price { font-size: 1.15rem; font-weight: 700; }
+.pos-variation-tile small { font-size: .95rem; }
+.pos-main #pos-variation-picker { width: min(52rem, calc(100vw - 1.5rem)); }
+#pos-variation-title { font-size: 1.4rem; overflow-wrap: anywhere; }
+.pos-variation-basket-status { margin: .7rem 0 0; font-weight: 600; }
+.pos-variation-basket-status:empty { margin: 0; }
+.pos-main .pos-item-editor textarea[name=variations] { min-height: 8rem; font-size: 1.1rem; line-height: 1.5; }
 .pos-sale-confirmation { width: min(32rem, calc(100vw - 2rem)); padding: 0; border: 0; border-radius: 1rem; }
 .pos-sale-confirmation::backdrop { background: rgb(30 20 40 / 60%); }
 .pos-sale-confirmation .pos-cash-receipt { margin: 0; }

@@ -106,6 +106,13 @@ class PosLibraryTest(unittest.TestCase):
         class Booking(self.db.Model):
             id = self.db.Column(self.db.Integer, primary_key=True)
             status = self.db.Column(self.db.String(30))
+            public_reference = self.db.Column(self.db.String(40))
+        class PaymentEntry(self.db.Model):
+            id = self.db.Column(self.db.Integer, primary_key=True)
+            booking_id = self.db.Column(self.db.Integer)
+            kind = self.db.Column(self.db.String(20))
+            method = self.db.Column(self.db.String(20))
+            paid_date = self.db.Column(self.db.Date)
         class ClientAccount(self.db.Model):
             id = self.db.Column(self.db.Integer, primary_key=True)
             email = self.db.Column(self.db.String(255), unique=True)
@@ -142,9 +149,10 @@ class PosLibraryTest(unittest.TestCase):
         self.reader = Mock()
         register_refunds(self.app, self.db, self.Sale, self.Refund, self.access.required, self.reader,self.mail)
         pos_operations.register(self.app,self.db,self.operation_models,self.Sale,Waiver,self.access,self.ledger)
-        cash_journal.register(self.app,self.db,self.Movement,self.Cashup,BusinessSetting,self.TillCount,staff_only,Event)
+        cash_journal.register(self.app,self.db,self.Movement,self.Cashup,BusinessSetting,self.TillCount,staff_only,Event,
+            Booking,PaymentEntry)
         daily_handovers.register(self.app,self.db,self.Handover,Booking,lambda booking:[],staff_only,self.Cashup)
-        for endpoint in ('event_day_dashboard','connecteam_rota'):
+        for endpoint in ('event_day_dashboard','connecteam_rota','payments_overview'):
             self.app.add_url_rule('/test/'+endpoint,endpoint,lambda:'Test')
         self.app.add_url_rule('/admin/waivers/<int:waiver_id>', 'admin_waiver_detail', lambda waiver_id: 'Waiver')
         self.app.add_url_rule('/admin/login','admin_login',lambda:'Admin sign-in')
@@ -220,6 +228,26 @@ class PosLibraryTest(unittest.TestCase):
         self.assertIn('Search all waivers', result['html'])
         self.assertEqual(self.client.get('/admin/pos/waivers?q=Alice+Jones').get_json()['count'], 0)
 
+    def test_variation_stock_counts_are_independent(self):
+        self.client.post('/admin/pos/library', data=dict(csrf_token='token', name='Hair bows', price='5.00',
+            variations='Large\nSmall', variation_stock=json.dumps({'Large': 1, 'Small': 3}),
+            variation_prices=json.dumps({'Large': '7.50'})))
+        product = self.Product.query.one()
+        self.assertEqual(product.variation_stock, {'Large': 1, 'Small': 3})
+        self.assertEqual(product.price_for('Small'), Decimal('5.00'))
+        line = dict(name='Hair bows · Large', quantity=1, price='7.50', product_id=product.id, variation='Large')
+        form = dict(csrf_token='token', sale_token='variation-stock-cash-001', method='Cash', cash_tender='7.50',
+            items=json.dumps([line]))
+        self.client.post('/admin/pos/sales', data=dict(form, items=json.dumps([dict(line, price='5.00')])))
+        self.assertEqual(self.Sale.query.count(), 0)
+        sold = self.client.post('/admin/pos/sales', data=form)
+        self.assertIn('completed=', sold.location)
+        self.assertEqual(sold.location, self.client.post('/admin/pos/sales', data=form).location)
+        self.client.post('/admin/pos/sales', data=dict(form, sale_token='variation-stock-cash-002'))
+        self.assertEqual(self.Sale.query.count(), 1)
+        stock = self.client.get('/admin/pos/stock').json[str(product.id)]
+        self.assertEqual(stock['variations'], {'Large': 0, 'Small': 3})
+
     def test_variant_loyalty_sale_redeems_reward_and_decrements_stock_once(self):
         with self.app.app_context():
             waiver = self.Waiver(waiver_reference='NEW-WAIVER', responsible_first_name='Jo',
@@ -278,9 +306,16 @@ class PosLibraryTest(unittest.TestCase):
             const [red, green] = picker.querySelectorAll('.pos-variation-tile');
             assert(red.textContent === 'Red' && getComputedStyle(red).backgroundColor === 'rgb(255, 228, 230)', 'red tile did not use its own colour');
             assert(getComputedStyle(green).backgroundColor === 'rgb(220, 252, 231)', 'unassigned variation did not inherit the item colour');
+            assert(red.getBoundingClientRect().height >= 95, 'variation choices need a larger touch target');
             assert(JSON.parse(document.getElementById('pos-items').value).length === 0, 'item was added before variation selection');
             red.click();
-            assert(!picker.open && JSON.parse(document.getElementById('pos-items').value)[0].variation === 'Red', 'variation did not enter the basket');
+            assert(picker.open && JSON.parse(document.getElementById('pos-items').value)[0].variation === 'Red', 'selection should add to the basket and leave the picker open');
+            green.click();
+            const added = JSON.parse(document.getElementById('pos-items').value);
+            assert(picker.open && added.length === 2 && added[1].variation === 'Green', 'a second variation could not be added from the same picker');
+            assert(document.getElementById('pos-variation-basket-status').textContent.includes('Green added'), 'no feedback for the last selection');
+            picker.querySelector('[data-pos-library-close]').click();
+            assert(!picker.open, 'Done did not dismiss the picker');
             document.querySelector('[data-pos-library-open=pos-library-manager]').click();
             const edit = document.querySelector('.pos-management-actions [data-pos-library-open]');
             edit.click();
@@ -312,7 +347,7 @@ class PosLibraryTest(unittest.TestCase):
             palette.querySelector('[data-colour="#dbeafe"]').click();
             document.getElementById('pos-colour-apply').click();
             assert(getComputedStyle(picker.querySelector('.pos-variation-tile')).backgroundColor === 'rgb(219, 234, 254)', 'variation pop-up did not preview its new colour');
-            assert(JSON.parse(document.getElementById('pos-items').value).length === 1, 'editing a variation added it to the basket');
+            assert(JSON.parse(document.getElementById('pos-items').value).length === 2, 'editing a variation added it to the basket');
             let saved;
             window.fetch = async (_, request) => {
                 saved = JSON.parse(request.body.get('changes'));
@@ -450,6 +485,23 @@ class PosLibraryTest(unittest.TestCase):
                 const style = getComputedStyle(control);
                 assert(parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) <= 0, 'focus outline extends outside the field');
             }
+            const names = editor.querySelector('[name=variations]');
+            names.value = 'Large\\nSmall';
+            names.dispatchEvent(new Event('input'));
+            const counts = editor.querySelectorAll('[data-pos-variation-colours] input[min="0"]');
+            assert(counts.length === 2, 'each variation needs a stock field');
+            counts[0].value = '2';
+            counts[0].dispatchEvent(new Event('input'));
+            counts[1].value = '5';
+            counts[1].dispatchEvent(new Event('input'));
+            const savedStock = JSON.parse(editor.querySelector('[name=variation_stock]').value);
+            assert(savedStock.Large === 2 && savedStock.Small === 5, 'stock counts must be stored separately');
+            const prices = editor.querySelectorAll('[data-pos-variation-colours] input[min="0.01"]');
+            assert(prices.length === 2, 'each variation needs a price field');
+            prices[0].value = '7.50';
+            prices[0].dispatchEvent(new Event('input'));
+            const savedPrices = JSON.parse(editor.querySelector('[name=variation_prices]').value);
+            assert(savedPrices.Large === '7.50' && !Object.hasOwn(savedPrices, 'Small'), 'blank prices should use the item price');
             editor.querySelector('[data-pos-library-close]').click();
             assert(!editor.open, 'cancel did not dismiss the editor');
             const firstTile = document.querySelector('[data-product-id]');
@@ -1355,8 +1407,24 @@ class PosLibraryTest(unittest.TestCase):
         self.assertEqual(str(self.Sale.query.one().amount), '15.00')
         self.assertEqual(self.client.get('/admin/pos').status_code, 200)
         self.client.post(f'/admin/pos/library/{product.id}/delete', data=dict(csrf_token='token'))
-        self.assertEqual(self.Product.query.count(), 0)
+        self.assertIsNotNone(self.Product.query.one().archived_at)
         self.assertEqual(self.Sale.query.count(), 1)
+        self.assertNotIn(b'data-product-name="Painting"', self.client.get('/admin/pos').data)
+        self.client.post('/admin/pos/sales', data=dict(csrf_token='token', sale_token='z'*24, method='Cash',
+            cash_tender='20.00', items=json.dumps([dict(name='Painting', price='8.00', quantity=1, product_id=product.id)])))
+        self.assertEqual(self.Sale.query.count(), 1)
+        self.db.session.add_all([self.Product(name='Sold-out bow', price=Decimal('3.50'), stock_quantity=0),
+            self.Product(name='New wand', price=Decimal('2.50'))])
+        self.db.session.commit()
+        history = self.client.get('/admin/pos/product-history', query_string={'product': f'p{product.id}'})
+        self.assertEqual(history.status_code, 200)
+        self.assertIn(b'2 units sold', history.data)
+        self.assertIn(b'&pound;7.50', history.data)
+        self.assertIn(b'&pound;8.00', history.data)
+        self.assertIn(b'Archived', history.data)
+        self.assertIn(b'Sold-out bow', history.data)
+        self.assertIn(b'>Sold out</td>', history.data)
+        self.assertIn(b'New wand', history.data)
 
     def test_cash_tender_validation_inline_receipt_and_retry(self):
         data = dict(csrf_token='token', sale_token='b'*24, method='Cash',
