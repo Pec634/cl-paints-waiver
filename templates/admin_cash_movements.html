@@ -100,6 +100,9 @@
 .cash-transfer-row{background:#fff;border:1px solid var(--border);border-radius:8px;padding:.6rem;min-width:0}
 .cash-transfer-row[data-transfer-state=complete]{background:#e7f5ec;border-color:#65a37b;color:#16472a}
 .cash-transfer-row output{display:block;font-weight:600;font-size:.9rem}
+.till-float-confirm{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end;margin-top:.45rem}
+.till-float-confirm label{margin:0;min-width:0}
+.till-float-confirm input[type=number]{width:6rem;margin:0}
 </style>
 <script src="{{ url_for('static', filename='pitch-fee.js') }}" defer></script>
 <script src="{{ url_for('static', filename='cash-transfer-count.js') }}" defer></script>

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from flask import abort, flash, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError
 from booking_cashup import CLOSE_FIELDS, DENOMINATIONS, money, read_counts
+from staff_permissions import recorded_actor
 
 LOCATIONS = {'till': 'Till', 'safe': 'Safe', 'bank': 'Bank', 'other': 'Other cash source / use'}
 PAYMENT_LOCATIONS = dict(LOCATIONS, sumup='SumUp bank account')
@@ -211,10 +212,10 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                 flash('This cash movement is already recorded.', 'success')
                 return redirect(url_for('admin_cash_movements'))
             state = position()
+            action = request.form.get('action')
             try:
                 if request.form.get('version') != state['version']:
                     raise ValueError('Cash records changed. Review the latest balances before saving.')
-                action = request.form.get('action')
                 transfer_counts = None
                 adjusted_count = None
                 payment_event = None
@@ -226,6 +227,9 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                 if state['active'] and not bank_pitch:
                     raise ValueError('An event cash sheet is open or in draft. Record this movement on that sheet, or close it before making a non-event transfer.')
                 reason, checker = request.form.get('reason', '').strip(), request.form.get('checked_by', '').strip()
+                if action == 'float_transfer':
+                    reason = 'Confirmed denomination movement for the till float'
+                    checker = recorded_actor('Portal administrator')
                 if not reason or len(reason) > 1000 or not checker or len(checker) > 255:
                     raise ValueError('Enter a reason (up to 1,000 characters) and the person recording/checking the cash (up to 255).')
                 if action in ('pitch_fee', 'till_sheet'):
@@ -261,9 +265,24 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                     movement = Movement(token=token, kind='opening', source='other', destination='other', amount=0,
                         opening_till=money(request.form.get('opening_till')), opening_safe=money(request.form.get('opening_safe')),
                         reason=reason, checked_by=checker)
-                elif action in ('transfer', 'denomination_transfer'):
+                elif action in ('transfer', 'denomination_transfer', 'float_transfer'):
                     source, destination = request.form.get('source'), request.form.get('destination')
-                    if action == 'denomination_transfer':
+                    if action == 'float_transfer':
+                        view = till_view(state)
+                        pence = request.form.get('pence', type=int)
+                        row = next((item for item in view['rows'] if item['pence'] == pence), None)
+                        if (not view['fresh'] or not view['target'] or not row
+                                or request.form.get('counted', type=int) != row['actual']
+                                or request.form.get('target', type=int) != row['desired']):
+                            raise ValueError('The float count or target changed. Review the latest figures before confirming.')
+                        quantity = request.form.get('quantity', type=int)
+                        remaining = row['short'] or row['surplus']
+                        if request.form.get('moved') != 'yes' or quantity is None or not 1 <= quantity <= min(remaining, 999999):
+                            raise ValueError('Enter how many notes or coins you moved, up to the quantity still needed, then tick Moved.')
+                        source, destination = ('safe', 'till') if row['short'] else ('till', 'safe')
+                        transfer_counts = {str(pence): quantity}
+                        amount = money(Decimal(pence * quantity) / 100)
+                    elif action == 'denomination_transfer':
                         if source not in ('till', 'safe'):
                             raise ValueError('Choose Till to Safe or Safe to Till.')
                         destination = 'safe' if source == 'till' else 'till'
@@ -279,11 +298,12 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                     if source not in ('till', 'safe') and destination not in ('till', 'safe'):
                         raise ValueError('A cash transfer must involve the till or safe.')
                     if transfer_counts is not None:
-                        view = till_view(state)
+                        if action != 'float_transfer':
+                            view = till_view(state)
                         if view['fresh']:
                             sign = 1 if destination == 'till' else -1
-                            candidate = {key: view['current'].get(key, 0) + sign * count
-                                for key, count in transfer_counts.items()}
+                            candidate = {str(pence): view['current'].get(str(pence), 0)
+                                + sign * transfer_counts.get(str(pence), 0) for pence, _ in DENOMINATIONS}
                             if min(candidate.values()) >= 0:
                                 adjusted_count = candidate
                     if source in ('till', 'safe') and amount > state[source]:
@@ -316,12 +336,15 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                 flash('Till cash sheet saved. Review the float transfer guidance below.' if action == 'till_sheet' else 'Pitch fee payment recorded.' if action == 'pitch_fee' else 'Cash record saved. Booking payments and sales income were not changed.', 'success')
                 if action == 'till_sheet':
                     return redirect(url_for('admin_cash_movements', show_float=1, _anchor='till-float'))
-                if action == 'denomination_transfer':
-                    return redirect(url_for('admin_cash_movements', show_float=1, _anchor='till-float'))
+                if action in ('denomination_transfer', 'float_transfer'):
+                    anchor = 'float-denomination-' + str(request.form.get('pence', type=int)) if action == 'float_transfer' else 'till-float'
+                    return redirect(url_for('admin_cash_movements', show_float=1, _anchor=anchor))
                 return redirect(url_for('admin_cash_movements'))
             except (ValueError, IntegrityError) as exc:
                 db.session.rollback()
                 flash(str(exc) if not isinstance(exc, IntegrityError) else 'This movement was already saved. Reload the journal.', 'error')
+                if action == 'float_transfer':
+                    return redirect(url_for('admin_cash_movements', show_float=1))
         state = position()
         float_view = till_view(state)
         direction = request.args.get('direction')

@@ -1,3 +1,12 @@
+document.querySelectorAll('[data-float-confirm]').forEach(form => {
+  const moved = form.elements.moved;
+  moved.addEventListener('change', () => {
+    if (!moved.checked) return;
+    if (form.reportValidity()) form.requestSubmit();
+    else moved.checked = false;
+  });
+});
+
 document.querySelectorAll('[data-counted-transfer]').forEach(form => {
   const rows = [...form.querySelectorAll('[data-transfer-pence]')].map(quantity => ({
     quantity,

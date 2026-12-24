@@ -239,7 +239,7 @@ class CashJournalTest(unittest.TestCase):
         self.assertIn(b'Record Safe to Till movement', dashboard)
         self.assertIn(b'Record Till to Safe movement', dashboard)
         float_page = self.admin.get(self.path, query_string={'show_float': 1})
-        self.assertIn(b'direction=safe&amp;pence=2000', float_page.data)
+        self.assertIn(b'id="float-denomination-2000" method="post"', float_page.data)
         form_page = self.admin.get(self.path, query_string={'direction': 'safe', 'pence': 2000})
         self.assertIn(b'name="denom_transfer_2000" min="0" max="999999" step="1" value="1"', form_page.data)
 
@@ -277,6 +277,38 @@ class CashJournalTest(unittest.TestCase):
         self.assertEqual(page.count('1 × £10'), 2)
         state = main.app.extensions['cash_journal_position']()
         self.assertEqual((state['till'], state['safe']), (Decimal('20'), Decimal('100')))
+
+    def test_float_card_infers_direction_and_saves_only_quantity_moved(self):
+        self.opening()
+        self.denominations('target', denom_till_1000='2')
+        self.denominations('count', denom_till_2000='1')
+        if browsers.EDGE.is_file():
+            page = self.admin.get(self.path, query_string={'show_float': 1})
+            self.browser(page.data, '''
+                const form = document.getElementById('float-denomination-1000');
+                let saved;
+                form.addEventListener('submit', event => {
+                    event.preventDefault();
+                    saved = new FormData(form);
+                });
+                form.elements.quantity.value = '1';
+                form.elements.moved.click();
+                assert(saved && saved.get('quantity') === '1' && saved.get('moved') === 'yes', 'ticking Moved did not submit the entered quantity');
+                assert(!saved.has('source'), 'the user should not need to set a direction');
+            ''')
+        confirm = dict(action='float_transfer', moved='yes', reason='', checked_by='')
+        top_up = dict(confirm, pence='1000', quantity='1', counted='0', target='2', source='till')
+        response = self.move(**top_up)
+        self.assertIn('#float-denomination-1000', response.location)
+        top_up_record = main.CashMovement.query.order_by(main.CashMovement.id.desc()).first()
+        self.assertEqual((top_up_record.source, top_up_record.destination, top_up_record.amount), ('safe', 'till', Decimal('10')))
+        self.move(**top_up)
+        self.assertEqual(main.CashMovement.query.count(), 2, 'A stale card must not record a second movement')
+        self.move(**dict(top_up, counted='1'))
+        self.move(**dict(confirm, pence='2000', quantity='1', counted='1', target='0', source='safe'))
+        returned = main.CashMovement.query.order_by(main.CashMovement.id.desc()).first()
+        self.assertEqual((returned.source, returned.destination, returned.amount), ('till', 'safe', Decimal('20')))
+        self.assertNotIn(b'Cash needs attention', self.admin.get('/admin/dashboard').data)
 
     def test_counts_validate_quantities_and_require_discrepancy_explanation(self):
         self.opening()

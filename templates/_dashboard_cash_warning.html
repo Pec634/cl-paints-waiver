@@ -12,7 +12,7 @@
   {% for source, label, key, rows in [('safe','Safe to Till','short',shortages), ('till','Till to Safe','surplus',surpluses)] if rows %}
   <h3>{{ label }}</h3>
   <ul>{% for row in rows %}<li>{{ row[key] }} × {{ ('£' ~ (row.pence // 100)) if row.pence >= 100 else row.label }}</li>{% endfor %}</ul>
-  {% if till_float.fresh %}<p><a href="{{ url_for('admin_cash_movements', direction=source, _anchor='counted-transfer') }}">Record {{ label }} movement</a></p>{% endif %}
+  {% if till_float.fresh %}<p><a href="{{ url_for('admin_cash_movements', show_float=1, _anchor='float-denomination-' ~ rows[0].pence) }}">Record {{ label }} movement</a></p>{% endif %}
   {% endfor %}
   <p><a href="{{ url_for('admin_cash_movements', show_float=1, _anchor='till-float') }}">Review cash counts and history</a></p>
 </section>

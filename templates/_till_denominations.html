@@ -1,5 +1,6 @@
 <section class="panel"><h2>Till float &amp; denomination count</h2>
 <p>Set how many of each GBP note and coin you want in the till, then count what is actually there. Saving a target or count does not move money.</p>
+{% if till_float.fresh and till_float.target and not closed_event %}<p>Enter the number of notes or coins you moved. Tick <strong>Moved</strong> to save that quantity in the direction shown.</p>{% endif %}
 <p>Default float: <strong>{% if till_float.target %}&pound;{{ '%.2f'|format(till_float.target.total) }}{% else %}Not set{% endif %}</strong>.</p>
 {% if till_float.current is not none %}<p>Last counted till: <strong>&pound;{{ '%.2f'|format(till_float.current_total) }}</strong> &middot; {{ till_float.source }} &middot; {{ till_float.current_at.strftime('%d/%m/%Y %H:%M') }} UTC.</p>{% if not till_float.fresh %}<p class="booking-admin-notice">Cash records have changed since this count. Recount before relying on the quantities below.</p>{% endif %}
 {% if till_float.target %}{% set float_difference = till_float.current_total - till_float.target.total %}<p class="{{ 'booking-admin-error' if float_difference < 0 else 'booking-admin-notice' }}">{% if float_difference < 0 %}The last till count is <strong>&pound;{{ '%.2f'|format(-float_difference) }} below the default float</strong>.{% elif float_difference > 0 %}The last till count is <strong>&pound;{{ '%.2f'|format(float_difference) }} above the default float</strong>.{% else %}The last till count matches the default float.{% endif %} Default: &pound;{{ '%.2f'|format(till_float.target.total) }}. Counted: &pound;{{ '%.2f'|format(till_float.current_total) }}.</p>{% endif %}
@@ -7,7 +8,21 @@
 {% if till_float.target %}<p>Denominations needed to reach the default: <strong>&pound;{{ '%.2f'|format(till_float.short_total) }}</strong>. Surplus large notes do not replace missing smaller coins. Record any actual cash transfer separately.</p><div class="till-float-key" role="group" aria-label="Denomination colour key"><strong>Colour key</strong><p class="till-float-legend"><span class="till-float-short"><strong>Amber:</strong> Below default &mdash; top up from Safe &rarr; Till.</span><span class="till-float-surplus"><strong>Red:</strong> Above default &mdash; surplus can move from Till &rarr; Safe.</span><span class="till-float-matched"><strong>Green:</strong> Correct quantity &mdash; no movement needed.</span></p><small>Based on the last count. Check safe availability and record actual transfers separately.</small></div>{% macro denomination_card(row) %}<div class="{{ 'till-float-short' if row.short else 'till-float-surplus' if row.surplus else 'till-float-matched' }}"><strong>{{ '&pound;'|safe ~ (row.pence//100) if row.pence >= 100 else row.label }}</strong><span>Default {{ row.desired }} &middot; Counted {{ row.actual }}</span><span>Needed {{ row.short }} &middot; Surplus {{ row.surplus }}</span><strong class="till-float-direction">{% if row.short %}Safe &rarr; Till: add {{ row.short }}{% elif row.surplus %}Till &rarr; Safe: return {{ row.surplus }}{% else %}Matches default{% endif %}</strong>
 {% if row.short > 0 %}<small class="till-safe-availability">{% if row.safe_quantity is not none %}Safe {{ 'available' if till_float.safe_fresh else 'last counted' }}: <strong>{{ row.safe_quantity }}</strong> of this denomination (&pound;{{ '%.2f'|format(row.safe_value) }}). {% if not till_float.safe_fresh %}Cash records have changed; recount before transferring.{% elif row.safe_quantity >= row.short %}Enough in the safe to cover this shortage.{% else %}Not enough in the safe to cover this shortage.{% endif %}{% else %}Safe quantity unknown: no denomination breakdown on the latest closing safe check.{% endif %}</small>{% endif %}
 {% if till_float.fresh and state.till is not none and not closed_event and (row.short or row.surplus) %}
-<a class="btn small" href="{{ url_for('admin_cash_movements', direction='safe' if row.short else 'till', pence=row.pence, show_float=1, _anchor='counted-transfer') }}">Confirm movement</a>
+{% set remaining = row.short or row.surplus %}
+{% set suggested = [remaining, row.safe_quantity]|min if row.short and till_float.safe_fresh else remaining %}
+<form id="float-denomination-{{ row.pence }}" method="post" class="till-float-confirm" data-float-confirm>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="movement_token" value="{{ movement_token }}">
+    <input type="hidden" name="version" value="{{ state.version }}">
+    <input type="hidden" name="action" value="float_transfer">
+    <input type="hidden" name="pence" value="{{ row.pence }}">
+    <input type="hidden" name="counted" value="{{ row.actual }}">
+    <input type="hidden" name="target" value="{{ row.desired }}">
+    <label>Quantity moved <input type="number" name="quantity" min="1" max="{{ [remaining, 999999]|min }}" step="1" inputmode="numeric" value="{{ [suggested, 999999]|min if suggested else '' }}" required></label>
+    <label><input type="checkbox" name="moved" value="yes" required> Moved</label>
+    <noscript><button type="submit" class="btn small">Save movement</button></noscript>
+</form>
+{% elif not row.short and not row.surplus %}<span id="float-denomination-{{ row.pence }}"></span>
 {% endif %}</div>{% endmacro %}<div class="till-float-columns">
 {% for status, colour, title in [('short', 'Amber', 'Below default'), ('surplus', 'Red', 'Above default'), ('matched', 'Green', 'Correct quantity')] %}
 <section class="till-float-column till-float-{{ status }}" aria-label="{{ colour }}: {{ title }}">
