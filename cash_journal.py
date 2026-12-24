@@ -266,12 +266,12 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                     if action == 'denomination_transfer':
                         if source not in ('till', 'safe'):
                             raise ValueError('Choose Till to Safe or Safe to Till.')
-                        if request.form.get('movement_confirmed') != 'yes':
-                            raise ValueError('Confirm that you physically moved these notes and coins.')
                         destination = 'safe' if source == 'till' else 'till'
-                        transfer_counts, amount = read_counts(request.form, 'transfer')
+                        checked_counts = {f'denom_transfer_{pence}': request.form.get(f'denom_transfer_{pence}', '0')
+                            for pence, _ in DENOMINATIONS if request.form.get(f'transferred_{pence}') == 'yes'}
+                        transfer_counts, amount = read_counts(checked_counts, 'transfer')
                         if amount <= 0:
-                            raise ValueError('Enter the notes and coins moved.')
+                            raise ValueError('Enter a quantity and tick at least one denomination you moved.')
                     else:
                         amount = money(request.form.get('amount'))
                     if state['till'] is None or amount <= 0 or source not in LOCATIONS or destination not in LOCATIONS or source == destination:

@@ -55,17 +55,19 @@
       <option value="safe" {% if transfer_direction == 'safe' %}selected{% endif %}>Safe to Till</option>
     </select></label>
     <fieldset><legend>Notes and coins moved</legend>
-      <p>Enter the number of each note or coin you actually moved.</p>
+      <p>Enter each quantity and tick it once you’ve moved it. Only ticked denominations are saved.</p>
       <div class="pitch-count-grid">{% for pence, label in denominations %}
-        <label>{{ ('£' ~ (pence // 100)) if pence >= 100 else label }} quantity
+        {% set denomination_label = ('£' ~ (pence // 100)) if pence >= 100 else label %}
+        <div><label>{{ denomination_label }} quantity
           <input type="number" name="denom_transfer_{{ pence }}" min="0" max="999999" step="1" value="{{ request.form.get('denom_transfer_' ~ pence, 0) if retry_transfer else suggested_counts.get(pence, 0) }}" inputmode="numeric" data-transfer-pence="{{ pence }}" required>
         </label>
+          <label><input type="checkbox" name="transferred_{{ pence }}" value="yes" aria-label="{{ denomination_label }} moved" {% if retry_transfer and request.form.get('transferred_' ~ pence) == 'yes' %}checked{% endif %}> Moved</label>
+        </div>
       {% endfor %}</div>
-      <p>Transfer total <output data-transfer-total>&pound;0.00</output></p>
+      <p>Confirmed transfer total <output data-transfer-total aria-live="polite">&pound;0.00</output></p>
     </fieldset>
     <label>Reason / reference<textarea name="reason" maxlength="1000" rows="2" required>{{ request.form.get('reason', '') if retry_transfer else '' }}</textarea></label>
     <label>Recorded / checked by<input name="checked_by" maxlength="255" value="{{ request.form.get('checked_by', '') if retry_transfer else '' }}" required></label>
-    <label><input type="checkbox" name="movement_confirmed" value="yes" required> I physically moved these notes and coins.</label>
     <button class="btn primary" type="submit">Confirm movement</button>
   </form>
 </details>

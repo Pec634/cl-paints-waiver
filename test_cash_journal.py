@@ -245,11 +245,13 @@ class CashJournalTest(unittest.TestCase):
 
         self.move(action='denomination_transfer', source='safe', denom_transfer_2000='1')
         self.assertEqual(main.CashMovement.query.count(), 1)
-        self.move(action='denomination_transfer', source='safe', denom_transfer_2000='1', movement_confirmed='yes')
+        self.move(action='denomination_transfer', source='safe', denom_transfer_2000='1', transferred_2000='yes',
+            denom_transfer_500='2')
+        self.assertEqual(main.CashMovement.query.order_by(main.CashMovement.id.desc()).first().amount, Decimal('20'))
         dashboard = self.admin.get('/admin/dashboard').data
         self.assertNotIn(b'Record Safe to Till movement', dashboard)
         self.assertIn(b'Record Till to Safe movement', dashboard)
-        self.move(action='denomination_transfer', source='till', denom_transfer_1000='2', movement_confirmed='yes')
+        self.move(action='denomination_transfer', source='till', denom_transfer_1000='2', transferred_1000='yes')
         self.assertNotIn(b'Cash needs attention', self.admin.get('/admin/dashboard').data)
         page = self.admin.get(self.path).get_data(as_text=True)
         self.assertIn('Transferred notes and coins', page)
