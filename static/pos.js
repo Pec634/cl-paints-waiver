@@ -85,9 +85,10 @@
   const save = () => { try { sessionStorage.setItem(storageKey, JSON.stringify({items,saleToken:get('pos-checkout').elements.sale_token.value})); } catch (_) {} };
   const money = pence => `£${(pence / 100).toFixed(2)}`;
   const quantityWarning = get('pos-participant-quantity-warning');
+  const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const parsePrice = value => /^\d+(\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 99999 ? Math.round(Number(value) * 100) : null;
   const variationPrice = (button, prices, variation) =>
-    parsePrice(Object.hasOwn(prices, variation) ? prices[variation] : button.dataset.productPrice);
+    parsePrice(hasOwn(prices, variation) ? prices[variation] : button.dataset.productPrice);
   function updateSaleOptions() {
     const selectedEvent = get('pos-trading-event');
     const recipients = document.querySelectorAll('input[name=loyalty_participant_id]:checked').length;
@@ -296,8 +297,9 @@
       button.setAttribute('aria-label', `${button.dataset.productName}, ${priceLabel}${count ? `, ${count} in basket` : ''}`);
     });
     document.dispatchEvent(new CustomEvent('pos-basket-updated', {detail:{waiver:waiver?.label || ''}}));
+    const basketUnavailable = !items.length || total > 9999999;
     for (const control of get('pos-checkout').elements) {
-      if (control.tagName === 'BUTTON') control.disabled = !items.length || total > 9999999;
+      if (control.tagName === 'BUTTON' && control.id !== 'pos-card-pay') control.disabled = basketUnavailable;
     }
     get('pos-reward-complete').hidden = !freeSale;
     get('pos-cash-open').hidden = freeSale;
@@ -307,14 +309,17 @@
       const unavailable = card.dataset.readerUnavailable === 'true';
       const unconfigured = card.dataset.unconfigured === 'true';
       card.hidden = freeSale;
-      card.disabled ||= unavailable || unconfigured || total < 100;
-      get('pos-card-status').hidden = freeSale;
-      card.classList.toggle('pos-card-ready',!card.disabled);
-      get('pos-card-status').textContent = unconfigured ? 'Card payment is unavailable until SumUp is configured on the website server.' :
+      // Recalculate rather than inheriting a disabled state from an earlier basket render.
+      card.disabled = basketUnavailable || freeSale || unavailable || unconfigured || total < 100;
+      const status = get('pos-card-status');
+      status.hidden = freeSale;
+      status.dataset.state = card.disabled ? 'unavailable' : 'ready';
+      card.classList.toggle('pos-card-ready', !card.disabled);
+      status.textContent = unconfigured ? 'Card payment is unavailable until SumUp is configured on the website server.' :
         unavailable ? 'Open the CL Paints POS Android app to take card payments.' :
         !items.length ? 'Add an item to enable card payment.' :
         total < 100 ? 'Card payments start at £1.00.' :
-        total > 9999999 ? 'The basket exceeds the maximum sale amount.' : 'Card payment is ready.';
+        total > 9999999 ? 'The basket exceeds the maximum sale amount.' : 'Card payment is ready. Tap Card to open SumUp.';
     }
     if (!items.length) closeCash();
     updateCash();
@@ -536,7 +541,7 @@
           for (const field of form.elements) {
             if (field.type === 'checkbox') field.checked = queued[field.name] === field.value;
             else if (field.name === 'tile_colour') setColourValue(field, queued[field.name]);
-            else if (Object.hasOwn(queued, field.name)) field.value = queued[field.name];
+            else if (hasOwn(queued, field.name)) field.value = queued[field.name];
           }
         }
         form.querySelector('[data-pos-discard-edit]').hidden = !queued;
@@ -836,7 +841,7 @@
       variationGrid.replaceChildren(...variations.map(variation => {
         const choice = document.createElement('button');
         choice.type = 'button';
-        const stock = Object.hasOwn(stocks, variation) ? stocks[variation] : Number(button.dataset.sharedStock || NaN);
+        const stock = hasOwn(stocks, variation) ? stocks[variation] : Number(button.dataset.sharedStock || NaN);
         choice.disabled = variationSaving || (!editing && stock === 0);
         choice.className = 'pos-variation-tile';
         const name = document.createElement('strong');
@@ -849,19 +854,19 @@
           price.textContent = money(pence);
           choice.append(price);
         }
-        if (!editing && Object.hasOwn(stocks, variation)) {
+        if (!editing && hasOwn(stocks, variation)) {
           const availability = document.createElement('small');
           availability.textContent = stock === 0 ? 'Out of stock' : `${stock} left`;
           choice.append(availability);
         }
-        const colour = (Object.hasOwn(colours, variation) && colours[variation]) || itemColour;
+        const colour = (hasOwn(colours, variation) && colours[variation]) || itemColour;
         choice.style.setProperty('--pos-tile-colour', colour);
         choice.style.setProperty('--pos-tile-text', tileColourText(colour));
         choice.addEventListener('click', () => {
           if (editing) {
             const select = editor.options.cloneNode(true);
             select.options[0].textContent = 'Use item colour';
-            setColourValue(select, Object.hasOwn(colours, variation) ? colours[variation] : '');
+            setColourValue(select, hasOwn(colours, variation) ? colours[variation] : '');
             select.addEventListener('change', () => {
               editor.set(variation, select.value);
               renderChoices(true);

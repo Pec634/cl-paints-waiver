@@ -29,10 +29,19 @@ class PosBrowserTest(unittest.TestCase):
                     const button = document.getElementById('pos-card-pay');
                     assert(button.textContent.trim() === 'Card', 'Card button must keep its till label');
                     assert(button.disabled === window.readerUnavailable, 'Only the Android till can start card payments');
+                    const status = document.getElementById('pos-card-status');
+                    assert(status.closest('#pos-payment'), 'Payment shortcut must show the readiness status beside Card');
+                    assert(button.classList.contains('pos-card-ready') === !window.readerUnavailable, 'Card highlight must match enabled state');
                     if (window.readerUnavailable) {
-                        const status = document.getElementById('pos-card-status');
                         assert(status.textContent.includes('Open the CL Paints POS Android app to take card payments.'), 'Browser users need reader instructions');
+                    } else {
+                        assert(status.dataset.state === 'ready', 'Ready status missing');
+                        assert(getComputedStyle(button).backgroundColor === 'rgb(23, 116, 67)', 'Enabled card button must be green');
                     }
+                    document.getElementById('pos-clear-basket').click();
+                    assert(button.disabled && !button.classList.contains('pos-card-ready'), 'Empty basket must disable Card');
+                    document.querySelector('.pos-product').click();
+                    assert(button.disabled === window.readerUnavailable, 'Refilling basket must recalculate Card availability');
                 ''', setup=f'window.readerUnavailable={str(unavailable).lower()};')
 
     def test_card_auto_start_and_automatic_verification(self):
