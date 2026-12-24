@@ -296,6 +296,28 @@ class CashJournalTest(unittest.TestCase):
                 assert(saved && saved.get('quantity') === '1' && saved.get('moved') === 'yes', 'ticking Moved did not submit the entered quantity');
                 assert(!saved.has('source'), 'the user should not need to set a direction');
             ''')
+            self.browser(page.data, '''
+                const form = document.getElementById('float-denomination-1000');
+                const other = document.getElementById('float-denomination-2000');
+                const locationBefore = location.href;
+                const result = new DOMParser().parseFromString(document.documentElement.outerHTML, 'text/html');
+                result.getElementById(form.id).elements.quantity.setAttribute('value', '1');
+                result.getElementById(form.id).elements.counted.setAttribute('value', '1');
+                result.querySelector('#cash-balances strong').textContent = '£30.00';
+                window.fetch = async (_, options) => {
+                    assert(options.method === 'POST' && options.body.get('quantity') === '1', 'wrong in-place save request');
+                    return {ok: true, text: async () => result.documentElement.outerHTML};
+                };
+                other.elements.quantity.value = '';
+                form.elements.quantity.value = '1';
+                form.elements.moved.click();
+                await new Promise(resolve => setTimeout(resolve, 0));
+                assert(location.href === locationBefore, 'the page navigated after confirming');
+                assert(document.getElementById(form.id).elements.counted.value === '1', 'remaining count did not update');
+                assert(document.getElementById(other.id).elements.quantity.value === '', 'another draft quantity was lost');
+                assert(document.querySelector('#cash-balances strong').textContent === '£30.00', 'balance did not update');
+                assert(document.getElementById('float-movement-feedback').textContent === 'Movement saved.', 'save feedback missing');
+            ''')
         confirm = dict(action='float_transfer', moved='yes', reason='', checked_by='')
         top_up = dict(confirm, pence='1000', quantity='1', counted='0', target='2', source='till')
         response = self.move(**top_up)

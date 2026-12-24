@@ -1,4 +1,6 @@
 <section class="panel"><h2>Till float &amp; denomination count</h2>
+<p id="float-movement-feedback" role="status"></p>
+<div id="float-movement-figures">
 <p>Set how many of each GBP note and coin you want in the till, then count what is actually there. Saving a target or count does not move money.</p>
 {% if till_float.fresh and till_float.target and not closed_event %}<p>Enter the number of notes or coins you moved. Tick <strong>Moved</strong> to save that quantity in the direction shown.</p>{% endif %}
 <p>Default float: <strong>{% if till_float.target %}&pound;{{ '%.2f'|format(till_float.target.total) }}{% else %}Not set{% endif %}</strong>.</p>
@@ -40,6 +42,7 @@
 </section>
 {% endfor %}
 </div>{% endif %}{% endif %}
+</div>
 <details><summary>Set default float by denomination</summary>
 <form method="post" action="{{ url_for('admin_till_denominations') }}" class="client-form" data-till-denominations>
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="kind" value="target"><input type="hidden" name="record_version" value="{{ till_float.target.id if till_float.target else '' }}">
