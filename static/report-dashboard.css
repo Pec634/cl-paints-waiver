@@ -126,38 +126,9 @@
   .report-dashboard .report-rewind {overflow-anchor:none}
 }
 
-/* Keep the reports navigation a single compact bar on phones. All navigation,
-   search and favourites are still available when Menu is expanded. */
+/* Report-specific mobile adjustments; shared navigation lives in admin-mobile.css. */
 .report-help-compact {display:none}
 @media screen and (max-width:800px) {
-  .admin.reports-workspace > aside.admin-menu-ready {
-    grid-template-columns:minmax(0,1fr) auto;
-    grid-auto-rows:auto;gap:6px 10px;
-    padding:6px 12px;
-    align-items:center;
-  }
-  .admin.reports-workspace > aside.admin-menu-ready > .brand {
-    grid-column:1;grid-row:1;font-size:1.18rem;line-height:1.15;
-    margin:0;min-width:0;white-space:nowrap
-  }
-  .admin.reports-workspace > aside.admin-menu-ready > .admin-menu-toggle {
-    grid-column:2;grid-row:1;justify-self:end;
-    min-height:44px;padding:5px 10px;gap:7px;font-size:.85rem;
-  }
-  .admin.reports-workspace > aside.admin-menu-ready > nav.portal-mobile-shortcuts {display:none}
-  .admin.reports-workspace > aside.admin-menu-ready:not(.admin-menu-open) > .admin-tool-search {display:none}
-  .admin.reports-workspace > aside.admin-menu-ready.admin-menu-open {
-    max-height:80vh;overflow-y:auto
-  }
-  .admin.reports-workspace > aside.admin-menu-ready.admin-menu-open > .admin-tool-search {
-    grid-column:1/-1;grid-row:2;margin:4px 0 0;
-  }
-  .admin.reports-workspace > aside.admin-menu-ready.admin-menu-open > .admin-favourites {
-    grid-column:1/-1;padding:6px 0;margin:0
-  }
-  .admin.reports-workspace > aside.admin-menu-ready.admin-menu-open > nav:not(.portal-mobile-shortcuts) {
-    grid-column:1/-1;max-height:50vh;margin:0;
-  }
   .admin.reports-workspace main.report-dashboard {padding:8px 10px}
   .admin.reports-workspace .report-dashboard > .portal-admin-toolbar {
     position:static;display:flex!important;flex-wrap:nowrap!important;

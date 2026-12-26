@@ -1,0 +1,134 @@
+/* Shared management header, including the Android POS WebView.
+   Only collapse navigation after admin-mobile.js has added its Menu control.
+   Desktop, the customer portal, waivers and print layouts are unchanged. */
+@media screen and (max-width: 800px) {
+  .admin > aside.admin-menu-ready {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-auto-rows: auto;
+    gap: 6px 10px;
+    padding: 6px 12px;
+    align-items: center;
+  }
+
+  .admin > aside.admin-menu-ready > .brand {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 1.18rem;
+    line-height: 1.15;
+    margin: 0;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .admin > aside.admin-menu-ready > .admin-menu-toggle {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    min-height: 44px;
+    padding: 5px 10px;
+    gap: 7px;
+    font-size: .85rem;
+  }
+
+  /* The full navigation includes all the same links; don't duplicate them
+     in a permanent row of shortcuts that takes up screen space. */
+  .admin > aside.admin-menu-ready > nav.portal-mobile-shortcuts,
+  .admin > aside.admin-menu-ready:not(.admin-menu-open) > .admin-tool-search {
+    display: none;
+  }
+
+  .admin > aside.admin-menu-ready.admin-menu-open {
+    max-height: 80vh;
+    max-height: 80dvh;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .admin > aside.admin-menu-ready.admin-menu-open > .admin-tool-search {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 4px 0 0;
+  }
+  .admin > aside.admin-menu-ready.admin-menu-open > .admin-favourites {
+    grid-column: 1 / -1;
+    padding: 6px 0;
+    margin: 0;
+  }
+  .admin > aside.admin-menu-ready.admin-menu-open > nav:not(.portal-mobile-shortcuts) {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  /* Keep the owner tools in one useful row, including on the Dashboard
+     (three actions) and the till/other pages (four actions). */
+  .admin > main > .portal-admin-toolbar {
+    display: grid !important;
+    grid-template-columns: none;
+    grid-template-rows: auto;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 5px !important;
+    margin: 0 0 6px !important;
+    padding: 4px 5px;
+    border-radius: 9px;
+  }
+  .admin > main > .portal-admin-toolbar .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 4px 3px;
+    font-size: .75rem;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .admin > main > .admin-page-navigation {
+    grid-template-columns: minmax(0, 1fr);
+    margin: 2px 0 6px;
+  }
+  .admin > main > .admin-page-navigation > .admin-back-link {
+    justify-self: start;
+    width: auto;
+    max-width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 5px 10px;
+    font-size: .8rem;
+    line-height: 1.2;
+  }
+
+  /* Compact the page heading itself, not the working content or forms. */
+  .admin > main > :is(.top, .workspace-heading, .admin-clients-heading),
+  .admin > main.pos-main > header {
+    gap: 6px 10px;
+    padding: 10px 12px;
+    margin: 0 0 10px;
+    border-radius: 12px;
+  }
+  .admin > main > :is(.top, .workspace-heading, .admin-clients-heading) h1,
+  .admin > main.pos-main > header h1 {
+    font-size: 1.4rem;
+    line-height: 1.2;
+    margin: 0 0 3px;
+  }
+  .admin > main > :is(.top, .workspace-heading, .admin-clients-heading) p,
+  .admin > main.pos-main > header p {
+    font-size: .85rem;
+    line-height: 1.3;
+    margin: 0;
+  }
+  .admin > .dashboard-main > .top .dashboard-date {
+    font-size: .82rem;
+    padding: 5px 8px;
+  }
+}
