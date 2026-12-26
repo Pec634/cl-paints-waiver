@@ -48,6 +48,8 @@ public class MainActivity extends ComponentActivity {
     private String retryUrl = PortalPolicy.HOME;
     private boolean failed;
     private String lastBrowserAuthUrl;
+    private Uri pendingPayment;
+    private String pendingSale;
     private final androidx.activity.result.ActivityResultLauncher<Intent> authLauncher =
         androidx.browser.auth.AuthTabIntent.registerActivityResultLauncher(this, result -> {
             if (result.resultCode == androidx.browser.auth.AuthTabIntent.RESULT_OK && result.resultUri != null) {
@@ -64,8 +66,6 @@ public class MainActivity extends ComponentActivity {
                 toast("Passkey sign-in not completed. Try again or use your usual sign-in.");
             }
         });
-    private Uri pendingPayment;
-    private String pendingSale;
     private static final int PICK_FILE = 100;
     private static final int SUMUP_LOGIN = 201;
     private static final int SUMUP_CHECKOUT = 202;
