@@ -185,15 +185,16 @@ class PosTest(unittest.TestCase):
         main.db.session.commit()
         url = f'/admin/pos/event-progress?event_id={event.id}'
         self.assertEqual(self.admin.get(url).json['automatic'], 1)
+        self.assertFalse(self.admin.get(url).json['manual_allowed'])
         self.assertEqual(self.admin.post(url, data={'delta': 1}).status_code, 400)
-        adjustment = {'delta': 1, 'csrf_token': 'admin-token', 'request_id': '39ec00a4-cb0c-49d5-b032-b394bc41eebc'}
-        self.assertEqual(self.admin.post(url, data=adjustment).json['total'], 2)
-        retry = self.admin.post(url, data=adjustment).json
-        self.assertEqual(retry['total'], 2)
-        self.assertEqual(len(retry['history']), 1)
-        self.assertEqual(retry['history'][0]['delta'], 1)
-        self.assertTrue(retry['history'][0]['actor'])
-        self.assertEqual(self.admin.post(url, data={'delta': -1, 'csrf_token': 'admin-token'}).json['total'], 1)
+        self.assertEqual(self.admin.post(url, data={'delta': 1, 'csrf_token': 'admin-token'}).status_code, 403)
+        self.assertEqual(self.admin.post(url, data={'delta': -1, 'csrf_token': 'admin-token'}).status_code, 403)
+        self.assertEqual(self.admin.get(url).json['total'], 1)
+        # Preserve old manual adjustments without allowing new ones for public events.
+        main.db.session.add(main.EventProgress(event_id=event.id, adjustment=2))
+        main.db.session.commit()
+        self.assertEqual(self.admin.get(url).json['total'], 3)
+        self.assertEqual(self.admin.get(url).json['adjustment'], 2)
         response = self.admin.post(f'/admin/event-day/{event.id}/progress', data={
             'csrf_token': 'admin-token', 'finish_time': '16:45', 'warning_minutes': 20,
         })
@@ -201,28 +202,145 @@ class PosTest(unittest.TestCase):
         self.assertEqual(self.admin.get(url).json['finish'][11:16], '16:45')
         self.assertEqual(self.admin.get(url).json['warning_minutes'], 20)
         dashboard = self.admin.get('/admin/event-day').data
-        self.assertIn(b'1 painted', dashboard)
-        self.assertIn(b'Recent painted count adjustments', dashboard)
+        self.assertIn(b'3 painted', dashboard)
 
-    def test_till_counts_participants_one_each_independent_of_item_quantity(self):
+    def test_private_booking_manual_count_without_waivers_and_audited_correction(self):
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        booking = self.fixture.fixture.booking(self.fixture.account.email, status='Accepted',
+            event_date=today, publicity_type='Private')
+        event = main.Event(name='Prepaid birthday', event_date=today, status='Open',
+            booking_id=booking.id, booking_day_number=1)
+        main.db.session.add(event)
+        main.db.session.commit()
+        url = f'/admin/pos/event-progress?event_id={event.id}'
+        data = self.admin.get(url).json
+        self.assertTrue(data['manual_allowed'])
+        self.assertEqual(data['setting'], 'Private')
+        self.assertEqual(data['total'], 0)
+        self.assertEqual(self.admin.post(url, data={'delta': 1}).status_code, 400)
+        addition = {'delta': 1, 'csrf_token': 'admin-token', 'request_id': '39ec00a4-cb0c-49d5-b032-b394bc41eebc'}
+        self.assertEqual(self.admin.post(url, data=addition).json['total'], 1)
+        retry = self.admin.post(url, data=addition).json
+        self.assertEqual(retry['total'], 1)
+        self.assertEqual(len(retry['history']), 1)
+        self.assertTrue(retry['history'][0]['actor'])
+        self.assertEqual(self.admin.post(url, data={'delta': 1,'csrf_token':'admin-token'}).json['total'], 2)
+        self.assertEqual(self.admin.post(url, data={'delta': -1,'csrf_token':'admin-token'}).json['total'], 1)
+        self.assertEqual(self.admin.post(url, data={'delta': -1,'csrf_token':'admin-token'}).json['total'], 0)
+        result = self.admin.post(url, data={'delta': -1,'csrf_token':'admin-token'}).json
+        self.assertEqual(result['total'], 0)
+        self.assertEqual(len(result['history']), 4)
+        self.assertEqual(main.PosSale.query.count(), 0)
+        self.assertNotIn(b'id="pos-manual-paint"', self.admin.get('/admin/pos').data)
+        # The server—not a browser flag—checks the current event setting.
+        booking.publicity_type = 'Public'
+        main.db.session.commit()
+        self.assertFalse(self.admin.get(url).json['manual_allowed'])
+        self.assertEqual(self.admin.post(url, data={'delta': 1, 'csrf_token':'admin-token'}).status_code, 403)
+
+    def test_public_face_paint_sale_requires_waiver_and_matches_count(self):
         today = datetime.now(ZoneInfo('Europe/London')).date()
         event = main.Event(name='Walk-up paints', event_date=today)
-        product = main.PosProduct(name='Face painting', price=7.50)
+        product = main.PosProduct(name='Face painting', price=7.50, stock_quantity=20)
         main.db.session.add_all([event, product])
         main.db.session.commit()
-        items = json.dumps([dict(name=product.name, price='7.50', quantity=2, product_id=product.id)])
-        self.assertEqual(self.create(items=items, pos_event_id=event.id).status_code, 302)
+        items = json.dumps([dict(name=product.name, price='7.50', quantity=1, product_id=product.id)])
         progress_url = f'/admin/pos/event-progress?event_id={event.id}'
+        self.assertEqual(self.create(items=items, pos_event_id=event.id).status_code, 302)
+        self.assertEqual(main.PosSale.query.count(), 0)
+        self.assertEqual(main.db.session.get(main.PosProduct,product.id).stock_quantity,20)
         self.assertEqual(self.admin.get(progress_url).json['total'], 0)
+        self.assertEqual(self.create(items=items, pos_event_id=event.id, sale_token='b' * 24,
+            waiver_id=self.fixture.waiver.id).status_code, 302)
+        self.assertEqual(main.PosSale.query.count(), 0)
         self.assertEqual(self.create(items=items, pos_event_id=event.id, sale_token='b' * 24,
             waiver_id=self.fixture.waiver.id, painted_participant_id=self.fixture.person.id).status_code, 302)
         self.assertEqual(self.admin.get(progress_url).json['total'], 1)
         self.assertEqual(self.create(items=items, pos_event_id=event.id, sale_token='c' * 24,
             waiver_id=self.fixture.waiver.id, painted_participant_id=self.fixture.person.id).status_code, 302)
         self.assertEqual(self.admin.get(progress_url).json['total'], 1)
+        items = json.dumps([dict(name=product.name, price='7.50', quantity=2, product_id=product.id)])
+        self.assertEqual(self.create(items=items, pos_event_id=event.id, sale_token='d' * 24,
+            waiver_id=self.fixture.waiver.id, painted_participant_id=self.fixture.person.id).status_code, 302)
+        self.assertEqual(main.PosSale.query.count(),2)
         self.assertEqual(self.create(items=items, pos_event_id=event.id, sale_token='d' * 24,
             waiver_id=self.fixture.waiver.id, painted_participant_id=[self.fixture.person.id, self.fixture.other.id]).status_code, 302)
         self.assertEqual(self.admin.get(progress_url).json['total'], 2)
+
+    def test_public_paint_checkout_preserves_private_and_merchandise_flows(self):
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        booking = self.fixture.fixture.booking(self.fixture.account.email,status='Accepted',
+            event_date=today,publicity_type='Private')
+        private = main.Event(name='Private birthday',event_date=today,status='Open',booking_id=booking.id,booking_day_number=1)
+        public = main.Event(name='Market',event_date=today,status='Open')
+        paint = main.PosProduct(name='Small face paint',price=5)
+        merchandise = main.PosProduct(name='Hair bow',price=2)
+        main.db.session.add_all([private,public,paint,merchandise]);main.db.session.commit()
+        row=lambda p:json.dumps([dict(name=p.name,price=f'{p.price:.2f}',quantity=1,product_id=p.id)])
+        self.assertEqual(self.create(items=row(merchandise),pos_event_id=public.id).status_code,302)
+        self.assertEqual(self.create(items=row(paint),pos_event_id=private.id,sale_token='b'*24).status_code,302)
+        self.assertEqual(main.PosSale.query.count(),2)
+        self.fixture.waiver.expiry_date=datetime.utcnow()-timedelta(days=2);main.db.session.commit()
+        self.assertEqual(self.create(items=row(paint),pos_event_id=public.id,sale_token='c'*24,
+            waiver_id=self.fixture.waiver.id,painted_participant_id=self.fixture.person.id).status_code,302)
+        self.assertEqual(main.PosSale.query.count(),2)
+
+    def test_public_card_reader_start_rechecks_waiver(self):
+        today=datetime.now(ZoneInfo('Europe/London')).date()
+        event=main.Event(name='Market',event_date=today,status='Open')
+        product=main.PosProduct(name='Face Paint',price=5,stock_quantity=3)
+        main.db.session.add_all([event,product]);main.db.session.commit()
+        items=json.dumps([dict(name=product.name,price='5.00',quantity=1,product_id=product.id)])
+        self.create(method='Card',items=items,pos_event_id=event.id,waiver_id=self.fixture.waiver.id,
+            painted_participant_id=self.fixture.person.id)
+        sale=main.PosSale.query.one()
+        self.assertEqual(sale.status,'Ready')
+        self.fixture.waiver.is_archived=True;main.db.session.commit()
+        result=self.admin.post(f'/admin/pos/sales/{sale.id}/start',data={'csrf_token':'admin-token'})
+        self.assertEqual(result.status_code,302)
+        self.assertEqual(main.db.session.get(main.PosSale,sale.id).status,'Ready')
+        self.assertEqual(main.db.session.get(main.PosProduct,product.id).stock_quantity,3)
+
+    def test_quick_summary_manager_only_and_unconfirmed_excluded(self):
+        today=datetime.now(ZoneInfo('Europe/London')).date()
+        event=main.Event(name='Selected Market',event_date=today,status='Open')
+        other=main.Event(name='Other event',event_date=today,status='Open')
+        main.db.session.add_all([event,other]);main.db.session.flush()
+        now=datetime.utcnow()
+        for ref,status,method,amount,eid in [('cash','Paid','Cash',20,event.id),('card','Paid','Card',15,event.id),
+                ('pending','Awaiting verification','Card',7,event.id),('cancel-review','Cancellation review','Card',3,event.id),
+                ('cancelled','Cancelled','Card',9,event.id),('other','Paid','Cash',100,other.id)]:
+            main.db.session.add(main.PosSale(reference='summary-'+ref,status=status,method=method,amount=amount,
+                trading_event_id=eid,items_json='[]',created_at=now,paid_at=now if status=='Paid' else None))
+        main.db.session.commit()
+        url=f'/admin/pos/event-summary/quick?event_id={event.id}'
+        data=self.admin.get(url).json
+        self.assertEqual(data['net'],'35.00')
+        self.assertEqual(data['cash_net'],'20.00')
+        self.assertEqual(data['card_net'],'15.00')
+        self.assertEqual(data['unresolved']['count'],2)
+        self.assertEqual(data['unresolved']['amount'],'10.00')
+        self.assertIsNone(data['cashup']['variance'])
+        self.assertIn('Whole-day',data['cashup']['scope'])
+        # A saved whole-day count is shown but never treated as event-specific.
+        ledger=main.app.extensions['pos_ledger']
+        reconciliation=main.pos_operation_models[1](day=today,revision=1,status='Closed',recorded_by='Manager',
+            data_json=json.dumps(dict(ledger=ledger.summary(today),expected_cash='100.00',counted_cash='99.00',cash_variance='-1.00')))
+        main.db.session.add(reconciliation);main.db.session.commit()
+        self.assertEqual(self.admin.get(url).json['cashup']['variance'],'-1.00')
+        main.db.session.add(main.PosSale(reference='summary-change',status='Paid',method='Cash',amount=1,
+            trading_event_id=other.id,items_json='[]',paid_at=now))
+        main.db.session.commit()
+        changed=self.admin.get(url).json['cashup']
+        self.assertIn('changed since cash-up',changed['status'])
+        self.assertIsNone(changed['variance'])
+        self.assertIn(b'id="pos-quick-summary-open"',self.admin.get('/admin/pos').data)
+        staff=main.pos_staff_models[0](username='summary-cashier',name='Cashier',password_hash='unused',role='cashier')
+        main.db.session.add(staff);main.db.session.commit()
+        client=main.app.test_client()
+        with client.session_transaction() as state:
+            state.update(pos_staff_id=staff.id,pos_last_activity=now.timestamp(),pos_signed_in_at=now.timestamp())
+        self.assertEqual(client.get(url).status_code,403)
 
     @unittest.skipUnless(EDGE.is_file(), 'Microsoft Edge is not installed')
     def test_live_till_fills_the_viewport_and_shows_paid_extra_time(self):
@@ -233,7 +351,7 @@ class PosTest(unittest.TestCase):
         mocked = b'''<script>
         const fetchOther = window.fetch;
         window.fetch = (target, options) => String(target).includes('/event-progress') ? (window.failSync ? Promise.reject(Error('offline')) : Promise.resolve({ok:true,json:async()=>({
-          name:'Paint count', total:4, automatic:3, adjustment:1, extended:true,
+          name:'Paint count', setting:'Private', manual_allowed:true, total:4, automatic:3, adjustment:1, extended:true,
           history:[{actor:'Till staff',delta:1,time:'20 Dec, 14:05'}],
           scheduled:new Date(Date.now()-60000).toISOString(), finish:new Date(Date.now()+600000).toISOString(), warning_minutes:15
         })})) : fetchOther(target, options);

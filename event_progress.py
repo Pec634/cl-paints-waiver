@@ -87,7 +87,9 @@ def register(app, db, Progress, Adjustment, Event, Booking, Sale, Visit, origina
         automatic = automatic_count(event.id)
         adjustment = saved.adjustment if saved else 0
         history = Adjustment.query.filter_by(event_id=event.id).order_by(Adjustment.id.desc()).limit(12)
-        return dict(event_id=event.id, name=event.name, setting=event_setting(event), automatic=automatic, adjustment=adjustment,
+        setting = event_setting(event)
+        return dict(event_id=event.id, name=event.name, setting=setting, manual_allowed=setting == 'Private',
+                    automatic=automatic, adjustment=adjustment,
                     history=[dict(delta=row.delta, actor=row.actor,
                                   at=row.recorded_at.replace(tzinfo=timezone.utc).isoformat(),
                                   time=row.recorded_at.replace(tzinfo=timezone.utc).astimezone(UK).strftime('%d %b, %H:%M'))
@@ -125,6 +127,11 @@ def register(app, db, Progress, Adjustment, Event, Booking, Sale, Visit, origina
             abort(404)
         if request.method == 'POST':
             check_csrf()
+            # Private groups may be painted as part of the prepaid booking
+            # without individual waivers or till sales. Public event totals
+            # come from recorded sales/visits; retain historical adjustments.
+            if event_setting(event) != 'Private':
+                return jsonify(error='Manual counting is available for private bookings only.'), 403
             delta = request.form.get('delta', type=int)
             if delta not in (-1, 1):
                 abort(400)

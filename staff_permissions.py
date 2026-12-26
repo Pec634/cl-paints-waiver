@@ -69,7 +69,7 @@ for area, names in {
     'notifications': 'admin_notification_centre admin_phone_notifications',
     'photos': 'admin_photo_upload admin_photo_asset admin_photo_library admin_photo_image admin_website_stories',
     'website': 'admin_website_builder admin_website_report',
-    'pos_manager': 'pos_library_save pos_library_batch pos_library_delete pos_library_order pos_variation_colours_save pos_category_save pos_cash_export pos_reconcile pos_refund pos_refund_verify pos_refund_receipt_retry pos_refund_loyalty_review pos_cancel_order',
+    'pos_manager': 'pos_library_save pos_library_batch pos_library_delete pos_library_order pos_library_favourite pos_variation_colours_save pos_category_save pos_cash_export pos_reconcile pos_refund pos_refund_verify pos_refund_receipt_retry pos_refund_loyalty_review pos_cancel_order pos_quick_event_summary',
 }.items():
     ENDPOINT_AREAS.update(dict.fromkeys(names.split(),area))
 

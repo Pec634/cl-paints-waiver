@@ -36,6 +36,8 @@
   setTimeout(checkConnection, 1000);
   setInterval(checkConnection, 15000);
   const storageKey = 'clpaints-pos-draft';
+  const newSaleToken = get('pos-checkout').elements.sale_token.value;
+  const isRecovery = () => get('pos-checkout').elements.sale_token.value.startsWith('retry-');
   const receipt = get('pos-cash-receipt');
   try {
     if (receipt && receipt.dataset.completedReference === 'POS-' + sessionStorage.getItem('clpaints-pos-submitted')) {
@@ -89,6 +91,50 @@
   const parsePrice = value => /^\d+(\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 99999 ? Math.round(Number(value) * 100) : null;
   const variationPrice = (button, prices, variation) =>
     parsePrice(hasOwn(prices, variation) ? prices[variation] : button.dataset.productPrice);
+  function paintGate() {
+    const event = get('pos-trading-event');
+    const publicEvent = event?.selectedOptions[0]?.dataset.loyaltyEligible === 'true';
+    const quantity = items.filter(item => products.some(button => Number(button.dataset.productId) === item.product_id &&
+      (button.dataset.paintingItem === 'true' || button.dataset.loyaltyReward === 'true'))).reduce((sum,item)=>sum+item.quantity,0);
+    const loyaltyIds = [...document.querySelectorAll('input[name=loyalty_participant_id]:checked:not(:disabled)')].map(field=>String(field.value));
+    const people = waiver?.paintedPeople || [];
+    let ids = [...new Set(people.map(person=>String(person.id)))];
+    if (publicEvent && quantity > 0 && !ids.length) {
+      ids = [...new Set(loyaltyIds)];
+      if (!ids.length && quantity === 1 && waiver?.participantId) ids = [String(waiver.participantId)];
+    }
+    const required = !!publicEvent && quantity > 0;
+    let error = '';
+    if (required && !waiver) error = 'A valid waiver is required before taking payment for face painting.';
+    else if (required && ids.length !== quantity) error = `Select ${quantity} painted participant${quantity===1?'':'s'} on the waiver. ${ids.length} selected.`;
+    else if (required && loyaltyIds.some(id=>!ids.includes(id))) error = 'Loyalty recipients must be among the painted participants.';
+    else if (required && rewardDiscount() && waiver?.participantId && !ids.includes(String(waiver.participantId))) error = 'Select the free face-paint recipient as one of the painted participants.';
+    return {required,quantity,ids,error,people};
+  }
+
+  function refreshPaymentGate(gate) {
+    const total=amountDue(),freeSale=!!rewardDiscount()&&!total;
+    const unavailable=!items.length||total>9999999||!!gate.error;
+    get('pos-cash-open').disabled=unavailable||freeSale;
+    get('pos-reward-complete').disabled=unavailable||!freeSale;
+    const card=get('pos-card-pay');
+    if(card){
+      const readerUnavailable=card.dataset.readerUnavailable==='true';
+      const unconfigured=card.dataset.unconfigured==='true';
+      card.disabled=unavailable||freeSale||readerUnavailable||unconfigured||total<100;
+      card.classList.toggle('pos-card-ready',!card.disabled);
+      const status=get('pos-card-status');
+      status.dataset.state=card.disabled?'unavailable':'ready';
+      status.textContent=gate.error?'Complete the waiver check before taking payment.':
+        unconfigured?'Card payment is unavailable until SumUp is configured on the website server.':
+        readerUnavailable?'Open the CL Paints POS Android app to take card payments.':
+        !items.length?'Add an item to enable card payment.':
+        total<100?'Card payments start at £1.00.':
+        total>9999999?'The basket exceeds the maximum sale amount.':'Card payment is ready. Tap Card to open SumUp.';
+    }
+    if(gate.error&&!get('pos-cash-panel').hidden)closeCash();
+    updateCash();
+  }
   function updateSaleOptions() {
     const selectedEvent = get('pos-trading-event');
     const recipients = document.querySelectorAll('input[name=loyalty_participant_id]:checked').length;
@@ -100,14 +146,20 @@
       .map(field => field.closest('label')?.textContent.trim()).filter(Boolean);
     const painted = waiver?.paintedPeople || [];
     get('pos-total-customer').textContent = waiver ? `${waiver.label} · ${painted.length ? 'Being painted: ' + painted.map(person=>person.name).join(', ') : selectedPeople.length ? 'Selected: ' + selectedPeople.join(', ') : waiver.participantName || 'Whole waiver / account'}` : 'No waiver linked';
-    const paintingQuantity = items.filter(item=>products.some(button=>Number(button.dataset.productId)===item.product_id && button.dataset.loyaltyReward==='true')).reduce((sum,item)=>sum+item.quantity,0);
-    const count = painted.length || selectedPeople.length;
-    quantityWarning.hidden = !count || !items.length || paintingQuantity===count;
-    quantityWarning.textContent = `Check painting quantity: ${count} participant${count===1?'':'s'} selected and ${paintingQuantity} face paints in the basket. Only items marked as face paint / loyalty eligible are counted. Other purchases can be paid for as usual.`;
+    const gate = paintGate();
+    const count = gate.ids.length;
+    const paintingQuantity = gate.quantity;
+    const action = get('pos-checkout-waiver-action');
+    if (action) action.hidden = !gate.error;
+    quantityWarning.hidden = !gate.error && !gate.required && (!count || !items.length || paintingQuantity===count);
+    quantityWarning.dataset.state = gate.error ? 'blocked' : gate.required ? 'ready' : 'notice';
+    quantityWarning.textContent = gate.error || (gate.required ? `Waiver linked · ${count} of ${paintingQuantity} painted participants selected.` :
+      `Check painting quantity: ${count} participant${count===1?'':'s'} selected and ${paintingQuantity} face paints in the basket.`);
     let paintedFields = get('pos-painted-fields');
     if(!paintedFields){paintedFields=document.createElement('span');paintedFields.id='pos-painted-fields';get('pos-checkout').append(paintedFields);}
     paintedFields.replaceChildren();
-    painted.forEach(person=>{const field=document.createElement('input');field.type='hidden';field.name='painted_participant_id';field.value=person.id;paintedFields.append(field);});
+    gate.ids.forEach(id=>{const field=document.createElement('input');field.type='hidden';field.name='painted_participant_id';field.value=id;paintedFields.append(field);});
+    refreshPaymentGate(gate);
   }
   function updateEventSelection(){
     const event=get('pos-trading-event');
@@ -186,7 +238,7 @@
     const field = get('pos-cash-tender');
     const raw = field.value;
     const tender = /^\d+(\.\d{1,2})?$/.test(raw) && Number(raw) <= 999999.99 ? Math.round(Number(raw) * 100) : null;
-    const valid = items.length > 0 && total <= 9999999 && tender !== null && tender >= total;
+    const valid = items.length > 0 && !paintGate().error && total <= 9999999 && tender !== null && tender >= total;
     get('pos-cash-confirm').disabled = !valid;
     get('pos-cash-cancel').disabled = false;
     get('pos-cash-change').textContent = tender === null ? 'Enter the amount received.' : tender < total ? `Still to receive: ${money(total - tender)}` : `Change to give: ${money(tender - total)}`;
@@ -211,7 +263,7 @@
     get('pos-basket').replaceChildren();
     get('pos-basket-empty').hidden = items.length > 0;
     get('pos-clear-basket').disabled = items.length === 0;
-    if (get('pos-hold-basket')) get('pos-hold-basket').disabled = !items.length;
+    if (get('pos-hold-basket')) get('pos-hold-basket').disabled = !items.length || isRecovery();
     let total = 0;
     items.forEach((item, index) => {
       total += item.quantity * item.pence;
@@ -327,12 +379,14 @@
     save();
   }
   const products = [...document.querySelectorAll('[data-product-id]')];
+  let productOrder = products.map(button=>Number(button.dataset.productId));
   const library = get('pos-library');
   library.querySelector('[data-pos-open-on-load]')?.showModal();
   const orderForm = get('pos-tile-order-form');
   const batchForm = get('pos-batch-editor');
   const pendingEdits = new Map();
   const variationColourEditors = new Map();
+  const favouriteEditors = new Map();
   const colourPalettes = new WeakMap();
   const colourDialog = get('pos-colour-dialog');
   const validColour = value => /^#[0-9a-f]{6}$/i.test(value);
@@ -570,12 +624,26 @@
       const row = form.closest('tr');
       const fieldsInRow = row.querySelectorAll('[data-pos-inline-edit]');
       function queue(fields) {
-        const changed = JSON.stringify(fields) !== JSON.stringify(original);
+        const changed = [...new Set([...Object.keys(fields), ...Object.keys(original)])].some(key=>fields[key]!==original[key]);
         if (changed) pendingEdits.set(fields.product_id, fields);
         else pendingEdits.delete(fields.product_id);
         row.querySelector('[data-pos-edit-pending]').hidden = !changed;
         report();
       }
+      favouriteEditors.set(original.product_id, enabled => {
+        // Keep the existing item editor and queued edits in step with direct pinning.
+        form.elements.shortcut.defaultChecked = enabled;
+        form.elements.shortcut.checked = enabled;
+        if (enabled) original.shortcut = 'yes';
+        else delete original.shortcut;
+        const pending = pendingEdits.get(original.product_id);
+        if (pending) {
+          const next = {...pending};
+          if (enabled) next.shortcut = 'yes';
+          else delete next.shortcut;
+          queue(next);
+        }
+      });
       variationColourEditors.set(original.product_id, {
         options: row.querySelector('[data-pos-inline-edit][name=tile_colour]'),
         set(variation, colour) {
@@ -765,7 +833,9 @@
         const rows = new Map([...library.querySelectorAll('[data-pos-managed-item]')].map(row => [Number(row.dataset.posManagedItem), row]));
         const grid = library.querySelector('.pos-product-grid');
         const table = library.querySelector('.pos-management-table tbody');
+        productOrder = [...data.product_ids];
         grid.append(...data.product_ids.map(id => tiles.get(id)));
+        sortFavourites();
         grid.dataset.columns = String(data.columns);
         table.append(...data.product_ids.map(id => rows.get(id)));
         savedRows = [...list.children];
@@ -928,6 +998,91 @@
     picker.showModal();
     variationGrid.querySelector('button')?.focus();
   }));
+  const sellingGrid = library.querySelector('.pos-product-grid');
+  function sortFavourites() {
+    // Keep one original tile per product; saved manager order is preserved inside
+    // the favourites and ordinary-item groups. The manager's reorder UI is unchanged.
+    const ordered = new Map(products.map(button => [Number(button.dataset.productId), button]));
+    const first = productOrder.map(id=>ordered.get(id)).filter(Boolean);
+    sellingGrid.append(...[...first.filter(b=>b.dataset.productShortcut==='true'),
+      ...first.filter(b=>b.dataset.productShortcut!=='true')].map(b=>b.closest('.pos-product-entry')));
+  }
+  sortFavourites();
+  const mobileColumns = get('pos-mobile-columns');
+  if (mobileColumns) {
+    try {
+      const saved = localStorage.getItem('clpaints-pos-mobile-columns');
+      if (saved === '2' || saved === '3') mobileColumns.value = saved;
+    } catch (_) {}
+    sellingGrid.dataset.mobileColumns = mobileColumns.value;
+    mobileColumns.addEventListener('change', () => {
+      if (!['2','3'].includes(mobileColumns.value)) return;
+      sellingGrid.dataset.mobileColumns = mobileColumns.value;
+      try { localStorage.setItem('clpaints-pos-mobile-columns', mobileColumns.value); } catch (_) {}
+    });
+  }
+  const editFavourites = get('pos-edit-favourites');
+  const favouriteStatus = get('pos-favourites-status');
+  function updatePin(button, pinned) {
+    button.dataset.productShortcut = String(pinned);
+    button.querySelector('strong').textContent = (pinned ? '★ ' : '')+button.dataset.productName;
+    const pin = button.closest('.pos-product-entry').querySelector('[data-pos-favourite-url]');
+    if (pin) {
+      pin.setAttribute('aria-pressed', String(pinned));
+      pin.setAttribute('aria-label', (pinned?'Unpin ':'Pin ')+button.dataset.productName);
+      pin.textContent = pinned?'★ Unpin':'☆ Pin';
+    }
+  }
+  if (editFavourites) {
+    for (const button of products) {
+      const pin = button.closest('.pos-product-entry').querySelector('[data-pos-favourite-url]');
+      if (!pin) continue;
+      updatePin(button,button.dataset.productShortcut==='true');
+      pin.addEventListener('click', async () => {
+        if (pin.disabled) return;
+        pin.disabled = true;
+        const pinned = button.dataset.productShortcut !== 'true';
+        try {
+          const response = await fetch(pin.dataset.posFavouriteUrl, {method:'POST',
+            credentials:'same-origin',headers:{Accept:'application/json'},
+            body:new URLSearchParams({csrf_token:get('pos-checkout').elements.csrf_token.value,favourite:pinned?'yes':'no'})});
+          if (response.redirected || !response.ok) throw new Error('Could not save favourite.');
+          const result = await response.json();
+          if (Number(result.product_id)!==Number(button.dataset.productId) || typeof result.favourite!=='boolean')
+            throw new Error('Could not confirm favourite.');
+          updatePin(button,result.favourite);
+          favouriteEditors.get(button.dataset.productId)?.(result.favourite);
+          sortFavourites();filterProducts();render();
+          favouriteStatus.hidden = false;
+          favouriteStatus.textContent = button.dataset.productName+(result.favourite?' pinned to the top.':' unpinned.');
+        } catch (_) {
+          favouriteStatus.hidden=false;
+          favouriteStatus.textContent='Could not save this favourite. Try again.';
+        } finally {
+          pin.disabled=false;
+          if (!pin.hidden && !pin.closest('.pos-product-entry').hidden) pin.focus({preventScroll:true});
+        }
+      });
+    }
+    editFavourites.addEventListener('click', () => {
+      const enabled = editFavourites.getAttribute('aria-pressed') !== 'true';
+      editFavourites.setAttribute('aria-pressed', String(enabled));
+      editFavourites.textContent = enabled?'Done editing favourites':'Edit favourites';
+      favouriteStatus.hidden=!enabled;
+      if (enabled) favouriteStatus.textContent='Pin or unpin items below. Changes are saved for every till.';
+      library.querySelectorAll('[data-pos-favourite-url]').forEach(pin => {pin.hidden=!enabled;});
+    });
+  }
+  function updateEventSummary() {
+    const selected=get('pos-trading-event')?.selectedOptions[0];
+    const timer=get('pos-booking-timer')?.selectedOptions[0];
+    const label=get('pos-event-selection-label');
+    if(label) label.textContent=selected?.value ? selected.textContent.trim() :
+      timer?.value ? timer.textContent.trim()+' · Timer only' : 'Daily till';
+  }
+  get('pos-trading-event')?.addEventListener('change',updateEventSummary);
+  get('pos-booking-timer')?.addEventListener('change',updateEventSummary);
+  updateEventSummary();
   function filterProducts() {
     const query = get('pos-library-search').value.trim().toLowerCase();
     const category=get('pos-product-category')?.value || '';
@@ -940,6 +1095,12 @@
       button.closest('.pos-product-entry').hidden = button.hidden;
     });
     get('pos-library-status').textContent = `${products.filter(button => !button.closest('.pos-product-entry').hidden).length} items shown`;
+    const filterCount = get('pos-active-filter-count');
+    if (filterCount) {
+      const active = Number(Boolean(category))+Number(Boolean(shortcuts));
+      filterCount.hidden = !active;
+      filterCount.textContent = active || '';
+    }
   }
   get('pos-library-search')?.addEventListener('input',filterProducts);
   get('pos-product-category')?.addEventListener('change',filterProducts);
@@ -1211,6 +1372,7 @@
   searchForm.addEventListener('submit', event => { event.preventDefault(); queueWaiverSearch(true); });
   const showWaivers = () => document.dispatchEvent(new Event('pos-waivers-open'));
   get('pos-change-waiver')?.addEventListener('click',showWaivers);
+  get('pos-checkout-waiver-action')?.addEventListener('click',showWaivers);
   get('pos-clear-waiver').onclick = () => {
     waiver = null;
     const receiptEmail = get('pos-receipt-email');
@@ -1222,6 +1384,7 @@
   get('pos-clear-basket').onclick = () => {
     clearUndo();
     items = [];
+    if (isRecovery()) get('pos-checkout').elements.sale_token.value = newSaleToken;
     get('pos-error').textContent = '';
     render();
     if (get('pos-library-status')) get('pos-library-status').textContent = 'Basket cleared.';
@@ -1316,6 +1479,7 @@
     get('pos-refresh-held').onclick=refresh;
     get('pos-held-controls').addEventListener('toggle',()=>{if(get('pos-held-controls').open)refresh();});
     get('pos-hold-basket').onclick=async () => {
+      if (isRecovery()) {feedback.textContent='Complete or clear the restored basket first; it is tied to the previous failed checkout.';return;}
       const label=get('pos-hold-label').value.trim();
       if (!label) {feedback.textContent='Enter a name for this held basket.';return;}
       get('pos-hold-basket').disabled=true;
@@ -1338,6 +1502,8 @@
   get('pos-checkout').addEventListener('submit', event => {
     if (connectionLost || !navigator.onLine) { event.preventDefault(); get('pos-error').textContent = 'Reconnect to the till server before taking payment. If a customer already tapped their card, check pending payments before charging again.'; checkConnection(); return; }
     if(savingTillEvent){event.preventDefault();get('pos-error').textContent='Please wait while the till event is saved, then try payment again.';return;}
+    const gate=paintGate();
+    if(gate.error){event.preventDefault();updateSaleOptions();get('pos-checkout-waiver-action')?.focus();return;}
     const eventField = get('pos-trading-event');
     if (eventField) {
       eventField.required = !!document.querySelector('input[name=loyalty_participant_id]:checked');
@@ -1362,6 +1528,39 @@
     clearUndo();
     try { sessionStorage.setItem('clpaints-pos-submitted', get('pos-checkout').elements.sale_token.value); } catch (_) {}
   });
+  const recoveryPayload = get('pos-recovery-payload');
+  if (recoveryPayload) {
+    const message = get('pos-recovery-message'), apply = get('pos-recovery-apply');
+    try {
+      const recovery = JSON.parse(recoveryPayload.textContent);
+      const removeRecoveryParam = () => {
+        const url = new URL(location.href); url.searchParams.delete('restore_sale');
+        history.replaceState(history.state, '', url);
+      };
+      const restoreBasket = () => {
+        if (items.length) {
+          message.textContent = 'Hold or clear the current basket before restoring this checkout.';
+          apply.hidden = false; return;
+        }
+        clearUndo();
+        items = recovery.items;
+        get('pos-checkout').elements.sale_token.value = recovery.sale_token;
+        waiver = null; closeCash(); updateLoyalty();
+        get('pos-receipt-requested').checked = false;
+        get('pos-receipt-email').value = ''; delete get('pos-receipt-email').dataset.prefilled;
+        updateReceipt(); updateEventSelection(); render();
+        apply.hidden = true;
+        message.textContent = `Basket from sale #${recovery.sale_id} restored. ${recovery.changed ? 'Prices or discounts have changed; ' : ''}review current prices, re-link any waiver and select the payment method again. No charge has been made. Finish or clear this basket before holding another.`;
+        removeRecoveryParam();
+        document.dispatchEvent(new Event('pos-basket-open'));
+      };
+      apply.onclick = restoreBasket;
+      if (isRecovery() && get('pos-checkout').elements.sale_token.value === recovery.sale_token && items.length) {
+        message.textContent = 'This recovered basket is already open. Your edits have been kept; review it before payment.';
+        removeRecoveryParam();
+      } else restoreBasket();
+    } catch (_) { message.textContent = 'This basket could not be restored. Review the sale and current item library.'; }
+  }
   updateReceipt();
   updateEventSelection();
   render();

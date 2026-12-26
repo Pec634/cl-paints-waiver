@@ -4,7 +4,14 @@
   {% if event_progress_url %}<section class="pos-event-progress" id="pos-event-progress" aria-label="Event countdown and painted count" data-url="{{ event_progress_url }}" hidden>
     <div><strong id="pos-progress-name"></strong><span id="pos-progress-clock"></span><small id="pos-progress-sync" role="status"></small></div>
     <div class="pos-progress-count"><strong id="pos-progress-total" aria-live="polite"></strong><small id="pos-progress-breakdown"></small></div>
-    <div class="pos-progress-adjust" role="group" aria-label="Adjust painted participant count"><button type="button" data-delta="-1" aria-label="Subtract one participant from the painted total">−</button><button type="button" data-delta="1" aria-label="Add one unrecorded painted participant" title="Add one participant who has been painted and is not already counted">+</button></div>
+    <div class="pos-progress-adjust" role="group" aria-label="Adjust private booking painted participant count" hidden><button type="button" data-delta="-1" aria-label="Subtract one participant from the painted total">−</button><button type="button" data-delta="1" aria-label="Add one unrecorded painted participant" title="Add one participant who has been painted and is not already counted">+</button></div>
     <span id="pos-progress-error" role="status"></span>
   </section>{% endif %}
+  {% if event_timers is defined and (trading_events or event_timers.bookings) %}
+  <div class="pos-sticky-timing" id="pos-event-timing" data-timing-url="{{ url_for('pos_event_timing') }}" data-timing-day="{{ timer_day }}" hidden>
+    <p id="pos-event-countdown" class="dashboard-tag dashboard-countdown" hidden></p>
+    <p id="pos-event-extension" class="pos-time-extension" hidden></p>
+    <p id="pos-event-sync" class="pos-time-extension" hidden>Couldn’t refresh event timing. Showing the last confirmed time.</p>
+  </div>
+  {% endif %}
   <div class="pos-popup-content">

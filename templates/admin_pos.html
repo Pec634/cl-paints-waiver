@@ -2,11 +2,13 @@
 {% block title %}Point of sale | CL Paints{% endblock %}
 {% block body %}
 {% set pos_reader_app = 'CLPaintsPOSAndroid/' in request.user_agent.string %}
-<link rel="stylesheet" href="{{ url_for('static', filename='pos.css', v='20261226-history') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='pos.css', v='20261226-checkout-summary') }}">
 <div class="admin">{% include '_pos_sidebar.html' %}<main id="portal-main" class="pos-main" data-pos-manager="{{ 'true' if pos_manager else 'false' }}">
   <header><small>CL PAINTS · STAFF TILL</small><h1>Point of sale</h1><p>Build a sale, check a waiver and take payment.</p></header>
   {% include '_pos_popup_start.html' %}
-  <section class="pos-event-controls" aria-label="Event controls">
+  <details class="pos-event-controls" id="pos-event-options">
+    <summary><span>Event options</span><span id="pos-event-selection-label">{{ 'Selected event' if till_event_id else 'Daily till' }}</span><span id="pos-paint-summary" hidden></span></summary>
+    <div class="pos-event-options-body">
     {% if trading_events or event_timers.bookings %}
     <div class="pos-trading-event">
       <label for="pos-trading-event">Till event</label>
@@ -38,14 +40,24 @@
         {% endif %}
       </div>
       <p id="pos-till-event-status" role="status"></p>
-      <div id="pos-event-timing" data-timing-url="{{ url_for('pos_event_timing') }}" data-timing-day="{{ timer_day }}" hidden>
-        <p id="pos-event-countdown" class="dashboard-tag dashboard-countdown" hidden></p>
-        <p id="pos-event-extension" class="pos-time-extension" hidden></p>
-        <p id="pos-event-sync" class="pos-time-extension" hidden>Couldn’t refresh event timing. Showing the last confirmed time.</p>
-      </div>
     </div>
     {% endif %}
     <a class="btn" id="pos-add-booking-time-link" href="{{ url_for('pos_booking_extra_time') }}">Add booking time</a>
+    {% if pos_manager and trading_events and pos_quick_summary_url %}<button type="button" id="pos-quick-summary-open" class="pos-secondary" data-url="{{ pos_quick_summary_url }}" aria-haspopup="dialog" aria-controls="pos-quick-summary" {% if not till_event_id %}disabled{% endif %}>Event summary</button>
+    <dialog class="pos-library-dialog pos-quick-summary" id="pos-quick-summary" aria-labelledby="pos-quick-summary-title">
+      <header class="pos-library-dialog-heading"><h3 id="pos-quick-summary-title">End-of-event summary</h3><button type="button" class="pos-secondary" id="pos-quick-summary-close">Close</button></header>
+      <p id="pos-quick-summary-status" role="status"></p>
+      <div id="pos-quick-summary-body" hidden>
+        <p id="pos-quick-summary-event"></p>
+        <div class="pos-quick-stats"><div><small>Net till takings</small><strong id="pos-quick-net">—</strong></div><div><small>Participants painted</small><strong id="pos-quick-painted">—</strong></div><div><small>Cash after refunds</small><strong id="pos-quick-cash">—</strong></div><div><small>Card after refunds</small><strong id="pos-quick-card">—</strong></div><div><small>Gross sales</small><strong id="pos-quick-gross">—</strong></div><div><small>Refunds</small><strong id="pos-quick-refunds">—</strong></div></div>
+        <p class="muted">Confirmed till sales only. Booking payments outside the till are not included.</p>
+        <section class="pos-quick-block"><h4>Card payments awaiting confirmation</h4><p id="pos-quick-outstanding"></p><p id="pos-quick-ready"></p><small>These are not included in confirmed takings.</small></section>
+        <section class="pos-quick-block"><h4 id="pos-quick-cashup-scope">Cash-up</h4><p id="pos-quick-cashup-status"></p>
+        <dl id="pos-quick-cashup-values" class="client-detail" hidden><dt>Expected cash</dt><dd id="pos-quick-expected"></dd><dt>Counted cash</dt><dd id="pos-quick-counted"></dd><dt>Difference</dt><dd id="pos-quick-variance"></dd></dl>
+        <a class="btn" id="pos-quick-cashup-link" href="{{ url_for('pos_reconcile') }}">Open cash-up</a></section>
+      </div>
+      <button type="button" id="pos-quick-summary-refresh" class="pos-secondary">Refresh totals</button>
+    </dialog>{% endif %}
     {% if event_progress_url %}<details id="pos-progress-history" class="pos-progress-history" hidden><summary>Painted count history</summary><ol id="pos-progress-history-list"></ol><p id="pos-progress-history-empty">No manual adjustments recorded.</p></details>{% endif %}
     {% if event_progress_url %}<section id="pos-paint-timer" class="pos-paint-timer" aria-label="Face painting timer" hidden>
       <strong id="pos-paint-elapsed" aria-label="Elapsed painting time">0:00</strong>
@@ -53,7 +65,10 @@
       <button type="button" id="pos-paint-cancel" class="pos-secondary" hidden>Discard timing</button>
       <span id="pos-paint-average" role="status"></span>
     </section>{% endif %}
-  </section>
+    </div>
+  </details>
+  {% if recovery %}<section class="pos-notice" id="pos-recovery" role="status"><p id="pos-recovery-message">Review the restored basket before choosing payment.</p><button id="pos-recovery-apply" type="button" class="pos-secondary" hidden>Restore basket after clearing the current basket</button></section><script type="application/json" id="pos-recovery-payload">{{ recovery|tojson }}</script>{% endif %}
+  {% if expired_ready_sale %}<p class="pos-notice">Checkout expired before payment started. <a href="{{ url_for('pos_sale', sale_id=expired_ready_sale.id, review=1) }}">Review the previous checkout and restore its basket.</a></p>{% endif %}
   {% if timed_out_sale %}<p class="pos-notice" role="status">Card checkout timed out. If the customer paid on the reader, <a href="{{ url_for('pos_sale', sale_id=timed_out_sale.id) }}">check the payment with SumUp</a> before charging again.</p>{% endif %}
   {% set messages = get_flashed_messages() %}
   {% if not (pos_manager and library_open) %}{% for message in messages %}<p role="alert" class="pos-notice">{{ message }}</p>{% endfor %}{% endif %}
@@ -62,19 +77,27 @@
     <section class="panel pos-library" id="pos-library" aria-labelledby="pos-library-title" data-stock-url="{{ url_for('pos_stock') }}"><h2 id="pos-library-title" tabindex="-1">Item library</h2>
       <div class="pos-library-toolbar">
         <div class="pos-library-search-control"><label for="pos-library-search">Find an item</label><input id="pos-library-search" type="search" placeholder="Search items and variations" autocomplete="off"></div>
-        <div class="pos-library-filters">
-          <label>Category<select id="pos-product-category"><option value="">All categories</option>{% for category in product_categories %}<option>{{ category }}</option>{% endfor %}</select></label>
-          <label><input type="checkbox" id="pos-shortcuts-only"> Quick items only</label>
-        </div>
-        <div class="pos-library-actions">
-          <button type="button" class="pos-secondary" id="pos-show-all-items">Clear filters</button>
-          {% if trading_events %}<button type="button" class="pos-secondary" id="pos-save-event-menu" hidden>Save filters for this event</button>{% endif %}
-        </div>
+        <details class="pos-library-filter-options" id="pos-library-filter-options">
+          <summary>Filters <span id="pos-active-filter-count" hidden></span></summary>
+          <div class="pos-library-filter-body">
+            <div class="pos-library-filters">
+              <label>Category<select id="pos-product-category"><option value="">All categories</option>{% for category in product_categories %}<option>{{ category }}</option>{% endfor %}</select></label>
+              <label><input type="checkbox" id="pos-shortcuts-only"> Quick items only</label>
+              <label class="pos-mobile-layout-control">Phone tile columns<select id="pos-mobile-columns"><option value="2">Two columns</option><option value="3">Three columns</option></select><small>Applies only to this device on mobile.</small></label>
+            </div>
+            <div class="pos-library-actions">
+              <button type="button" class="pos-secondary" id="pos-show-all-items">Clear filters</button>
+              {% if trading_events %}<button type="button" class="pos-secondary" id="pos-save-event-menu" hidden>Save filters for this event</button>{% endif %}
+              {% if pos_manager %}<button type="button" class="pos-secondary" id="pos-edit-favourites" aria-pressed="false">Edit favourites</button>{% endif %}
+            </div>
+          </div>
+        </details>
         <p id="pos-library-status" role="status"></p>
+        {% if pos_manager %}<p id="pos-favourites-status" role="status" hidden></p>{% endif %}
       </div>
-      <div class="pos-product-grid" data-columns="{{ tile_columns }}" aria-label="Items for sale">
+      <div class="pos-product-grid" data-columns="{{ tile_columns }}" data-mobile-columns="2" aria-label="Items for sale">
       {% for product in products %}<div class="pos-product-entry"{% if product.tile_colour %} style="--pos-tile-colour:{{ product.tile_colour }}"{% endif %}>
-      <button type="button" class="pos-product" {% if product.available_stock == 0 %}disabled{% endif %} {% if product.variations %}aria-haspopup="dialog" data-variations="{{ product.variations|tojson|forceescape }}" data-shared-stock="{{ product.stock_quantity if product.stock_quantity is not none else '' }}" data-variation-prices="{{ product.variation_prices|tojson|forceescape }}" data-variation-stock="{{ product.variation_stock|tojson|forceescape }}" data-variation-colours="{{ product.variation_colours|tojson|forceescape }}"{% if pos_manager %} data-variation-save-url="{{ url_for('pos_variation_colours_save', product_id=product.id) }}"{% endif %}{% endif %} data-loyalty-reward="{{ 'true' if product.loyalty_reward else 'false' }}" data-product-id="{{ product.id }}" data-product-category="{{ product.category }}" data-product-shortcut="{{ 'true' if product.shortcut else 'false' }}" data-product-name="{{ product.name }}" data-product-price="{{ '%.2f'|format(product.price) }}"><strong>{% if product.shortcut %}&#9733; {% endif %}{{ product.name }}</strong><span>{% if product.variation_prices %}See variation prices{% else %}&pound;{{ '%.2f'|format(product.price) }}{% endif %}</span>{% if product.low_stock %}<span class="pos-stock-warning">{{ 'Out of stock' if product.available_stock == 0 else 'Low stock · ' ~ product.available_stock ~ ' left' }}</span>{% endif %}</button></div>{% else %}<p>Add your first item below to start using the till library.</p>{% endfor %}
+      <button type="button" class="pos-product" {% if product.available_stock == 0 %}disabled{% endif %} {% if product.variations %}aria-haspopup="dialog" data-variations="{{ product.variations|tojson|forceescape }}" data-shared-stock="{{ product.stock_quantity if product.stock_quantity is not none else '' }}" data-variation-prices="{{ product.variation_prices|tojson|forceescape }}" data-variation-stock="{{ product.variation_stock|tojson|forceescape }}" data-variation-colours="{{ product.variation_colours|tojson|forceescape }}"{% if pos_manager %} data-variation-save-url="{{ url_for('pos_variation_colours_save', product_id=product.id) }}"{% endif %}{% endif %} data-painting-item="{{ 'true' if product.painting_item else 'false' }}" data-loyalty-reward="{{ 'true' if product.loyalty_reward else 'false' }}" data-product-id="{{ product.id }}" data-product-category="{{ product.category }}" data-product-shortcut="{{ 'true' if product.shortcut else 'false' }}" data-product-name="{{ product.name }}" data-product-price="{{ '%.2f'|format(product.price) }}"><strong>{% if product.shortcut %}&#9733; {% endif %}{{ product.name }}</strong><span>{% if product.variation_prices %}See variation prices{% else %}&pound;{{ '%.2f'|format(product.price) }}{% endif %}</span>{% if product.low_stock %}<span class="pos-stock-warning">{{ 'Out of stock' if product.available_stock == 0 else 'Low stock · ' ~ product.available_stock ~ ' left' }}</span>{% endif %}</button>{% if pos_manager %}<button type="button" class="pos-favourite-toggle pos-secondary" hidden data-pos-favourite-url="{{ url_for('pos_library_favourite', product_id=product.id) }}" aria-pressed="{{ 'true' if product.shortcut else 'false' }}"> {{ '★ Unpin' if product.shortcut else '☆ Pin' }} </button>{% endif %}</div>{% else %}<p>Add your first item below to start using the till library.</p>{% endfor %}
       </div>
       <dialog id="pos-variation-picker" class="pos-library-dialog" aria-labelledby="pos-variation-title">
         <header class="pos-library-dialog-heading">
@@ -213,6 +236,7 @@
         <div class="pos-checkout-summary" id="pos-payment" aria-labelledby="pos-payment-title">
         <h3 id="pos-payment-title" tabindex="-1">Payment</h3>
         <p id="pos-participant-quantity-warning" role="status" hidden></p>
+        <button type="button" id="pos-checkout-waiver-action" class="pos-secondary" hidden>Find waiver &amp; select participants</button>
         <p id="pos-total-customer" aria-live="polite">No waiver linked</p><p id="pos-total" class="pos-total" aria-live="polite">Total £0.00</p>
         <p id="pos-card-status" class="pos-card-status" role="status">{% if not configured %}Card payment is unavailable until SumUp is configured on the website server.{% elif not pos_reader_app %}Open the CL Paints POS Android app to take card payments.{% else %}Add an item to enable card payment.{% endif %}</p>
         <div class="pos-payment-actions">
@@ -321,6 +345,6 @@
 <script src="{{ url_for('static', filename='event-countdown.js') }}" defer></script>
 <script src="{{ url_for('static', filename='pos-popup.js') }}" defer></script>
 <script src="{{ url_for('static', filename='pos-mobile-basket.js', v='20261226-history') }}" defer></script>
-<script src="{{ url_for('static', filename='pos.js', v='20261224-card') }}" defer></script>
-{% if event_progress_url %}<script src="{{ url_for('static', filename='pos-event-progress.js') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='pos.js', v='20261226-checkout-summary') }}" defer></script>
+{% if event_progress_url %}<script src="{{ url_for('static', filename='pos-event-progress.js', v='20261226-checkout-summary') }}" defer></script>{% endif %}
 {% endblock %}

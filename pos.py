@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import csv
+import hashlib
 from io import StringIO
 import json
 import os
@@ -185,6 +186,13 @@ def define_product_model(db):
         stock_quantity = db.Column(db.Integer)
         stock_warning = db.Column(db.Integer)
         loyalty_reward = db.Column(db.Boolean, nullable=False, default=False)
+
+        @property
+        def painting_item(self):
+            # Existing face-paint reward flag plus recognisable face-paint
+            # names/categories. No product records need to be rewritten.
+            return bool(self.loyalty_reward or re.search(r'\bface[\s_-]*paint(?:ing|s)?\b',
+                f'{self.name} {self.category}', re.IGNORECASE))
 
         @property
         def variations(self):
@@ -523,6 +531,108 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             return None
         return max(0, int((sale.created_at + timedelta(seconds=30) - datetime.utcnow()).total_seconds() * 1000))
 
+    def recovery_permitted(sale):
+        # Cashiers may restore their own unsuccessful checkout; managers/owner
+        # can help recover another staff member's basket. Never disclose consent.
+        return not session.get('pos_staff_id') or (access and access.manager()) or sale.staff_id == session.get('pos_staff_id')
+
+    def recoverable_sale(sale, *, allow_expired=False):
+        if (sale.method != 'Card' or sale.booking_extension or sale.paid_at is not None
+                or sale.transaction_code is not None or sale.reserved_stock_json is not None
+                or sale.next_verification_at is not None):
+            return False
+        if sale.status in ('Failed', 'Cancelled'):
+            return True
+        # Only a manager may abandon an expired Ready checkout, following the
+        # same cancellation rule as the existing never-started order flow.
+        return bool(allow_expired and sale.status == 'Ready' and payment_time_left(sale) == 0
+                    and (not session.get('pos_staff_id') or access and access.manager()))
+
+    def recovery_token(sale):
+        # One distinctly NEW reference per unsuccessful source. Restoring the
+        # same source on two terminals cannot generate two replacement sales.
+        digest = hashlib.sha256(('clpaints-pos-retry:' + sale.reference).encode()).hexdigest()[:24]
+        return f'retry-{sale.id}-{digest}'
+
+    def recovery_source(token):
+        match = re.fullmatch(r'retry-([1-9][0-9]{0,18})-([a-f0-9]{24})', token)
+        if not match or int(match.group(1)) > 2147483647:
+            return None
+        source = db.session.get(Sale, int(match.group(1)))
+        return source if source and secrets.compare_digest(token, recovery_token(source)) else None
+
+    def recovery_payload(sale):
+        # Use only saved item and variation identifiers, not stored client,
+        # waiver, email, discount, name or price data. Reprice from today's
+        # library and check availability; checkout validates it all again.
+        raw = json.loads(sale.items_json)
+        if not isinstance(raw, list) or not raw or len(raw) > 51:
+            raise ValueError('This older basket cannot be restored. Add saved items to a new basket.')
+        grouped = {}
+        for line in raw:
+            if (not isinstance(line, dict) or type(line.get('product_id')) is not int
+                    or line['product_id'] < 1 or type(line.get('quantity')) is not int
+                    or not 1 <= line['quantity'] <= 999 or not isinstance(line.get('variation', ''), str)):
+                raise ValueError('This basket contains an older or unsupported item. Add saved items to a new basket.')
+            key = (line['product_id'], line.get('variation', ''))
+            grouped[key] = grouped.get(key, 0) + line['quantity']
+        restored, shared, changed = [], {}, False
+        for (product_id, variation), quantity in grouped.items():
+            product = db.session.get(Product, product_id)
+            if not product or product.archived_at is not None:
+                raise ValueError('A saved item is no longer available. Review the item library before starting another sale.')
+            if (product.variations or variation) and variation not in product.variations:
+                raise ValueError(f'A saved variation of {product.name} is no longer available. Review the item library.')
+            available = product.variation_stock.get(variation)
+            if available is not None and quantity > available:
+                raise ValueError(f'Insufficient stock for {product.name} · {variation}. Review the item library.')
+            if available is None and product.stock_quantity is not None:
+                shared[product_id] = shared.get(product_id, 0) + quantity
+                if shared[product_id] > product.stock_quantity:
+                    raise ValueError(f'Insufficient stock for {product.name}. Review the item library.')
+            price = product.price_for(variation or None)
+            current_name = f'{product.name} · {variation}' if variation else product.name
+            changed = changed or any(str(line.get('name')) != current_name or Decimal(str(line.get('price'))) != price
+                                     for line in raw if (line['product_id'], line.get('variation', '')) == (product_id, variation))
+            # Reward lines are restored at the normal current item price, not
+            # a free sale; linking a valid waiver recomputes eligibility anew.
+            while quantity:
+                count = min(999, quantity)
+                restored.append(dict(product_id=product_id, name=current_name, quantity=count, price=str(price), variation=variation))
+                quantity -= count
+        cleaned, total = parse_items(json.dumps(restored))
+        return dict(sale_id=sale.id, sale_token=recovery_token(sale),
+                    items=[dict(product_id=item['product_id'], name=item['name'], quantity=item['quantity'],
+                                pence=int(Decimal(item['price'])*100), variation=item.get('variation','')) for item in cleaned],
+                    changed=changed or total != sale.amount)
+
+    @app.post('/admin/pos/sales/<int:sale_id>/restore-basket')
+    @admin_required
+    def pos_restore_basket(sale_id):
+        check()
+        sale = db.get_or_404(Sale, sale_id)
+        if not recovery_permitted(sale):
+            abort(403)
+        if not recoverable_sale(sale, allow_expired=True):
+            abort(409, 'This card payment is not confirmed unpaid. Check SumUp before taking another payment.')
+        if sale.status == 'Ready':
+            # The normal reader start is a compare-and-set against Ready and
+            # the same cutoff. Abandon only if it never started, atomically.
+            updated = Sale.query.filter_by(id=sale.id, method='Card', status='Ready').filter(
+                Sale.created_at <= datetime.utcnow() - timedelta(seconds=30),
+                Sale.paid_at.is_(None), Sale.transaction_code.is_(None), Sale.reserved_stock_json.is_(None),
+                Sale.next_verification_at.is_(None)).update({'status':'Cancelled', 'order_cancelled_at':datetime.utcnow(),
+                    'order_cancelled_by':access.actor() if access else 'Portal administrator'})
+            if not updated:
+                db.session.rollback()
+                abort(409, 'Payment status changed. Check SumUp before taking another payment.')
+            db.session.commit()
+        previous = Sale.query.filter_by(reference='POS-'+recovery_token(sale)).first()
+        if previous:
+            flash('This basket already has a replacement sale. Review its outcome before taking payment.')
+            return redirect(url_for('pos_sale', sale_id=previous.id, review=1))
+        return redirect(url_for('pos_home', restore_sale=sale.id, _anchor='pos-basket'))
+
     def card_settings():
         return [dict(key=key,label=label,present=bool(os.getenv(key,'').strip())) for key,label in (
             ('SUMUP_API_KEY','SumUp API key'),('SUMUP_MERCHANT_CODE','SumUp merchant code'),('SUMUP_POS_AFFILIATE_KEY','SumUp Affiliate Key'))]
@@ -680,6 +790,27 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         timed_out = db.session.get(Sale, timed_out_id) if timed_out_id else None
         if timed_out and (timed_out.status != 'Awaiting verification' or payment_time_left(timed_out) != 0):
             timed_out = None
+        expired_id = request.args.get('expired_ready', type=int) or timed_out_id or session.pop('pos_expired_ready_sale', None)
+        expired_sale = db.session.get(Sale, expired_id) if expired_id and 0 < expired_id <= 2147483647 else None
+        if expired_sale and (expired_sale.status != 'Ready' or not recovery_permitted(expired_sale)
+                             or not recoverable_sale(expired_sale, allow_expired=True)):
+            expired_sale = None
+        recovery = None
+        restore_id = request.args.get('restore_sale', type=int)
+        if restore_id:
+            source = db.get_or_404(Sale, restore_id)
+            if not recovery_permitted(source):
+                abort(403)
+            if not recoverable_sale(source):
+                abort(409, 'This card payment is not confirmed unpaid. Check SumUp before taking another payment.')
+            previous = Sale.query.filter_by(reference='POS-'+recovery_token(source)).first()
+            if previous:
+                flash('This basket already has a replacement sale. Review its outcome before taking payment.')
+                return redirect(url_for('pos_sale', sale_id=previous.id, review=1))
+            try:
+                recovery = recovery_payload(source)
+            except (ValueError, TypeError, InvalidOperation, KeyError) as error:
+                flash(str(error) if isinstance(error, ValueError) else 'This basket could not be restored. Review the saved item library.', 'error')
         tile_layout = db.session.get(Product.Layout, 1)
         public_events = loyalty.events() if loyalty else []
         till_events = ledger.events() if ledger else public_events
@@ -691,6 +822,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             loyalty_events=public_events, loyalty_enabled=bool(loyalty),
             trading_events=till_events, till_event_id=linked['id'],
             event_progress_url=url_for('pos_event_progress') if 'event_progress' in app.extensions else None,
+            pos_quick_summary_url=url_for('pos_quick_event_summary') if 'pos_quick_event_summary' in app.view_functions else None,
             event_timers=till_timing(till_events, day), timer_day=day,
             pending_loyalty_reviews=ledger.Refund.query.filter_by(loyalty_review_status='Needs review').order_by(ledger.Refund.id.desc()).limit(50).all() if ledger else [],
             products=Product.query.filter_by(archived_at=None).order_by(Product.tile_position.is_(None), Product.tile_position,
@@ -702,7 +834,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             sales=sales_page.items, sales_page=sales_page, sale_q=sale_query,
             history_waiver=history_waiver, history_method=history_method, history_event=history_event,
             history_events=history_events, event_names=event_names, history_status=history_status, history_counts=history_counts,
-            completed_sale=completed, timed_out_sale=timed_out,
+            completed_sale=completed, timed_out_sale=timed_out, recovery=recovery, expired_ready_sale=expired_sale,
             automatic_card_checks=background_verification_enabled())
 
     def till_timing(events, today):
@@ -770,6 +902,20 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             layout.columns = int(raw_columns)
         db.session.commit()
         return jsonify(product_ids=ids, columns=layout.columns if layout else 2)
+
+    @app.post('/admin/pos/library/<int:product_id>/favourite')
+    @admin_required
+    def pos_library_favourite(product_id):
+        check()
+        if access:
+            access.require_manager()
+        enabled = request.form.get('favourite')
+        if enabled not in ('yes', 'no'):
+            return jsonify(error='Choose whether this product is a favourite.'), 400
+        product = Product.query.filter_by(id=product_id, archived_at=None).with_for_update().first_or_404()
+        product.shortcut = enabled == 'yes'
+        db.session.commit()
+        return jsonify(product_id=product.id, favourite=product.shortcut)
 
     @app.get('/admin/pos/stock')
     @admin_required
@@ -1021,6 +1167,12 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         token = request.form.get('sale_token', '')
         if not 20 <= len(token) <= 50 or not all(c.isalnum() or c in '-_' for c in token):
             abort(400)
+        if token.startswith('retry-'):
+            source = recovery_source(token)
+            if not source or not recoverable_sale(source):
+                abort(409, 'This recovery no longer has a confirmed unpaid source. Check the sale history.')
+            if not recovery_permitted(source):
+                abort(403)
         reference = 'POS-' + token
         existing = Sale.query.filter_by(reference=reference).first()
         if existing:
@@ -1036,6 +1188,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 sale_form['loyalty_event_id'] = selected if selected in eligible_ids else ''
             original_total = total
             reward_index = None
+            painting_quantity = 0
             product_ids = {item['product_id'] for item in items if 'product_id' in item}
             products = {product.id: product for product in Product.query.filter(
                 Product.id.in_(product_ids), Product.archived_at.is_(None)).order_by(Product.id).with_for_update()}
@@ -1051,6 +1204,8 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 expected_name = f'{product.name} · {variation}' if variation else product.name
                 if Decimal(item['price']) != product.price_for(variation) or item['name'] != expected_name:
                     raise ValueError('A basket item differs from its saved details. Remove it and add it again from the library.')
+                if product.painting_item:
+                    painting_quantity += item['quantity']
                 if product.loyalty_reward and reward_index is None:
                     reward_index = index
             method = request.form.get('method')
@@ -1074,11 +1229,32 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             selected_ids = {int(value) for value in request.form.getlist('painted_participant_id')}
             if not selected_ids.issubset({person.id for person in allowed_people}):
                 raise ValueError('Choose painted participants belonging to the linked waiver.')
+            event_id, loyalty_ids = loyalty.prepare(waiver, sale_form) if loyalty else (None, [])
+            trading_id, booking_id, event_index = ledger.prepare(sale_form) if ledger else (None, None, None)
+            # Gate only a public event's face-painting sale, not private/prepaid
+            # event counts, non-paint merchandise or unallocated daily sales.
+            trading_event = db.session.get(ledger.Event, trading_id) if ledger and trading_id else None
+            public_event = app.extensions.get('kiosk_public_event')
+            public_painting = bool(painting_quantity and trading_event and public_event and public_event(trading_event))
+            if public_painting:
+                if not valid_signed_waiver(waiver):
+                    raise ValueError('Link a current, valid waiver before taking payment for face painting.')
+                if not selected_ids:
+                    # Existing till flows allow people selected for loyalty or
+                    # a single selected participant to identify the painted guests.
+                    selected_ids = set(loyalty_ids)
+                    if not selected_ids and painting_quantity == 1 and participant:
+                        selected_ids = {participant.id}
+                if len(selected_ids) != painting_quantity:
+                    raise ValueError(f'Choose {painting_quantity} participant(s) being painted on the linked waiver before taking payment. Selected: {len(selected_ids)}.')
+                if not set(loyalty_ids) <= selected_ids:
+                    raise ValueError('Only selected painted participants may receive loyalty points for this sale.')
             selected_people = [dict(id=person.id, name=f'{person.first_name} {person.last_name}')
                                for person in allowed_people if person.id in selected_ids]
-            event_id, loyalty_ids = loyalty.prepare(waiver, sale_form) if loyalty else (None, [])
             reward_person = None
             if loyalty and reward_index is not None and participant and loyalty.balances([participant]).get(participant.id) == 3:
+                if public_painting and participant.id not in selected_ids:
+                    raise ValueError('The free face-paint recipient must be one of the painted participants.')
                 reward_person = participant
                 line = items[reward_index]
                 total -= Decimal(line['price'])
@@ -1108,7 +1284,6 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             tender = parse_tender(request.form.get('cash_tender', ''), total) if method == 'Cash' else None
             if method != 'Card':
                 take_stock(items)
-            trading_id, booking_id, event_index = ledger.prepare(sale_form) if ledger else (None, None, None)
             customer_label = f'{waiver.waiver_reference} — {waiver.responsible_first_name} {waiver.responsible_last_name}' if waiver else None
             customer_search = '\n'.join([customer_label, waiver.responsible_email or ''] +
                 [f'{person.first_name} {person.last_name}' for person in allowed_people]) if waiver else None
@@ -1167,13 +1342,17 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if sale.method == 'Card' and sale.status == 'Paid' and request.args.get('reader_return') == '1':
             return redirect(url_for('pos_sale', sale_id=sale.id, confirmed=1))
         time_left = payment_time_left(sale)
-        if time_left == 0 and sale.status == 'Ready':
+        if time_left == 0 and sale.status == 'Ready' and request.args.get('review') != '1':
+            session['pos_expired_ready_sale'] = sale.id
             return redirect(url_for('pos_home'))
         from pos_finances import refund_lines
         event_model = ledger.Event if ledger else loyalty.Event if loyalty else None
         sale_event = db.session.get(event_model, sale.trading_event_id) if event_model is not None and sale.trading_event_id else None
         return render_template('pos_sale.html', sale=sale, items=json.loads(sale.items_json),
             sale_event=sale_event, payment_time_left=None if request.args.get('review') == '1' else time_left,
+            recovery_allowed=recovery_permitted(sale) and recoverable_sale(sale, allow_expired=True),
+            expired_ready=time_left == 0 and sale.status == 'Ready',
+            recovered_source=recovery_source(sale.reference[4:]) if sale.reference.startswith('POS-retry-') else None,
             refund_items=refund_lines(sale), refund_token=secrets.token_urlsafe(24),
             refund_blocked=any(row.status in ('Processing','Awaiting verification') for row in sale.refunds),
             waiver=db.session.get(Waiver, sale.waiver_id) if sale.waiver_id else None, payment_uri=None)
@@ -1203,6 +1382,23 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         if changed:
             try:
                 items = json.loads(sale.items_json)
+                # Recheck a still-unstarted public face-painting checkout before
+                # opening the reader. Already-started payments must be reconciled,
+                # never blocked from verification by a later consent change.
+                if ledger and sale.trading_event_id and app.extensions.get('kiosk_public_event'):
+                    trading = db.session.get(ledger.Event, sale.trading_event_id)
+                    if trading and app.extensions['kiosk_public_event'](trading):
+                        catalog = {product.id: product for product in Product.query.filter(
+                            Product.id.in_([item.get('product_id') for item in items if item.get('product_id')]))}
+                        quantity = sum(item['quantity'] for item in items
+                                       if item.get('product_id') in catalog and catalog[item['product_id']].painting_item)
+                        if quantity:
+                            current = db.session.get(Waiver, sale.waiver_id) if sale.waiver_id else None
+                            ids = {row['id'] for row in sale.selected_participants}
+                            permitted = {person.id for person in (loyalty.people(current) if loyalty and current else
+                                          list(current.participants) if current else [])}
+                            if not valid_signed_waiver(current) or len(ids) != quantity or not ids <= permitted:
+                                raise ValueError('The linked waiver or selected participants changed. Review the checkout before taking payment.')
                 sale.reserved_stock_json = json.dumps(take_stock(items))
                 for item in items:
                     if loyalty and item.get('reward_participant_id'):
@@ -1218,6 +1414,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         else:
             db.session.rollback()
             if sale.status == 'Ready' and payment_time_left(sale) == 0:
+                session['pos_expired_ready_sale'] = sale.id
                 return redirect(url_for('pos_home'))
             flash('Check the existing payment with SumUp before taking another payment.', 'error')
             return redirect(url_for('pos_sale', sale_id=sale.id))

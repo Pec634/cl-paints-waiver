@@ -147,11 +147,17 @@
 .pos-progress-history ol{margin:.5rem 0;padding-inline-start:1.4rem}
 .pos-progress-history p{margin:.4rem 0 0}
 .pos-event-progress .pos-progress-count{margin-inline-start:auto}
-.pos-progress-adjust{display:flex;gap:.35rem}
+.pos-progress-adjust{display:flex;flex:0 0 auto;gap:.35rem;justify-content:flex-end}
+@media(max-width:719px){.pos-progress-adjust{margin-inline-start:auto}}
 .pos-main .pos-progress-adjust button{min-height:44px;min-width:44px;margin:0;padding:.15rem .45rem;background:#fff;border:1px solid currentColor;color:inherit;border-radius:.45rem;font-size:1.1rem}
 .pos-progress-adjust button:disabled{opacity:.6}
 #pos-progress-error:empty{display:none}
-@media(max-width:480px){.pos-event-progress .pos-progress-count{margin-inline-start:0}.pos-event-progress{column-gap:.6rem}}
+@media(max-width:480px){
+  .pos-event-progress{column-gap:.6rem}
+  .pos-event-progress > div:first-child{flex:1 0 100%;min-width:0;overflow-wrap:anywhere}
+  .pos-event-progress .pos-progress-count{flex:1 1 0;min-width:0;margin-inline-start:0;overflow-wrap:anywhere}
+  .pos-event-progress #pos-progress-error{flex:0 0 100%;overflow-wrap:anywhere}
+}
 .pos-main .pos-popup [hidden]{display:none!important}
 .pos-main .pos-popup .pos-sale-panel{top:0}
 @media(max-width:899px),(max-height:520px){
@@ -771,3 +777,86 @@
   .pos-main #pos-variation-grid .pos-variation-price {font-size: .88rem}
   .pos-main #pos-variation-grid .pos-variation-tile small {font-size: .75rem}
 }
+
+/* Compact till tools: persistent search and countdown, optional secondary controls. */
+.pos-main #pos-popup .pos-event-controls {
+  display:block;padding:5px 10px;margin:0 0 8px;
+}
+.pos-main #pos-event-options > summary {
+  display:flex;align-items:center;gap:6px 10px;min-height:44px;padding:4px 0;
+  cursor:pointer;list-style:none;flex-wrap:wrap;
+}
+.pos-main #pos-event-options > summary::-webkit-details-marker,
+.pos-main #pos-library-filter-options > summary::-webkit-details-marker {display:none}
+.pos-main #pos-event-options > summary::after,.pos-main #pos-library-filter-options > summary::after {
+  content:"";width:7px;height:7px;flex:0 0 7px;border-right:2px solid currentColor;
+  border-bottom:2px solid currentColor;transform:rotate(45deg);margin-inline-start:auto;
+}
+.pos-main #pos-event-options[open] > summary::after,.pos-main #pos-library-filter-options[open] > summary::after {transform:rotate(225deg)}
+#pos-event-selection-label {color:#51326f;font-size:.85rem;font-weight:650;min-width:0;overflow-wrap:anywhere}
+#pos-paint-summary {color:#365a79;font-size:.78rem;font-variant-numeric:tabular-nums}
+.pos-main .pos-event-options-body {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0 3px}
+.pos-main .pos-event-options-body .pos-trading-event {flex:1 1 100%;margin:0}
+.pos-main #pos-popup .pos-sticky-timing {display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;flex:none;padding:5px 12px;background:#f5f0fb;border-bottom:1px solid #cbb9df}
+.pos-main #pos-popup .pos-sticky-timing p {margin:0}
+.pos-main #pos-popup #pos-event-countdown {font-size:.95rem;font-weight:800;font-variant-numeric:tabular-nums;margin:0;padding:4px 8px}
+.pos-main #pos-popup .pos-sticky-timing .pos-time-extension {font-size:.78rem;line-height:1.3}
+.pos-main #pos-popup #pos-event-sync {color:#744d10}
+.pos-main #pos-popup .pos-event-progress {padding:5px 12px;gap:4px 8px;font-size:.85rem}
+.pos-main #pos-popup #pos-progress-clock {font-size:.92rem}
+/* The sticky timing strip is authoritative when its time is available. Leave
+   the previous event progress clock visible as a fallback if timing is unknown. */
+.pos-main #pos-popup:has(#pos-event-countdown:not([hidden]):is([data-time-tone="upcoming"],[data-time-tone="green"],[data-time-tone="amber"],[data-time-tone="red"])) #pos-progress-clock {display:none}
+.pos-main #pos-popup:has(#pos-event-countdown:not([hidden]):is([data-time-tone="upcoming"],[data-time-tone="green"],[data-time-tone="amber"],[data-time-tone="red"])) .pos-event-progress {
+  background:#eaf0fa;color:#10213f;border-color:#536987
+}
+.pos-main #pos-popup .pos-library-toolbar {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:end;
+}
+.pos-main #pos-popup .pos-library-toolbar .pos-library-search-control {min-width:0}
+.pos-main #pos-popup .pos-library-toolbar #pos-library-search {width:100%;min-width:0}
+.pos-main #pos-library-filter-options {min-width:0;margin:0}
+.pos-main #pos-library-filter-options > summary {
+  display:flex;align-items:center;gap:6px;border:1px solid #bfcbe0;border-radius:9px;
+  color:var(--navy);background:#fff;min-height:44px;padding:8px 10px;cursor:pointer;list-style:none;font-size:.85rem
+}
+#pos-active-filter-count {background:var(--navy);color:white;border-radius:99px;padding:1px 6px;font-size:.76rem}
+.pos-main #pos-library-filter-options[open] {grid-column:1/-1;background:#fff;border:1px solid var(--border);border-radius:9px;padding:7px}
+.pos-main #pos-library-filter-options[open] > summary {border:0;background:none;padding:4px 5px}
+.pos-main .pos-library-filter-body {display:grid;gap:8px;padding:4px 4px 8px}
+.pos-main .pos-library-filter-body .pos-library-filters {display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.pos-main .pos-library-filter-body .pos-library-filters label {min-width:0;font-size:.82rem}
+.pos-main .pos-library-filter-body .pos-library-filters select {display:block;width:100%;min-height:44px;margin:3px 0 0}
+.pos-main .pos-library-filter-body .pos-library-actions {display:flex;flex-wrap:wrap;gap:6px}
+.pos-main .pos-library-filter-body .pos-library-actions button {font-size:.83rem;min-height:44px;padding:7px 10px}
+.pos-main .pos-mobile-layout-control small {display:block;margin-top:4px;font-size:.72rem;color:var(--muted)}
+.pos-main #pos-library-status,.pos-main #pos-favourites-status {grid-column:1/-1;margin:2px 0;font-size:.8rem}
+.pos-main #pos-popup .pos-favourite-toggle {margin:0;min-height:44px;font-size:.82rem;line-height:1.2;padding:6px 8px}
+.pos-main #pos-popup .pos-favourite-toggle[aria-pressed=true] {color:#10213f;background:#fff1c7;border:1px solid #d7b854}
+@media screen and (max-width:719px) {
+  /* Device-local choice wins over the shared tablet/desktop tile count. */
+  .pos-main #pos-popup .pos-product-grid[data-mobile-columns="2"] {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pos-main #pos-popup .pos-product-grid[data-mobile-columns="3"] {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .pos-main #pos-popup .pos-product-grid[data-mobile-columns="3"] .pos-product {padding:7px 6px;min-height:76px}
+  .pos-main #pos-popup .pos-product-grid[data-mobile-columns="3"] .pos-product strong {font-size:.82rem;overflow-wrap:anywhere}
+  .pos-main #pos-popup .pos-product-grid[data-mobile-columns="3"] .pos-product > span:not(.pos-stock-warning) {font-size:.83rem;overflow-wrap:anywhere}
+  .pos-main #pos-popup .pos-product-grid[data-mobile-columns="3"] .pos-product[data-basket-quantity]:not([data-basket-quantity="0"]) strong {padding-inline-end:1.2rem}
+  .pos-main #pos-popup .pos-product-grid[data-mobile-columns="3"] .pos-product[data-basket-quantity]:not([data-basket-quantity="0"])::after {min-width:16px;inset:3px 3px auto auto;padding:2px 3px}
+}
+
+/* Public-event consent feedback is kept alongside the existing payment controls. */
+#pos-participant-quantity-warning[data-state=blocked]{background:#ffe3ea;color:#8c1534;font-weight:650}
+#pos-participant-quantity-warning[data-state=ready]{background:#def4e8;color:#154b35}
+.pos-main #pos-checkout-waiver-action{min-height:44px;margin:0 0 6px}
+
+.pos-main #pos-quick-summary{width:min(36rem,calc(100vw - 1rem));padding:1rem}
+.pos-main #pos-quick-summary button,.pos-main #pos-quick-summary .btn{min-height:44px}
+.pos-quick-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.pos-quick-stats>div{background:#f4f5fa;border:1px solid #c7d3e4;border-radius:9px;padding:10px;min-width:0}
+.pos-quick-stats small{display:block;color:#46536a;font-size:.78rem}
+.pos-quick-stats strong{display:block;font-size:1.2rem;overflow-wrap:anywhere;color:#10213f;font-variant-numeric:tabular-nums}
+.pos-quick-block{border:1px solid #cbd4e1;border-radius:9px;padding:10px;margin:8px 0}
+.pos-quick-block h4{margin:0 0 6px;font-size:.95rem}
+.pos-quick-block p{margin:4px 0;font-size:.88rem}
+#pos-quick-variance[data-tone=red]{color:#9d1535;font-weight:750}
+#pos-quick-variance[data-tone=green]{color:#126142;font-weight:750}

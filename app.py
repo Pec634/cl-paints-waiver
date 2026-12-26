@@ -3733,7 +3733,7 @@ register_pos_receipt_templates(app, db, BusinessSetting, admin_required)
 from pos import reader_transaction as pos_reader_transaction
 register_refunds(app, db, PosSale, PosRefund, pos_access.required, pos_reader_transaction, send_client_email)
 from pos_operations import register as register_pos_operations
-register_pos_operations(app, db, pos_operation_models, PosSale, Waiver, pos_access, app.extensions['pos_ledger'])
+register_pos_operations(app, db, pos_operation_models, PosSale, Waiver, pos_access, app.extensions['pos_ledger'], BookingCashup=BookingCashup)
 from sumup_invoice_sync import register as register_sumup_invoice_sync
 register_sumup_invoice_sync(app, db, BookingInvoice, Booking, tool_models[1], admin_required,
     booking_lifecycle_models[0])

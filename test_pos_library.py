@@ -1325,6 +1325,8 @@ class PosLibraryTest(unittest.TestCase):
             self.db.session.commit()
             self.assertEqual(self.client.get(path).location, '/admin/pos')
             self.assertEqual(self.client.post(path+'/start', data={'csrf_token':'token'}).location, '/admin/pos')
+            self.assertIn(b'Checkout expired before payment started', self.client.get('/admin/pos').data)
+            self.assertIn(b'Restore basket', self.client.get(path+'?review=1').data)
             sale.status = 'Awaiting verification'
             self.db.session.commit()
             pending_page = self.client.get(path).data

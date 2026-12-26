@@ -11,5 +11,5 @@
   {% if product %}<input type="hidden" name="original_stock_quantity" value="{{ product.stock_quantity if product.stock_quantity is not none else '' }}">{% endif %}
   <label>Shared stock on hand (blank for unlimited)<input name="stock_quantity" type="number" min="0" max="9999999" value="{{ product.stock_quantity if product and product.stock_quantity is not none else '' }}"></label>
   <label>Low-stock warning at or below<input name="stock_warning" type="number" min="0" max="9999999" value="{{ product.stock_warning if product and product.stock_warning is not none else '' }}"></label>
-  <label><input type="checkbox" name="loyalty_reward" value="yes" {% if product and product.loyalty_reward %}checked{% endif %}> Eligible for free face paint</label>
+  <label><input type="checkbox" name="loyalty_reward" value="yes" {% if product and product.loyalty_reward %}checked{% endif %}> Eligible for free face paint</label><small>Face-painting items (including eligible rewards) require a current waiver and selected participants at public event checkout.</small>
 </div>

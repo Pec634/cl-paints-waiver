@@ -8,6 +8,7 @@
   const history = document.getElementById('pos-progress-history');
   const historyList = document.getElementById('pos-progress-history-list');
   const controls = [...strip.querySelectorAll('[data-delta]')];
+  const adjustGroup = strip.querySelector('.pos-progress-adjust');
   const popup = document.getElementById('pos-popup');
   const timer = document.getElementById('pos-paint-timer');
   const elapsed = document.getElementById('pos-paint-elapsed');
@@ -26,6 +27,11 @@
 
   function drawTimer() {
     timer.hidden = !timedEvent;
+    const summary = document.getElementById('pos-paint-summary');
+    if (summary) {
+      summary.hidden = !timedEvent || !timing?.start;
+      if (!summary.hidden) summary.textContent = 'Painting '+duration(Math.max(0, Date.now() - timing.start));
+    }
     if (!timedEvent) return;
     elapsed.textContent = duration(timing.start ? Math.max(0, Date.now() - timing.start) : timing.last || 0);
     toggle.textContent = timing.start ? 'Finish & record paint' : 'Start paint timer';
@@ -74,7 +80,9 @@
       (time ? `Synced ${time}` : 'Syncing…');
     if (sync.textContent !== text) sync.textContent = text;
     sync.toggleAttribute('data-stale', stale);
-    for (const button of controls) button.disabled = saving || stale || !progress ||
+    const manualAllowed = progress?.manual_allowed === true;
+    adjustGroup.hidden = !manualAllowed;
+    for (const button of controls) button.disabled = !manualAllowed || saving || stale || !progress ||
       (button.dataset.delta === '-1' && progress.total <= 0);
   }
 
@@ -114,7 +122,7 @@
     const label = progress ? `${progress.total} painted` : 'Painted total unavailable';
     if (total.textContent !== label) total.textContent = label;
     document.getElementById('pos-progress-breakdown').textContent = progress ?
-      `${progress.automatic} recorded${progress.adjustment ? ` · ${progress.adjustment > 0 ? '+' : '−'}${Math.abs(progress.adjustment)} manual` : ''}` : '';
+      `${progress.automatic} recorded${progress.adjustment ? ` · ${progress.adjustment > 0 ? '+' : '−'}${Math.abs(progress.adjustment)} ${progress.manual_allowed ? 'manual' : 'historical adjustment'}` : (progress.manual_allowed ? ' · Manual count available' : '')}` : '';
     renderSync();
     drawClock();
   }
@@ -181,10 +189,53 @@
     renderHistory();
     refresh();
   });
-  for (const button of controls) button.addEventListener('click', () => { if (!saving) refresh(button.dataset.delta); });
+  for (const button of controls) button.addEventListener('click', () => { if (!saving && progress?.manual_allowed === true && !button.disabled) refresh(button.dataset.delta); });
   document.getElementById('pos-popup-open').addEventListener('click', () => { if (!saving) refresh(); });
   setInterval(() => { if (popup.open) { drawClock(); renderSync(); drawTimer(); } }, 1000);
   setInterval(() => { if (popup.open && !saving) refresh(); }, 15000);
+  const summaryOpen = document.getElementById('pos-quick-summary-open');
+  const quickSummary = document.getElementById('pos-quick-summary');
+  if (summaryOpen && quickSummary) {
+    const node = id => document.getElementById('pos-quick-'+id);
+    const currency = new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'});
+    const pound = value => value === null || value === undefined ? 'Not recorded' : currency.format(Number(value));
+    let summarySequence = 0;
+    async function loadSummary(){
+      const id=event.value, requestId=++summarySequence;
+      node('summary-body').hidden=true;
+      node('summary-status').textContent='Checking confirmed till totals…';
+      if(!id)return;
+      const url=new URL(summaryOpen.dataset.url,location.href);url.searchParams.set('event_id',id);
+      try {
+        const response=await fetch(url,{headers:{Accept:'application/json'},cache:'no-store'});
+        if(!response.ok||response.redirected)throw Error();
+        const data=await response.json();
+        if(requestId!==summarySequence||!quickSummary.open||event.value!==id)return;
+        node('summary-event').textContent=data.name+' · '+data.date;
+        for(const field of ['net','gross','refunds'])node(field).textContent=pound(data[field]);
+        node('painted').textContent=data.painted ?? 'Not recorded';
+        node('cash').textContent=pound(data.cash_net);node('card').textContent=pound(data.card_net);
+        node('outstanding').textContent=data.unresolved.count+' transaction'+(data.unresolved.count===1?'':'s')+' · '+pound(data.unresolved.amount);
+        node('ready').textContent=data.unresolved.not_started+' card checkout'+(data.unresolved.not_started===1?'':'s')+' not started.';
+        node('cashup-scope').textContent=data.cashup.scope;
+        node('cashup-status').textContent=data.cashup.status;
+        node('cashup-values').hidden=data.cashup.variance===null||data.cashup.variance===undefined;
+        node('expected').textContent=pound(data.cashup.expected);node('counted').textContent=pound(data.cashup.counted);
+        node('variance').textContent=pound(data.cashup.variance);
+        node('variance').dataset.tone=Number(data.cashup.variance)===0?'green':'red';
+        node('cashup-link').href=data.cashup.url;
+        node('summary-status').textContent='Live totals · refreshed '+formatter.format(new Date())+' UK';
+        node('summary-body').hidden=false;
+      }catch(_){
+        if(requestId===summarySequence)node('summary-status').textContent='Unable to confirm totals. Check the connection and try again.';
+      }
+    }
+    summaryOpen.disabled=!event.value;
+    summaryOpen.addEventListener('click',()=>{if(event.value){quickSummary.showModal();loadSummary();}});
+    node('summary-close').addEventListener('click',()=>quickSummary.close());
+    node('summary-refresh').addEventListener('click',loadSummary);
+    event.addEventListener('change',()=>{summaryOpen.disabled=!event.value;++summarySequence;if(quickSummary.open)quickSummary.close();});
+  }
   render();
   selectTimerEvent();
   refresh();

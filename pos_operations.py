@@ -42,7 +42,7 @@ def money(raw, signed=False):
         raise ValueError('Use amounts with at most two decimal places, within £999,999.99.')
 
 
-def register(app,db,models,Sale,Waiver,access,ledger):
+def register(app,db,models,Sale,Waiver,access,ledger,BookingCashup=None):
     Held,Reconciliation=models
     def latest(day):
         return Reconciliation.query.filter_by(day=day).order_by(Reconciliation.revision.desc()).first()
@@ -99,6 +99,66 @@ def register(app,db,models,Sale,Waiver,access,ledger):
         events = ledger.Event.query.filter_by(event_date=day).order_by(ledger.Event.name, ledger.Event.id)
         return [dict(name=event.name, event_id=event.id, ledger=ledger.summary(day, trading_event_id=event.id))
                 for event in events if public_event(event)]
+
+    @app.get('/admin/pos/event-summary/quick')
+    @access.required
+    def pos_quick_event_summary():
+        access.require_manager()
+        event_id = request.args.get('event_id', type=int)
+        if not event_id or not 1 <= event_id <= 2_147_483_647:
+            abort(400)
+        event = db.get_or_404(ledger.Event, event_id)
+        if not event.event_date:
+            abort(400)
+        day = event.event_date
+        summary = ledger.summary(day, trading_event_id=event.id)
+        progress = app.extensions.get('event_progress')
+        count = progress(event)['total'] if progress else None
+        # Outstanding reader attempts are not takings and may span midnight.
+        open_payments = Sale.query.filter(
+            db.func.coalesce(Sale.trading_event_id, Sale.loyalty_event_id)==event.id,
+            Sale.method=='Card',Sale.status.in_(('Ready','Awaiting verification','Cancellation review'))).all()
+        pending = [sale for sale in open_payments if sale.status != 'Ready']
+        ready = [sale for sale in open_payments if sale.status == 'Ready']
+        unresolved = dict(count=len(pending),amount=f'{sum((sale.amount for sale in pending),Decimal(0)):.2f}',
+                          not_started=len(ready))
+        cash = dict(scope='Event cash-up',status='No closing cash count recorded',expected=None,counted=None,variance=None)
+        if event.booking_id and BookingCashup is not None:
+            saved = BookingCashup.query.filter_by(booking_id=event.booking_id,
+                event_index=(event.booking_day_number or 1)-1,event_date=day.isoformat()).order_by(BookingCashup.revision.desc()).first()
+            if saved and saved.phase=='Closed':
+                from booking_cashup import totals
+                values = saved.values
+                calculated = totals(values)
+                cash = dict(scope='Recorded event cash-up',status='Closed' if not values.get('no_cash_handled') else 'No cash handled',
+                    expected=f"{calculated['expected_till']:.2f}",counted=f"{Decimal(values.get('closing_till','0')):.2f}",
+                    variance=f"{calculated['till_variance']:.2f}")
+            elif saved:
+                cash['status']='Cash-up not closed'
+            if access.allowed('admin_booking_cashup') and 'admin_booking_cashup' in app.view_functions:
+                cash['url']=url_for('admin_booking_cashup',booking_id=event.booking_id,day=(event.booking_day_number or 1)-1)
+        else:
+            # Standalone events may share the physical till. Never report the
+            # whole-day reconciliation variance as if it were this event's.
+            cash.update(scope='Whole-day till reconciliation',status='No closing cash count recorded')
+            saved=latest(day)
+            if saved:
+                values=saved.values
+                cash['status']='Draft saved' if saved.status!='Closed' else 'Closed'
+                if saved.status=='Closed':
+                    day_summary=ledger.summary(day)
+                    if values.get('ledger',{}).get('version')==day_summary['version']:
+                        cash.update(expected=values.get('expected_cash'),counted=values.get('counted_cash'),variance=values.get('cash_variance'))
+                    else:
+                        cash['status']='Transactions changed since cash-up; review again'
+        cash.setdefault('url',url_for('pos_reconcile',date=day.isoformat()))
+        response=jsonify(event_id=event.id,name=event.name,date=day.strftime('%d/%m/%Y'),painted=count,
+            gross=summary['gross'],net=summary['net'],refunds=summary['refunds'],
+            cash_net=f"{Decimal(summary['cash_sales'])-Decimal(summary['cash_refunds']):.2f}",
+            card_net=f"{Decimal(summary['card_sales'])-Decimal(summary['card_refunds']):.2f}",
+            unresolved=unresolved,cashup=cash)
+        response.cache_control.no_store=True
+        return response
 
     @app.get('/admin/pos/event-summary')
     @access.required
