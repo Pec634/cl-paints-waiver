@@ -35,6 +35,11 @@ class DatabaseMigrationTest(unittest.TestCase):
                 connection.executescript('''
                     DELETE FROM portal_schema_revision WHERE revision = '0002_operational_records';
                     DELETE FROM portal_schema_revision WHERE revision = '0012_participant_allergy';
+                    DELETE FROM portal_schema_revision WHERE revision = '0014_pos_order_cancellation';
+                    ALTER TABLE pos_sale DROP COLUMN order_cancelled_at;
+                    ALTER TABLE pos_sale DROP COLUMN order_cancelled_by;
+                    INSERT INTO pos_sale (reference, created_at, items_json, amount, method, status, merchant, refund_version, price_override)
+                    VALUES ('POS-OLD-PENDING', '2026-12-01', '[]', 7.50, 'Card', 'Awaiting verification', 'PREVIEW', 0, 0);
                     ALTER TABLE participant DROP COLUMN allergy_status;
                     ALTER TABLE participant DROP COLUMN allergy_details;
                     ALTER TABLE participant DROP COLUMN allergy_consent_version;
@@ -52,12 +57,14 @@ class DatabaseMigrationTest(unittest.TestCase):
             self.assertEqual(upgrade.returncode, 0, upgrade.stderr)
             self.assertIn('Applied 0002_operational_records', upgrade.stdout)
             self.assertIn('0012_participant_allergy', upgrade.stdout)
+            self.assertIn('0014_pos_order_cancellation', upgrade.stdout)
             current = command('db-check')
             self.assertEqual(current.returncode, 0, current.stderr)
 
             with closing(sqlite3.connect(database)) as connection, closing(sqlite3.connect(snapshot)) as copy:
                 self.assertIn('event_id', {column[1] for column in connection.execute('PRAGMA table_info(waiver)')})
                 self.assertTrue({'allergy_status','allergy_details','allergy_consent_version'} <= {column[1] for column in connection.execute('PRAGMA table_info(participant)')})
+                self.assertEqual(connection.execute('SELECT status, amount, order_cancelled_at, order_cancelled_by FROM pos_sale WHERE reference=?', ('POS-OLD-PENDING',)).fetchone(), ('Awaiting verification', 7.5, None, None))
                 row = connection.execute('SELECT kind, body_text, body_html, attachments FROM outgoing_email').fetchone()
                 self.assertEqual((row[0], row[2], row[3]), ('security', '', '[]'))
                 self.assertNotIn('dummy content', row[1])

@@ -420,8 +420,13 @@ class PosTest(unittest.TestCase):
         self.assertIn('data-payment-method="Cash"',page)
         self.assertIn('data-payment-method="Card"',page)
         self.assertIn('All payments (cash and card)',page)
-        self.assertIn('1 card payment awaiting confirmation',page)
-        self.assertIn(f'/admin/pos/sales/{pending.id}?review=1',page)
+        self.assertNotIn('1 card payment awaiting confirmation',page)
+        self.assertNotIn(f'/admin/pos/sales/{pending.id}?review=1',page)
+        history_pending = self.admin.get('/admin/pos?history_status=pending').get_data(as_text=True)
+        self.assertIn('1 card payment awaiting confirmation',history_pending)
+        self.assertIn(f'/admin/pos/sales/{pending.id}?review=1',history_pending)
+        self.assertNotIn('· SumUp verified',history_pending.split('aria-label="Sale history records">',1)[1].split('</ul>',1)[0])
+        self.assertNotIn('pos-pending-cards',history_pending)
         paid_list=page.split('aria-label="Sale history records">',1)[1].split('</ul>',1)[0]
         self.assertIn(f'Sale #{cash.id}',paid_list)
         self.assertIn(f'Sale #{card.id}',paid_list)
@@ -429,7 +434,7 @@ class PosTest(unittest.TestCase):
         cash_only=self.admin.get('/admin/pos?history_method=Cash').data
         self.assertIn(b'data-payment-method="Cash"',cash_only)
         self.assertNotIn(b'data-payment-method="Card"',cash_only)
-        self.assertIn(b'1 card payment awaiting confirmation',cash_only)
+        self.assertIn(b'Awaiting confirmation (0)',cash_only)
         card_only=self.admin.get('/admin/pos?history_method=Card').data
         self.assertIn(b'data-payment-method="Card"',card_only)
         self.assertNotIn(b'data-payment-method="Cash"',card_only)

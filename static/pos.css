@@ -693,3 +693,81 @@
 #pos-event-countdown[data-time-tone=green]{color:#1a533c;background:#dbf4e7}
 #pos-event-countdown[data-time-tone=amber]{color:#6d420a;background:#ffe8b8}
 #pos-event-countdown[data-time-tone=red]{color:#7d1630;background:#fbe0e7}
+
+/* Keep reconciliation and unpaid orders inside History, not the selling area. */
+.pos-main .pos-order-status-nav {display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
+.pos-main .pos-order-status-nav .btn {display:inline-flex;justify-content:center;align-items:center;min-height:44px;flex:1 1 auto;padding:7px 9px;text-align:center;text-decoration:none;line-height:1.2}
+.pos-main .pos-order-status-nav .btn[aria-current] {background:var(--navy);color:white}
+.pos-main .pos-history-content {margin-top:0}
+.pos-main .pos-history-content > p {margin:8px 0;font-size:.9rem;line-height:1.4}
+.pos-main .pos-history-filters {margin:8px 0;padding:6px 10px;border:1px solid var(--border);border-radius:9px}
+.pos-main .pos-history-filters summary {min-height:44px;padding:8px 0;align-content:center}
+.pos-main .pos-history-search {display:grid;gap:6px;min-width:0}
+.pos-main .pos-history-search select {width:100%;max-width:100%;min-height:44px;margin:0}
+.pos-main .pos-history-search .pos-search-row input {min-width:0;margin:0}
+.pos-main .pos-order-state {display:inline-block;padding:4px 7px;border-radius:6px;background:#eef2f8;color:var(--navy)}
+.pos-main .pos-order-state[data-order-status='Paid'] {background:#eafaf2;color:#14613c}
+.pos-main .pos-order-state[data-order-status='Awaiting verification'],.pos-main .pos-order-state[data-order-status='Cancellation review'] {background:#fff1d6;color:#704608}
+.pos-main .pos-order-state[data-order-status='Cancelled'],.pos-main .pos-order-state[data-order-status='Failed'] {background:#f9e8ec;color:#8c2344}
+@media screen and (max-width:719px) {
+  .pos-main .pos-order-status-nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0}
+  .pos-main .pos-order-status-nav .btn {font-size:.78rem;min-width:0;padding:5px 4px;overflow-wrap:anywhere}
+  .pos-main .pos-history-list {margin:8px 0;max-height:none;overflow:visible}
+}
+.pos-main .pos-cancel-order {margin-top:16px;padding:10px 12px;border:1px solid var(--border);border-radius:10px}
+.pos-main .pos-cancel-order input[type=checkbox] {width:20px;min-height:20px;margin:0 6px 0 0;vertical-align:middle}
+
+/* More working tiles fit on phone screens without reducing tablet/desktop targets. */
+@media screen and (max-width:719px) {
+  .pos-main #pos-popup .pos-product-grid {
+    gap: 7px;
+  }
+  .pos-main #pos-popup .pos-product {
+    min-height: 76px;
+    padding: 8px 9px;
+    gap: 5px;
+    border-radius: 9px;
+    font-size: .9rem;
+    justify-content: space-between;
+  }
+  .pos-main #pos-popup .pos-product-entry .pos-product strong {
+    font-size: .9rem;
+    line-height: 1.2;
+  }
+  .pos-main #pos-popup .pos-product-entry .pos-product > span:not(.pos-stock-warning) {
+    font-size: .92rem;
+    line-height: 1.2;
+  }
+  .pos-main #pos-popup .pos-product .pos-stock-warning {
+    padding: .12rem .25rem;
+    font-size: .72rem;
+    line-height: 1.2;
+  }
+  .pos-main #pos-popup .pos-product[data-basket-quantity]:not([data-basket-quantity="0"])::after {
+    content: "×" attr(data-basket-quantity);
+    inset: 4px 4px auto auto;
+    min-width: 20px;
+    padding: 3px 4px;
+    font-size: .68rem;
+    line-height: 1.15;
+  }
+  .pos-main #pos-popup .pos-product[data-basket-quantity]:not([data-basket-quantity="0"]) strong {
+    padding-inline-end: 1.6rem;
+  }
+  .pos-main #pos-variation-grid {
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 7px;
+    margin-top: 8px;
+  }
+  .pos-main #pos-variation-grid .pos-variation-tile {
+    min-height: 68px;
+    padding: 8px;
+    gap: 3px;
+    border-radius: 9px;
+  }
+  .pos-main #pos-variation-grid .pos-variation-tile strong {
+    font-size: .9rem;
+  }
+  .pos-main #pos-variation-grid .pos-variation-price {font-size: .88rem}
+  .pos-main #pos-variation-grid .pos-variation-tile small {font-size: .75rem}
+}

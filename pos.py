@@ -21,6 +21,16 @@ from sqlalchemy import and_, or_, func, inspect
 from sqlalchemy.exc import IntegrityError
 from email_validator import validate_email, EmailNotValidError
 
+# A cancelled order with no verified processor outcome remains in reconciliation.
+UNVERIFIED_CARD_STATES = ('Awaiting verification', 'Cancellation review')
+HISTORY_STATES = {
+    'paid': ('Paid',),
+    'pending': ('Awaiting verification',),
+    'cancelled': ('Cancelled', 'Cancellation review'),
+    'failed': ('Failed',),
+    'all': ('Paid', 'Awaiting verification', 'Cancellation review', 'Cancelled', 'Failed'),
+}
+
 
 def format_sale_time(value):
     if value is None:
@@ -45,6 +55,8 @@ def define_model(db):
         merchant = db.Column(db.String(100), nullable=False, default='')
         transaction_code = db.Column(db.String(100), unique=True, nullable=True)
         paid_at = db.Column(db.DateTime, nullable=True)
+        order_cancelled_at = db.Column(db.DateTime, nullable=True)
+        order_cancelled_by = db.Column(db.String(255), nullable=True)
         next_verification_at = db.Column(db.DateTime, nullable=True)
         cash_tender = db.Column(db.Numeric(10, 2), nullable=True)
         participant_id = db.Column(db.Integer, db.ForeignKey('participant.id', ondelete='SET NULL'), nullable=True)
@@ -105,7 +117,7 @@ def ensure_schema(db):
         'loyalty_event_id':'INTEGER REFERENCES event(id)', 'loyalty_participants_json':'TEXT', 'loyalty_result_json':'TEXT',
         'trading_event_id':'INTEGER REFERENCES event(id)', 'booking_id':'INTEGER REFERENCES booking(id)',
         'event_index':'INTEGER', 'reserved_stock_json':'TEXT', 'refund_version':'INTEGER NOT NULL DEFAULT 0',
-        'next_verification_at':'TIMESTAMP',
+        'next_verification_at':'TIMESTAMP', 'order_cancelled_at':'TIMESTAMP', 'order_cancelled_by':'VARCHAR(255)',
         'staff_id':'INTEGER REFERENCES pos_staff(id)', 'staff_name':'VARCHAR(255)', 'price_override':'BOOLEAN NOT NULL DEFAULT FALSE'}
     with db.engine.begin() as connection:
         for name, definition in additions.items():
@@ -358,8 +370,9 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             raise ValueError('Payment is not confirmed. Check SumUp before taking another payment.')
 
         # A foreground check and a background retry can observe the same transaction.
-        settled = Sale.query.filter_by(id=sale.id, status='Awaiting verification').update(
-            {'status': 'Paid' if status == 'SUCCESSFUL' else 'Failed', 'next_verification_at': None})
+        settled = Sale.query.filter(Sale.id == sale.id, Sale.status.in_(UNVERIFIED_CARD_STATES)).update(
+            {'status': {'SUCCESSFUL': 'Paid', 'CANCELLED': 'Cancelled', 'FAILED': 'Failed'}[status],
+             'next_verification_at': None})
         if not settled:
             db.session.rollback()
             return False
@@ -648,9 +661,18 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         history_waiver = request.args.get('history_waiver', type=int)
         if history_waiver:
             history = history.filter_by(waiver_id=history_waiver)
-        pending_page = Sale.query.filter_by(method='Card', status='Awaiting verification').order_by(
-            Sale.id.desc()).paginate(page=max(1, request.args.get('pending_page', 1, type=int)), per_page=25, error_out=False)
-        sales_page = history.filter_by(status='Paid').order_by(Sale.id.desc()).paginate(page=max(1, request.args.get('sales_page', 1, type=int)), per_page=25, error_out=False)
+        history_status = request.args.get('history_status', 'pending' if request.args.get('pending_page') else 'paid')
+        if history_status not in HISTORY_STATES:
+            history_status = 'paid'
+        def history_status_filter(key):
+            condition = Sale.status.in_(HISTORY_STATES[key])
+            if key == 'cancelled':
+                return or_(condition, and_(Sale.status == 'Failed', Sale.order_cancelled_at.is_not(None)))
+            return condition
+        history_counts = {key: history.filter(history_status_filter(key)).count()
+                          for key in HISTORY_STATES if key != 'all'}
+        sales_page = history.filter(history_status_filter(history_status)).order_by(
+            Sale.id.desc()).paginate(page=max(1, request.args.get('sales_page', request.args.get('pending_page', 1, type=int), type=int)), per_page=25, error_out=False)
         completed = db.session.get(Sale, request.args.get('completed', type=int)) if request.args.get('completed', type=int) else None
         if completed and (completed.method not in ('Cash', 'Loyalty') or completed.status != 'Paid'):
             completed = None
@@ -679,7 +701,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             library_open=request.args.get('manage') == '1', sale_token=secrets.token_urlsafe(24),
             sales=sales_page.items, sales_page=sales_page, sale_q=sale_query,
             history_waiver=history_waiver, history_method=history_method, history_event=history_event,
-            history_events=history_events, event_names=event_names, pending_page=pending_page,
+            history_events=history_events, event_names=event_names, history_status=history_status, history_counts=history_counts,
             completed_sale=completed, timed_out_sale=timed_out,
             automatic_card_checks=background_verification_enabled())
 
@@ -1222,12 +1244,12 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             return redirect(url_for('pos_sale', sale_id=sale.id, confirmed=confirmed))
         if sale.method != 'Card' or sale.status == 'Ready':
             abort(409)
-        if sale.status == 'Awaiting verification':
+        if sale.status in UNVERIFIED_CARD_STATES:
             try:
                 hint = request.form.get('transaction_code', '')
                 if verify_card_sale(sale, hint if re.fullmatch(r'[A-Za-z0-9_-]{1,100}', hint) else None):
-                    if sale.status == 'Failed':
-                        flash('SumUp confirmed that payment failed or was cancelled.', 'error')
+                    if sale.status in ('Failed', 'Cancelled'):
+                        flash('SumUp confirmed that payment was cancelled.' if sale.status == 'Cancelled' else 'SumUp confirmed that payment failed.', 'error')
                         return result()
                     flash('Card payment verified with SumUp.', 'success')
             except (ValueError, InvalidOperation, IntegrityError) as error:
@@ -1237,12 +1259,73 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
         send_receipt(sale)
         return result()
 
+    @app.post('/admin/pos/sales/<int:sale_id>/cancel-order')
+    @admin_required
+    def pos_cancel_order(sale_id):
+        check()
+        if access:
+            access.require_manager()
+        if request.form.get('confirm_order_cancelled') != 'yes':
+            abort(400, 'Confirm that the customer cancelled this order.')
+        sale = db.get_or_404(Sale, sale_id)
+        if sale.method != 'Card' or sale.status not in ('Ready', 'Awaiting verification', 'Cancellation review'):
+            abort(409, 'Only an unpaid or unverified card order can be marked cancelled.')
+        if sale.status == 'Cancellation review':
+            return redirect(url_for('pos_sale', sale_id=sale.id, review=1))
+
+        # Always check the processor before recording the cancellation of a started
+        # checkout. Absence of a transaction (or a network failure) is not proof of
+        # nonpayment; a late successful charge must still be settled normally.
+        if sale.status == 'Awaiting verification':
+            try:
+                verify_card_sale(sale)
+            except (ValueError, InvalidOperation, IntegrityError):
+                db.session.rollback()
+            db.session.refresh(sale)
+            if sale.status == 'Paid':
+                send_receipt(sale)
+                flash('SumUp confirmed payment. This order cannot be cancelled as unpaid; use the refund process if needed.', 'error')
+                return redirect(url_for('pos_sale', sale_id=sale.id, review=1))
+            if sale.status in ('Cancelled', 'Failed'):
+                Sale.query.filter(Sale.id == sale.id, Sale.status.in_(('Cancelled', 'Failed')),
+                    Sale.order_cancelled_at.is_(None)).update({
+                        'order_cancelled_at': datetime.utcnow(),
+                        'order_cancelled_by': access.actor() if access else 'Portal administrator',
+                    })
+                db.session.commit()
+                flash('SumUp confirmed that this payment did not succeed. The order is in History.', 'success')
+                return redirect(url_for('pos_sale', sale_id=sale.id, review=1))
+
+        current = sale.status
+        changes = {
+            'status': 'Cancelled' if current == 'Ready' else 'Cancellation review',
+            'order_cancelled_at': datetime.utcnow(),
+            'order_cancelled_by': access.actor() if access else 'Portal administrator',
+        }
+        if current == 'Ready':
+            changes['next_verification_at'] = None
+        # Compare-and-set prevents a concurrent start or verification being lost.
+        changed = Sale.query.filter_by(id=sale.id, method='Card', status=current).filter(
+            Sale.status.in_(('Ready', 'Awaiting verification'))).update(changes)
+        if not changed:
+            db.session.rollback()
+            flash('The payment status changed. Please review the sale before taking another payment.', 'error')
+            return redirect(url_for('pos_sale', sale_id=sale.id, review=1))
+        if current == 'Ready':
+            extensions = app.extensions.get('booking_extensions')
+            if extensions:
+                extensions.settle(sale)
+        db.session.commit()
+        flash('Order cancelled and saved in History.' if current == 'Ready' else
+              'Order cancellation recorded in History. SumUp payment checks will continue until the outcome is confirmed.')
+        return redirect(url_for('pos_sale', sale_id=sale.id, review=1))
+
     def background_verification_enabled():
         return bool(os.getenv('SUMUP_API_KEY')) and os.getenv(
             'POS_BACKGROUND_VERIFICATION', 'true').lower() not in ('false', '0')
 
     def pending_reader_payments():
-        return Sale.query.filter_by(method='Card', status='Awaiting verification').filter(Sale.merchant != '')
+        return Sale.query.filter(Sale.method == 'Card', Sale.status.in_(UNVERIFIED_CARD_STATES), Sale.merchant != '')
 
     @app.post('/admin/pos/check-pending-cards')
     @admin_required
@@ -1258,7 +1341,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             flash('SumUp checks are queued for all pending card payments. Refresh to see the latest results.')
         else:
             flash('Automatic SumUp checks are unavailable. Open a pending sale to check it individually.')
-        return redirect(url_for('pos_home', pending_page=1, _anchor='pos-pending-cards'))
+        return redirect(url_for('pos_home', history_status='pending', _anchor='pos-history'))
 
     def verify_pending_cards():
         if not os.getenv('SUMUP_API_KEY'):
@@ -1283,7 +1366,7 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             if not claimed:
                 continue
             sale = db.session.get(Sale, sale_id)
-            if sale.status != 'Awaiting verification':
+            if sale.status not in UNVERIFIED_CARD_STATES:
                 continue
             report['checked'] += 1
             try:

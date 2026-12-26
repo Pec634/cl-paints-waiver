@@ -1569,9 +1569,119 @@ class PosLibraryTest(unittest.TestCase):
         self.assertEqual(successful.paid_at, recorded_at)
         self.assertEqual(successful.receipt_status, 'Sent')
         self.mail.assert_called_once()
-        self.assertEqual(cancelled.status, 'Failed')
+        self.assertEqual(cancelled.status, 'Cancelled')
         self.assertEqual(unresolved.status, 'Awaiting verification')
         self.assertGreater(unresolved.next_verification_at, datetime.utcnow())
+
+    def test_cancelled_order_history_distinguishes_processor_results_and_unconfirmed_order(self):
+        product = self.Product(name='Sample paint', price=Decimal('7.50'), stock_quantity=10)
+        self.db.session.add(product); self.db.session.commit()
+        def checkout(reference):
+            result = self.client.post('/admin/pos/sales', data=dict(csrf_token='token',
+                sale_token=reference, method='Card',
+                items=json.dumps([dict(name=product.name, quantity=1, price='7.50', product_id=product.id)])))
+            sale = self.Sale.query.filter_by(reference='POS-'+reference).one()
+            path = f'/admin/pos/sales/{sale.id}'
+            self.assertEqual(result.status_code, 302)
+            self.assertEqual(self.client.post(path+'/start', data={'csrf_token':'token'}).status_code, 200)
+            return sale, path
+        def provider(sale, status, transaction='TX-cancel-test'):
+            return dict(status=status, currency='GBP', amount='7.50',
+                foreign_transaction_id=sale.reference, transaction_code=transaction)
+        with patch.dict(os.environ, SUMUP_API_KEY='test', SUMUP_MERCHANT_CODE='MERCHANT',
+                        SUMUP_POS_AFFILIATE_KEY='test', POS_BACKGROUND_VERIFICATION='false'):
+            cancelled,path = checkout('c'*24)
+            self.assertEqual(product.stock_quantity, 9)
+            with patch('pos.reader_transaction', return_value=provider(cancelled,'CANCELLED')):
+                self.client.post(path+'/verify', data={'csrf_token':'token'})
+                self.client.post(path+'/verify', data={'csrf_token':'token'})
+            self.assertEqual(cancelled.status, 'Cancelled')
+            self.assertEqual(product.stock_quantity, 10)
+            self.assertIsNone(cancelled.reserved_stock_json)
+            self.assertIsNone(cancelled.paid_at)
+            self.assertIn(b'Order cancelled', self.client.get(path).data)
+
+            unknown,unknown_path = checkout('u'*24)
+            self.assertEqual(product.stock_quantity, 9)
+            cancel = unknown_path+'/cancel-order'
+            self.assertEqual(self.client.post(cancel, data={'csrf_token':'token'}).status_code,400)
+            self.assertEqual(self.client.post(cancel, data={'csrf_token':'wrong','confirm_order_cancelled':'yes'}).status_code,400)
+            self.assertEqual(unknown.status, 'Awaiting verification')
+            confirmation = {'csrf_token':'token','confirm_order_cancelled':'yes'}
+            with patch('pos.reader_transaction', side_effect=ValueError('No matching transaction')) as lookup:
+                self.assertEqual(self.client.post(cancel, data=confirmation).status_code,302)
+                self.assertEqual(self.client.post(cancel, data=confirmation).status_code,302)
+            lookup.assert_called_once()
+            self.assertEqual(unknown.status, 'Cancellation review')
+            self.assertIsNotNone(unknown.order_cancelled_at)
+            self.assertTrue(unknown.order_cancelled_by)
+            self.assertEqual(product.stock_quantity, 9)
+            self.assertIsNone(unknown.paid_at)
+            self.assertIsNotNone(unknown.reserved_stock_json)
+
+            page = self.client.get('/admin/pos').get_data(as_text=True)
+            till, history = page.split('id="pos-history"',1)
+            self.assertNotIn('awaiting confirmation', till)
+            self.assertNotIn(f'Sale #{unknown.id}', till)
+            self.assertIn('Cancelled orders (2)', history)
+            archived = self.client.get('/admin/pos?history_status=cancelled').get_data(as_text=True)
+            self.assertIn(f'Sale #{unknown.id}', archived)
+            self.assertIn(f'Sale #{cancelled.id}', archived)
+            self.assertIn('Order cancelled · payment check outstanding', archived)
+            self.assertNotIn('data-payment-method="Card">Card · SumUp verified', archived)
+            pending = self.client.get('/admin/pos?history_status=pending').data
+            self.assertIn(b'0 card payments awaiting confirmation', pending)
+
+            # A late success still becomes paid, including stock already reserved;
+            # it is not refunded, lost or counted twice.
+            unknown.next_verification_at = datetime.utcnow() - timedelta(seconds=1)
+            self.db.session.commit()
+            with patch('pos.reader_transaction', return_value=provider(unknown,'SUCCESSFUL','TX-late-success')):
+                self.app.extensions['pos_verify_pending_cards']()
+            self.assertEqual(unknown.status, 'Paid')
+            self.assertEqual(unknown.transaction_code, 'TX-late-success')
+            self.assertIsNone(unknown.reserved_stock_json)
+            self.assertEqual(product.stock_quantity,9)
+            self.assertEqual(self.client.post(cancel,data=confirmation).status_code,409)
+            self.assertIn(f'Sale #{unknown.id}'.encode(), self.client.get('/admin/pos?history_status=paid').data)
+
+    def test_cancel_order_requires_manager_and_detects_verified_payment(self):
+        with patch.dict(os.environ, SUMUP_API_KEY='test', SUMUP_MERCHANT_CODE='MERCHANT',
+                        SUMUP_POS_AFFILIATE_KEY='test', POS_BACKGROUND_VERIFICATION='false'):
+            self.client.post('/admin/pos/sales', data=dict(csrf_token='token', sale_token='a'*24, method='Card',
+                items=json.dumps([self.saved_tile()])))
+            sale = self.Sale.query.one()
+            path = f'/admin/pos/sales/{sale.id}'
+            self.client.post(path+'/start',data={'csrf_token':'token'})
+            confirmation = {'csrf_token':'token','confirm_order_cancelled':'yes'}
+            self.as_staff(self.named_staff('cashier'))
+            self.assertEqual(self.client.post(path+'/cancel-order',data=confirmation).status_code,403)
+            self.assertNotIn(b'Record order cancellation',self.client.get(path+'?review=1').data)
+            self.as_staff(self.named_staff('manager', 'mgr'))
+            self.assertIn(b'Record order cancellation',self.client.get(path+'?review=1').data)
+            good=dict(status='SUCCESSFUL', currency='GBP', amount='7.50',foreign_transaction_id=sale.reference,
+                      transaction_code='TX-already-paid')
+            with patch('pos.reader_transaction',return_value=good):
+                self.assertEqual(self.client.post(path+'/cancel-order',data=confirmation).status_code,302)
+            self.assertEqual(sale.status,'Paid')
+            self.assertIsNone(sale.order_cancelled_at)
+            self.assertIsNotNone(sale.paid_at)
+            self.assertEqual(self.client.post(path+'/cancel-order',data=confirmation).status_code,409)
+
+    def test_order_can_be_cancelled_before_checkout_without_processor_call(self):
+        with patch.dict(os.environ,SUMUP_API_KEY='test',SUMUP_MERCHANT_CODE='MERCHANT',SUMUP_POS_AFFILIATE_KEY='test'):
+            self.client.post('/admin/pos/sales',data=dict(csrf_token='token',sale_token='r'*24,method='Card',
+                items=json.dumps([self.saved_tile()])))
+            sale=self.Sale.query.one()
+            path=f'/admin/pos/sales/{sale.id}'
+            with patch('pos.reader_transaction') as reader:
+                response=self.client.post(path+'/cancel-order', data={'csrf_token':'token','confirm_order_cancelled':'yes'})
+                self.assertEqual(response.status_code,302)
+                self.assertEqual(self.client.post(path+'/start', data={'csrf_token':'token'}).status_code,302)
+                reader.assert_not_called()
+            self.assertEqual(sale.status,'Cancelled')
+            self.assertIsNotNone(sale.order_cancelled_at)
+            self.assertIsNone(sale.paid_at)
 
     def test_bulk_card_check_brings_forward_pending_reader_payments(self):
         later = datetime.utcnow() + timedelta(hours=1)
@@ -1612,9 +1722,9 @@ class PosLibraryTest(unittest.TestCase):
         for query in ('Robin Green', 'Renamed Green', 'taylor@example.com', 'WAIVER-123', sale.reference, str(sale.id)):
             page = self.client.get('/admin/pos', query_string={'sale_q':query})
             self.assertEqual(page.status_code, 200)
-            self.assertIn(b'1 sales', page.data)
-        self.assertIn(b'0 sales', self.client.get('/admin/pos?sale_q=absent').data)
-        self.assertIn(b'0 sales', self.client.get('/admin/pos', query_string={'history_waiver':other.id}).data)
+            self.assertIn(b'1 order', page.data)
+        self.assertIn(b'0 orders', self.client.get('/admin/pos?sale_q=absent').data)
+        self.assertIn(b'0 orders', self.client.get('/admin/pos', query_string={'history_waiver':other.id}).data)
         self.assertIn(b'Robin Green', self.client.get(f'/admin/pos/sales/{sale.id}').data)
 
     @unittest.skipUnless(EDGE.is_file(), 'Edge is not installed')

@@ -50,16 +50,21 @@
           finished = true;
           showPaymentState('paid', 'Payment received', 'SumUp has confirmed this payment.');
           location.replace(result.next_url);
-        } else if (result.status === 'Failed') {
+        } else if (['Cancelled', 'Failed'].includes(result.status)) {
           finished = true;
-          showPaymentState('failed', 'Payment failed', 'Payment was declined or cancelled. This sale has not been paid.');
+          showPaymentState('failed', result.status === 'Cancelled' ? 'Order cancelled' : 'Payment failed', 'This sale has not been paid.');
+          location.replace(sale.dataset.saleUrl + '?review=1');
+        } else if (result.status === 'Cancellation review') {
+          showPaymentState('pending', 'Order cancelled · payment check outstanding', 'This order is in History. SumUp verification continues; confirm its outcome before charging again.');
           if (feedback) feedback.textContent = '';
         } else {
           showPaymentState('pending', 'Card payment unconfirmed', 'The till is checking this payment automatically. Confirm its outcome before charging again.');
           if (feedback) feedback.textContent = '';
         }
       } catch (_) {
-        showPaymentState('pending', 'Payment confirmation unavailable', 'The till will retry when it can connect. Confirm this payment before charging again.');
+        if (paymentState?.querySelector('strong')?.textContent.startsWith('Order cancelled')) {
+          showPaymentState('pending', 'Order cancelled · payment check outstanding', 'SumUp checks will retry when connected. Confirm the outcome before charging again.');
+        } else showPaymentState('pending', 'Payment confirmation unavailable', 'The till will retry when it can connect. Confirm this payment before charging again.');
         if (feedback) feedback.textContent = '';
       } finally {
         clearTimeout(timeout);

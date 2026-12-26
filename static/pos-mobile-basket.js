@@ -11,7 +11,7 @@
     waivers: get('pos-query'),
     basket: get('pos-basket-title'),
     payment: get('pos-payment-title'),
-    history: get('pos-sale-query')
+    history: get('pos-history-title')
   };
   const shortcutsVisible = () => shortcuts.getClientRects().length > 0;
 

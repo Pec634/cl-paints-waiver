@@ -4008,6 +4008,15 @@ def migrate_report_history_baseline():
                 'Estimated total': {'before': None, 'after': str(Decimal(booking.total_event_cost or 0) + Decimal(booking.travel_charge or 0))}})))
 
 
+def migrate_pos_order_cancellation():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        columns = {column['name'] for column in inspect(connection).get_columns('pos_sale')}
+        for field, sql_type in (('order_cancelled_at', 'TIMESTAMP'), ('order_cancelled_by', 'VARCHAR(255)')):
+            if field not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE pos_sale ADD COLUMN {field} {sql_type}')
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
@@ -4024,6 +4033,7 @@ register_migrations(app, db, (
     ('0011_pos_product_archive', migrate_pos_product_archive),
     ('0012_participant_allergy', migrate_participant_allergy),
     ('0013_report_history_baseline', migrate_report_history_baseline),
+    ('0014_pos_order_cancellation', migrate_pos_order_cancellation),
 ))
 
 
