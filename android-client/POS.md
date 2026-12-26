@@ -154,6 +154,36 @@ hashed and unique, and repeated failures are throttled. Staff expire after 30
 minutes idle or eight hours signed in. No administrator session is granted by a
 staff PIN. The Android app's Admin tab opens their permitted workspace.
 
+### POS passkey sign-in (Android preview 0.3.2 or later)
+
+The POS app uses the existing CL Paints owner and eligible staff passkeys.
+Choose **Sign in with a passkey** from the till or admin sign-in screen. Android
+opens its secure browser prompt at the already configured passkey portal origin
+(default `https://cl-paints-waiver.onrender.com`) and returns automatically to the
+POS app on `https://my.clpaints.com`. Existing fingerprints, face recognition or
+screen-lock passkeys remain valid at the same relying party. No passkeys are
+copied to the till, and the SumUp merchant sign-in remains separate. Staff who
+have only till permissions still use their PIN, in accordance with the existing
+portal policy; all report/management permissions are checked on the server.
+
+To add or manage a passkey, eligible staff and the owner can select **Biometric
+sign-in / passkeys** in the existing Admin menu. The browser may ask for your
+usual sign-in again before adding/removing a credential. Approval is required
+on the authenticator and password/PIN fallback remains available. Use a personal
+device for staff passkeys rather than sharing the same device unlock credentials.
+
+Install the matching 0.3.2+ POS preview only after the server update is deployed.
+The old POS and ordinary client app are unaffected; the portal passkey feature
+must remain configured on its current public hostname. The POS browser handoff
+supports that existing Render origin or `https://my.clpaints.com` only. No
+Android signing-certificate changes or new Digital Asset Links delegation are
+needed for POS because this flow uses the secure browser, not WebView WebAuthn.
+
+Before using it at an event, verify owner and staff passkeys on the physical
+phone/tablet (including cancellation, PIN/password fallback, reports permissions,
+and sign-out); separately verify SumUp reader pairing and a supported sandbox
+checkout. The code changes alone do not establish actual hardware operation.
+
 Use **Hold / resume baskets** to save a named basket while serving another customer.
 Items, waiver selection, receipt preference and selected events are retained in
 the database under the current sign-in. Hold or clear the current basket before

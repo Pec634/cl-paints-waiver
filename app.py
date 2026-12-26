@@ -3995,6 +3995,19 @@ def migrate_participant_allergy():
                 connection.exec_driver_sql(f'ALTER TABLE participant ADD COLUMN {field} {sql_type}')
 
 
+def migrate_report_history_baseline():
+    """Record each existing booking's current report state at upgrade time."""
+    from decimal import Decimal
+    Activity = booking_lifecycle_models[0]
+    recorded = {bid for (bid,) in db.session.query(Activity.booking_id).filter(Activity.role == 'report')}
+    for booking in Booking.query.yield_per(250):
+        if booking.id in recorded:
+            continue
+        db.session.add(Activity(booking_id=booking.id, actor='System', role='report',
+            details=json.dumps({'Status': {'before': None, 'after': booking.status},
+                'Estimated total': {'before': None, 'after': str(Decimal(booking.total_event_cost or 0) + Decimal(booking.travel_charge or 0))}})))
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
@@ -4010,6 +4023,7 @@ register_migrations(app, db, (
     ('0010_pos_variation_prices', migrate_pos_variation_prices),
     ('0011_pos_product_archive', migrate_pos_product_archive),
     ('0012_participant_allergy', migrate_participant_allergy),
+    ('0013_report_history_baseline', migrate_report_history_baseline),
 ))
 
 

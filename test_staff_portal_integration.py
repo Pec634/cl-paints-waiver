@@ -32,6 +32,20 @@ class StaffPortalIntegrationTest(unittest.TestCase):
             state.clear();state.update(pos_staff_id=self.person.id,pos_last_activity=datetime.utcnow().timestamp(),
                 pos_signed_in_at=datetime.utcnow().timestamp(),client_csrf='test-token')
 
+    def test_staff_report_timeline_does_not_grant_owner_income_access(self):
+        self.grants('reports')
+        page = self.client.get('/admin/reports')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'Report timeline', page.data)
+        self.assertNotIn(b'Company-wide dated ledger totals', page.data)
+        self.assertNotIn(b'Recorded income (all events)', page.data)
+        export = self.client.get('/admin/reports/export')
+        self.assertEqual(export.status_code, 200)
+        self.assertNotIn(b'Company-wide finance', export.data)
+        self.assertEqual(self.client.get('/admin/income').status_code, 403)
+        self.grants('pos')
+        self.assertEqual(self.client.get('/admin/reports').status_code, 403)
+
     def test_main_admin_login_accepts_staff_pin(self):
         login = self.client.get('/admin/login')
         self.assertEqual(login.status_code, 200)

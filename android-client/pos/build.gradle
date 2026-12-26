@@ -8,8 +8,8 @@ android {
         applicationId 'com.clpaints.pos'
         minSdk 26
         targetSdk 36
-        versionCode 4
-        versionName '0.3.1'
+        versionCode 5
+        versionName '0.3.2'
     }
     sourceSets { main.res.srcDirs += ['../app/src/main/res'] }
     compileOptions {
@@ -24,6 +24,7 @@ android {
 }
 dependencies {
     implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.browser:browser:1.9.0'
     // 7.1 supports target 36 and the existing AGP 8 build; 7.2 requires AGP 9.
     implementation 'com.sumup:merchant-sdk:7.1.0'
     // Keep the SDK's Compose UI versions available to lint's test classpath too.

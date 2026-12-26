@@ -4,12 +4,12 @@
   <div class="report-grid">
 {{ bars('Public and private events', setting_comparison, 'Booking requests by event setting. Mixed bookings are shown separately.') }}
 {{ bars('Booking trends', booking_trend, 'Requests received each month.') }}
-<section class="panel report-chart"><h2>Booking outcomes</h2><p>Where the {{ booking_count }} requests currently stand.</p><div class="report-flow">
+<section class="panel report-chart"><h2>Booking outcomes</h2><p>Where the {{ booking_count }} requests {{ 'stood according to recorded history' if rewind else 'currently stand' }}.</p><div class="report-flow">
 <div><strong>{{ booking_count }}</strong><span>Requests received</span></div><span class="report-flow-arrow" aria-hidden="true">→</span>
 <div class="report-outcomes">{% for item in outcomes %}<div><strong>{{ item.value }}</strong><span>{{ item.label }} · {{ ((item.value / booking_count * 100)|round(1)) if booking_count else 0 }}%</span></div>{% else %}<p>No booking requests in this period.</p>{% endfor %}</div></div></section>
 {{ bars('Popular event types', event_types, 'One event type per booking request, using its first matching event date.') }}
 {{ bars('Booked hours', workload, 'Accepted event dates falling within the selected period, including future dates when selected.', ' hrs') }}
-<section class="panel report-chart"><h2>Estimated booking value</h2><strong class="report-value">£{{ estimated_value }}</strong><p>Whole-booking estimates plus travel for matching accepted requests submitted in this period; mixed bookings include all their dates. This is estimated value, not payments received.</p></section>
+<section class="panel report-chart"><h2>Estimated booking value</h2><strong class="report-value">£{{ estimated_value }}</strong><p>{{ 'Reconstructable historic estimates only' if rewind else 'Whole-booking estimates plus travel for matching accepted requests submitted in this period' }}; mixed bookings include all their dates. This is estimated value, not payments received.</p></section>
   </div>
 </details>
 {% if show_attendance %}

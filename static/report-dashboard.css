@@ -83,3 +83,145 @@
     .report-dashboard .report-loyalty .stats { grid-template-columns: minmax(0, 1fr); }
   }
 }
+
+/* Report dashboard refresh: original reports and controls remain available. */
+@media screen {
+  .report-dashboard .report-summary { gap:12px; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .report-dashboard .report-summary > article { border:1px solid #e7ddeb;border-top:3px solid #c478cd; border-radius:14px; padding:17px; color:#382744;background:linear-gradient(145deg,#fff 58%,#f1e7fa); }
+  .report-dashboard .report-summary > article:nth-child(4n+2) {border-top-color:#50ac8b;background:linear-gradient(145deg,#fff 58%,#e2f6ef)}
+  .report-dashboard .report-summary > article:nth-child(4n+3) {border-top-color:#d9a55a;background:linear-gradient(145deg,#fff 58%,#fff0dc)}
+  .report-dashboard .report-summary > article:nth-child(4n+4) {border-top-color:#6598cd;background:linear-gradient(145deg,#fff 58%,#e7f3fe)}
+  .report-dashboard .report-summary :is(span,small) {color:#695a73}
+  .report-dashboard .report-finance-strip {display:flex;align-items:center;flex-wrap:wrap;gap:14px 26px;color:#36243f;background:#fff;border:1px solid #e3dbe9}
+  .report-dashboard .report-finance-strip h2 {font-size:1.1rem;margin:0}
+  .report-dashboard .report-finance-strip p {max-width:300px;font-size:.82rem;margin:4px 0;color:#6c5d78}
+  .report-dashboard .report-finance-strip span,.report-dashboard .report-finance-strip strong {display:block}
+  .report-dashboard .report-finance-strip span {font-size:.85rem;color:#6c5d78}
+  .report-dashboard .report-finance-strip strong {font-size:1.15rem}
+  .report-dashboard .report-rewind-note {padding:12px 15px;border:1px solid #e9cb8b;border-radius:12px;background:#fff5de;color:#5f421b;font-size:.9rem}
+  .report-dashboard .report-rewind {position:sticky;bottom:0;z-index:15;border-radius:14px;border:1px solid #ddcdea;background:#fff;color:#36243f;box-shadow:0 -6px 28px #36243f1c;margin:12px 0 0;padding:14px 17px}
+  .report-dashboard .report-rewind-head,.report-dashboard .report-rewind-labels {display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .report-dashboard .report-rewind-head strong {font-size:1.1rem;display:block}
+  .report-dashboard .report-rewind small {display:block;color:#766784;font-size:.8rem}
+  .report-dashboard .report-rewind-actions {display:flex;gap:6px;flex-wrap:wrap}
+  .report-dashboard .report-rewind-actions button {min-width:0;padding:7px 10px}
+  .report-dashboard .report-rewind input[type=range] {width:100%;padding:0;border:0;box-shadow:none;margin:8px 0 0;accent-color:#9051bc;min-height:28px;cursor:ew-resize}
+  .report-dashboard .report-rewind-ticks {height:9px;margin:0 6px;background:repeating-linear-gradient(90deg,#ded3e7 0 1px,transparent 1px 12px)}
+  .report-dashboard .report-rewind-labels {font-size:.75rem;color:#84738e;margin-top:3px;margin-bottom:4px}
+  @media(max-width:900px){.report-dashboard .report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:520px){.report-dashboard .report-summary > article{padding:11px}.report-dashboard .report-rewind{padding:10px}.report-dashboard .report-rewind-head{align-items:start}.report-dashboard .report-rewind-actions{justify-content:flex-end}.report-dashboard .report-rewind-actions button{font-size:.72rem;padding:5px 7px}}
+}
+@media screen {
+  .report-dashboard .report-overview-grid .report-chart {
+    --muted:#73647d;--border:#e7deed;color:#392b45;background:#fff;border:1px solid #e7deed;
+    border-radius:15px;box-shadow:0 4px 13px #3e1f6507;
+  }
+  .report-dashboard .report-overview-grid .report-chart svg text{fill:#62526f}
+  .report-dashboard .report-overview-grid .report-chart svg line{stroke:#e0d8e8}
+  .report-dashboard .report-overview-grid .report-bar-track{background:#ebe4f1}
+  .report-dashboard .report-overview-grid .report-chart .report-bar-track>div{background:linear-gradient(90deg,#8b52bc,#c65ca0)}
+}
+@media screen {
+  .report-dashboard {overflow-anchor:none}
+  .report-dashboard .report-rewind {overflow-anchor:none}
+}
+
+/* Keep the reports navigation a single compact bar on phones. All navigation,
+   search and favourites are still available when Menu is expanded. */
+.report-help-compact {display:none}
+@media screen and (max-width:800px) {
+  .admin.reports-workspace > aside.admin-menu-ready {
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-auto-rows:auto;gap:6px 10px;
+    padding:6px 12px;
+    align-items:center;
+  }
+  .admin.reports-workspace > aside.admin-menu-ready > .brand {
+    grid-column:1;grid-row:1;font-size:1.18rem;line-height:1.15;
+    margin:0;min-width:0;white-space:nowrap
+  }
+  .admin.reports-workspace > aside.admin-menu-ready > .admin-menu-toggle {
+    grid-column:2;grid-row:1;justify-self:end;
+    min-height:44px;padding:5px 10px;gap:7px;font-size:.85rem;
+  }
+  .admin.reports-workspace > aside.admin-menu-ready > nav.portal-mobile-shortcuts {display:none}
+  .admin.reports-workspace > aside.admin-menu-ready:not(.admin-menu-open) > .admin-tool-search {display:none}
+  .admin.reports-workspace > aside.admin-menu-ready.admin-menu-open {
+    max-height:80vh;overflow-y:auto
+  }
+  .admin.reports-workspace > aside.admin-menu-ready.admin-menu-open > .admin-tool-search {
+    grid-column:1/-1;grid-row:2;margin:4px 0 0;
+  }
+  .admin.reports-workspace > aside.admin-menu-ready.admin-menu-open > .admin-favourites {
+    grid-column:1/-1;padding:6px 0;margin:0
+  }
+  .admin.reports-workspace > aside.admin-menu-ready.admin-menu-open > nav:not(.portal-mobile-shortcuts) {
+    grid-column:1/-1;max-height:50vh;margin:0;
+  }
+  .admin.reports-workspace main.report-dashboard {padding:8px 10px}
+  .admin.reports-workspace .report-dashboard > .portal-admin-toolbar {
+    position:static;display:flex!important;flex-wrap:nowrap!important;
+    gap:5px!important;overflow-x:auto;max-width:100%;
+    padding:4px 5px;margin:0 0 5px!important;
+    scrollbar-width:thin;border-radius:9px;
+  }
+  .admin.reports-workspace .report-dashboard > .portal-admin-toolbar .btn {
+    min-height:44px;flex-shrink:0;white-space:nowrap;
+    padding:5px 8px;font-size:.75rem
+  }
+  .admin.reports-workspace .report-dashboard > .admin-page-navigation {
+    margin:2px 0 6px;
+  }
+  .admin.reports-workspace .report-dashboard > .admin-page-navigation .admin-back-link {
+    min-height:40px;padding:4px 8px;font-size:.8rem;
+    border:0;background:transparent;color:#68314f;
+  }
+  .admin.reports-workspace .report-dashboard > header.top {
+    padding:10px 12px;gap:6px;margin-bottom:8px;border-radius:12px;
+  }
+  .admin.reports-workspace .report-dashboard > header.top h1 {font-size:1.4rem;line-height:1.2;margin:0 0 3px}
+  .admin.reports-workspace .report-dashboard > header.top p {font-size:.85rem;line-height:1.3;margin:0}
+  .admin.reports-workspace .report-dashboard > header.top .client-action-row {gap:5px}
+  .admin.reports-workspace .report-dashboard > header.top .btn {min-height:44px;font-size:.78rem;padding:6px 10px}
+  .admin.reports-workspace .report-dashboard .report-controls.panel {padding:9px;margin-bottom:9px}
+  .admin.reports-workspace .report-dashboard .report-view-nav {gap:5px}
+  .admin.reports-workspace .report-dashboard .report-view-nav .btn {min-height:44px;padding:5px 8px;font-size:.78rem}
+  .admin.reports-workspace .report-dashboard .report-toolbar {gap:6px}
+  .admin.reports-workspace .report-dashboard .report-filter-panel {margin-top:7px;padding-top:5px}
+}
+@media screen and (max-width:520px) {
+  .admin.reports-workspace .report-dashboard > .report-rewind.panel {
+    padding:8px 10px;gap:0;border-radius:12px;margin-top:7px
+  }
+  .admin.reports-workspace .report-dashboard .report-rewind-head {gap:5px;align-items:center}
+  .admin.reports-workspace .report-dashboard .report-rewind-head strong {font-size:.93rem;line-height:1.15}
+  .admin.reports-workspace .report-dashboard .report-rewind-head small {font-size:.71rem;line-height:1.2;margin-top:3px}
+  .admin.reports-workspace .report-dashboard .report-rewind-actions {gap:4px;flex-wrap:nowrap}
+  .admin.reports-workspace .report-dashboard .report-rewind-actions button {min-height:44px;padding:5px 6px;font-size:.7rem;white-space:nowrap}
+  .admin.reports-workspace .report-dashboard .report-rewind input[type=range] {margin:2px 0;min-height:28px}
+  .admin.reports-workspace .report-dashboard .report-rewind-ticks {display:none}
+  .admin.reports-workspace .report-dashboard .report-rewind-labels {font-size:.7rem;margin:0}
+  .admin.reports-workspace .report-dashboard .report-rewind-help {font-size:.72rem;line-height:1.2;margin-top:3px}
+  .report-help-full {display:none}
+  .report-help-compact {display:inline}
+}
+@media screen and (max-width:800px) {
+  .admin.reports-workspace .report-dashboard > .portal-admin-toolbar {
+    display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));
+    overflow:visible;align-items:stretch;
+  }
+  .admin.reports-workspace .report-dashboard > .portal-admin-toolbar .btn {
+    min-width:0;width:100%;justify-content:center;white-space:normal;
+    overflow-wrap:anywhere;line-height:1.15;padding:4px 3px;font-size:.72rem;
+  }
+  .admin.reports-workspace .report-dashboard > .admin-page-navigation .admin-back-link {
+    white-space:nowrap;min-width:max-content;
+  }
+  .admin.reports-workspace .report-dashboard > header.top .client-action-row {
+    display:flex!important;flex-direction:row!important;
+    align-items:center;justify-content:flex-start;flex-wrap:wrap;width:100%;
+  }
+  .admin.reports-workspace .report-dashboard > header.top .client-action-row > :is(a,details) {
+    width:auto;flex:0 0 auto;
+  }
+}

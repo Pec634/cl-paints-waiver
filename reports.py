@@ -13,6 +13,7 @@ from urllib.error import URLError, HTTPError
 from flask import abort, request, render_template, Response, redirect, url_for, flash, session
 from dateutil.relativedelta import relativedelta
 from sqlalchemy.exc import SQLAlchemyError
+from report_rewind import window, today as report_today, audit_values, UNKNOWN
 
 
 EVENT_LABELS = {
@@ -66,7 +67,7 @@ def extract_outcode(address):
 
 
 def date_range(args):
-    today = date.today()
+    today = report_today()
     period = args.get('period', 'month')
     if period == 'custom':
         try:
@@ -150,7 +151,10 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
         return aliases
 
     def build_data(args):
-        period, start, end = date_range(args)
+        period, start, selected_end = date_range(args)
+        as_of, timeline_last = window(args, start, selected_end)
+        end = as_of or selected_end
+        rewind = as_of is not None and as_of < report_today()
         lower = datetime.combine(start, datetime.min.time())
         upper = datetime.combine(end + timedelta(days=1), datetime.min.time())
         setting = args.get('setting', 'all')
@@ -201,6 +205,11 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
         bookings = [booking for booking in bookings if matching_events(booking)]
         # Count people by email, rather than event days or individual requests.
         history = Booking.query.filter(Booking.submitted_at < upper).order_by(Booking.submitted_at, Booking.id).all()
+        statuses, estimates = audit_values(db, history, end) if rewind else ({}, {})
+        def status(booking):
+            return statuses.get(booking.id, UNKNOWN) if rewind else booking.status
+        def estimate(booking):
+            return estimates.get(booking.id) if rewind else Decimal(booking.total_event_cost or 0) + Decimal(booking.travel_charge or 0)
         request_counts = Counter()
         confirmed_counts = Counter()
         first_requests = {}
@@ -210,7 +219,7 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
                 continue
             request_counts[identity] += 1
             first_requests.setdefault(identity, booking.id)
-            if booking.status == 'Accepted':
+            if status(booking) == 'Accepted':
                 confirmed_counts[identity] += 1
         period_clients = {(booking.email or '').strip().casefold() for booking in bookings} - {''}
         repeat_clients = sum(request_counts[identity] >= 2 for identity in period_clients)
@@ -227,7 +236,7 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
         booking_trend = Counter(b.submitted_at.date() for b in bookings)
         waiver_trend = Counter(w.signed_date.date() for w in waivers)
         participant_trend = Counter(p.waiver.signed_date.date() for p in participants)
-        outcomes = Counter(b.status for b in bookings)
+        outcomes = Counter(status(b) for b in bookings)
         event_types, event_categories = Counter(), Counter()
         for booking in bookings:
             event_type, category = labels(booking, matching_events(booking)[0])
@@ -238,7 +247,9 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
         for age in ages:
             bands['0–4' if age < 5 else '5–9' if age < 10 else '10–15' if age < 16 else '16–17' if age < 18 else '18+'] += 1
         workload = Counter()
-        for booking in Booking.query.filter_by(status='Accepted').all():
+        for booking in (history if rewind else Booking.query.filter_by(status='Accepted').all()):
+            if status(booking) != 'Accepted':
+                continue
             for event in matching_events(booking):
                 try:
                     day = date.fromisoformat(event['date'])
@@ -281,7 +292,7 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
             for code in codes:
                 group = groups[code]
                 group['bookings'].add(booking.id)
-                if booking.status == 'Accepted':
+                if status(booking) == 'Accepted':
                     group['accepted'].add(booking.id)
                 if source == 'venue' or identity not in latest_clients:
                     group['clients'].add(identity)
@@ -294,8 +305,16 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
                           'accepted': len(values['accepted']), 'town': cached.town if cached else '',
                           'latitude': cached.latitude if cached else None, 'longitude': cached.longitude if cached else None})
         areas.sort(key=lambda item: (-item['clients'], -item['bookings'], item['outcode']))
-        estimated_value = sum((Decimal(b.total_event_cost or 0) + Decimal(b.travel_charge or 0) for b in bookings if b.status == 'Accepted'), Decimal(0))
-        return dict(period=period, start=start, end=end, location_source=source, setting=setting,
+        accepted_bookings = [b for b in bookings if status(b) == 'Accepted']
+        estimated_value = sum((estimate(b) for b in accepted_bookings if estimate(b) is not None), Decimal(0))
+        unknown_values = sum(estimate(b) is None for b in accepted_bookings)
+        finance = None
+        # Income is owner-only. Do not widen access for staff with reports permission.
+        if not session.get('pos_staff_id') and 'reports_income_summary' in app.extensions:
+            finance = app.extensions['reports_income_summary'](start, end)
+        return dict(period=period, start=start, end=end, selected_end=selected_end, as_of=as_of, rewind=rewind,
+                    timeline_last=timeline_last, report_today_date=report_today(), unknown_status=outcomes.get(UNKNOWN,0), unknown_values=unknown_values, finance=finance,
+                    location_source=source, setting=setting,
                     event_category_filter=category_filter, event_type_filter=type_filter,
                     categories=EVENT_CATEGORIES, event_type_options=sorted(type_options, key=lambda option: (option[1], option[0].casefold())),
                     mapping_types=sorted(set(EVENT_LABELS.values()) | set(aliases.values())),
@@ -327,7 +346,7 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
             data = build_data({})
         return render_template('admin_reports.html', **data, error=error,
                                alias_csrf=session.setdefault('report_alias_csrf', secrets.token_urlsafe(32)),
-                               targets=app.extensions['report_targets_data']())
+                               targets=None if request.headers.get('X-Report-Rewind') == '1' else app.extensions['report_targets_data']())
 
     @app.post('/admin/reports/event-labels')
     @admin_required
@@ -353,7 +372,7 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
             db.session.merge(Setting(key=setting_key, value=json.dumps([key, *destination])))
             db.session.commit()
             flash(f'“{raw}” will count as {destination[0]}.', 'success')
-        filters = {name: request.form[name] for name in ('period', 'start', 'end', 'setting', 'location', 'event_category', 'event_type') if name in request.form}
+        filters = {name: request.form[name] for name in ('period', 'start', 'end', 'as_of', 'setting', 'location', 'event_category', 'event_type') if name in request.form}
         return redirect(url_for('admin_reports', view='details', _anchor='report-label-review', **filters))
 
     @app.get('/admin/reports/export')
@@ -376,6 +395,13 @@ def register_reports(app, db, Booking, Waiver, Participant, Location, schedule_e
                 continue
             row('Summary', field, data[field] if data[field] is not None else '')
         row('Filters', 'Event setting', data['setting'])
+        if data['rewind']:
+            row('Historical limitations', 'Status not recorded', data['unknown_status'])
+            row('Historical limitations', 'Accepted estimate not recorded', data['unknown_values'])
+            row('Historical limitations', 'Record details', 'Current surviving records and recorded status/estimate history')
+        if data['finance'] is not None:
+            for field, value in data['finance'].items():
+                row('Company-wide finance (dated ledger, all event settings)', field, value)
         row('Filters', 'Event category', data['event_category_filter'] or 'All')
         row('Filters', 'Event type', data['event_type_filter'] or 'All')
         for field in ['booking_trend', 'waiver_trend', 'participant_trend', 'outcomes', 'event_categories', 'event_types', 'ages', 'workload', 'referral_flow', 'setting_comparison']:

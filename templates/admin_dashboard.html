@@ -5,7 +5,7 @@
     {% include '_admin_sidebar.html' %}
     <main id="portal-main" tabindex="-1" class="dashboard-main">
         <header class="top"><div><small>CL PAINTS MANAGEMENT SYSTEM</small><h1>Dashboard</h1><p>Your daily overview, with the next steps ready to hand.</p></div><div class="dashboard-date"><span id="dashboardDate">{{ today.strftime('%A, %d %B %Y') }}</span><time id="dashboardClock" aria-label="Current UK time"></time></div></header>
-        {% if passkeys_enabled and not owner_has_passkey %}<section class="panel admin-biometric-setup" aria-label="Biometric sign-in setup"><h2>Fingerprint / Face ID sign-in</h2><p>Set up biometric sign-in for your admin account on this device.</p><a class="btn primary" href="{{ url_for('portal_passkeys', role='owner') }}">Set up biometric sign-in</a></section>{% endif %}
+        {% if passkeys_enabled and not owner_has_passkey %}<section class="panel admin-biometric-setup" aria-label="Biometric sign-in setup"><h2>Fingerprint / Face ID sign-in</h2><p>Set up biometric sign-in for your admin account on this device.</p><a class="btn primary" href="{{ passkey_management_url('owner') }}">Set up biometric sign-in</a></section>{% endif %}
         {% include '_dashboard_cash_warning.html' %}
         <details class="dashboard-quick">
             <summary>Quick actions</summary>
@@ -16,7 +16,7 @@
                 <a href="{{ url_for('admin_clients') }}">Find a client</a>
                 <a href="{{ url_for('creates_shop', return_to=request.full_path.rstrip('?')) }}">Create a headband order</a>
                 <a href="{{ url_for('admin_website_builder') }}">Edit website</a>
-                <a href="{{ url_for('payments_overview') }}">Payments &amp; invoices</a>{% if passkeys_enabled %}<a href="{{ url_for('portal_passkeys', role='owner') }}">Manage passkeys</a>{% endif %}
+                <a href="{{ url_for('payments_overview') }}">Payments &amp; invoices</a>{% if passkeys_enabled %}<a href="{{ passkey_management_url('owner') }}">Manage passkeys</a>{% endif %}
             </nav>
         </details>
         <section class="stats dashboard-stats" aria-label="Overview">

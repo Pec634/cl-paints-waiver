@@ -1,7 +1,7 @@
 {% macro passkey_button(role, operation='signin', auto_prompt=false) %}
 <div data-passkey-controls>
   {% if operation == 'enrol' %}<label>Passkey name <input type="text" maxlength="80" name="passkey_name" placeholder="My phone"></label>{% endif %}
-  <button class="btn{% if operation == 'signin' %} primary{% endif %}" type="button" hidden data-passkey-action{% if auto_prompt %} data-passkey-auto{% elif operation == 'signin' %} data-passkey-screen="{{ request.endpoint }}"{% endif %}
+  <button class="btn{% if operation == 'signin' %} primary{% endif %}" type="button" hidden data-passkey-action{% if pos_passkey_browser and operation == 'signin' %} data-passkey-pos-browser{% endif %}{% if auto_prompt %} data-passkey-auto{% elif operation == 'signin' %} data-passkey-screen="{{ request.endpoint }}"{% endif %}
     data-start="{{ url_for('portal_passkey_ceremony', role=role, operation=operation, phase='start') }}"
     data-finish="{{ url_for('portal_passkey_ceremony', role=role, operation=operation, phase='finish') }}"
     data-operation="{{ operation }}" data-role="{{ role }}"{% if operation == 'enrol' %} data-browser-setup="{{ url_for('portal_passkeys', role=role) }}"{% else %} data-browser-start="{{ url_for('passkey_app_begin') }}"{% endif %} data-csrf="{{ passkey_csrf_token() }}">{{ 'Add a passkey' if operation == 'enrol' else 'Sign in with a passkey' }}</button>

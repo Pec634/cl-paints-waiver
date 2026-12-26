@@ -4,7 +4,7 @@ async function runPasskeySignInTests(source, decode = atob, encode = btoa) {
     const assert = (value, message) => { if (!value) throw new Error(message); };
     const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
-    function setup({autoPrompt = false, legacyApp = false, app = false, cancel = false, secure = true, returnLink} = {}) {
+    function setup({autoPrompt = false, legacyApp = false, app = false, pos = false, cancel = false, secure = true, returnLink} = {}) {
         const calls = [];
         const alternative = {open: false};
         const status = {textContent: ''};
@@ -18,7 +18,7 @@ async function runPasskeySignInTests(source, decode = atob, encode = btoa) {
             dataset: {start: '/start', finish: '/finish', operation: 'signin', role: 'owner',
                 browserStart: '/auth/app/begin', csrf: 'test-token'},
             closest: () => controls,
-            hasAttribute: name => autoPrompt && name === 'data-passkey-auto',
+            hasAttribute: name => (autoPrompt && name === 'data-passkey-auto') || (pos && name === 'data-passkey-pos-browser'),
             addEventListener: (event, listener) => { if (event === 'click') button.click = listener; }
         };
         const listeners = {};
@@ -68,6 +68,11 @@ async function runPasskeySignInTests(source, decode = atob, encode = btoa) {
     const app = setup({app: true});
     await app.button.click();
     assert(app.calls.join(' ') === '/start device /finish replace:/signed-in', 'Android signs in on the current screen');
+    const pos = setup({pos: true, secure: false});
+    assert(!pos.button.hidden && pos.calls.length === 0, 'POS offers browser sign-in without needing WebView credentials');
+    await pos.button.click();
+    assert(pos.calls.join(' ') === '/auth/app/begin navigate:/browser', 'POS starts a secure browser ticket, not a WebView WebAuthn ceremony');
+    assert(pos.alternative.open && !pos.button.disabled && pos.status.textContent.includes('cancel'), 'Cancellation leaves the POS alternative and retry accessible');
     const legacy = setup({legacyApp: true});
     assert(legacy.button.hidden && legacy.alternative.open && legacy.calls.length === 0, 'Old app builds show the alternative without opening a browser');
 

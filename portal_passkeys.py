@@ -19,11 +19,19 @@ ANDROID_PREVIEW_CERTIFICATE = '1C:A0:CC:FD:26:73:2F:46:2A:60:CC:07:64:3E:AB:A9:8
 ANDROID_PREVIEW_ORIGIN = 'android:apk-key-hash:' + urlsafe_b64encode(
     bytes.fromhex(ANDROID_PREVIEW_CERTIFICATE.replace(':', ''))
 ).decode('ascii').rstrip('=')
+POS_ORIGIN = 'https://my.clpaints.com'
+CLIENT_PACKAGES = ('com.clpaints.client', 'com.clpaints.client.preview')
+POS_PACKAGES = ('com.clpaints.pos', 'com.clpaints.pos.preview')
+APP_PACKAGES = CLIENT_PACKAGES + POS_PACKAGES
+
+def app_scheme(package):
+    return 'clpaintspos' if package in POS_PACKAGES else 'clpaintsportal'
+
 SIGNIN_SCREENS = {
     'client': ('client.login',),
-    'staff': ('admin_login',),
-    'owner': ('admin_login', 'admin_owner_login'),
-    'work': ('admin_login',),
+    'staff': ('admin_login', 'pos_staff_login'),
+    'owner': ('admin_login', 'admin_owner_login', 'pos_staff_login'),
+    'work': ('admin_login', 'pos_staff_login'),
 }
 
 
@@ -125,6 +133,19 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             authority = f'{authority}:{port}'
         return f'https://{authority}', host
 
+    def pos_handoff(configured=None):
+        # POS keeps its payments and signed WebView cookie on my.clpaints.com.
+        # The browser ceremony stays on the original relying-party origin. UA
+        # support is a compatibility gate only; the signed session, CSRF token,
+        # verified WebAuthn assertion and one-use ticket authenticate the user.
+        configured = configured or configuration()
+        if not native_app() or not configured or configured[0] not in (DEFAULT_PASSKEY_ORIGIN, POS_ORIGIN):
+            return None
+        if request.host != urlsplit(POS_ORIGIN).netloc:
+            return None
+        match = re.search(r'(?:^|\s)CLPaintsPOSPasskeys/1 (com\.clpaints\.pos(?:\.preview)?)(?:\s|$)', request.user_agent.string)
+        return match.group(1) if match else None
+
     def staff_for_passkey(identity):
         staff = db.session.get(Staff, identity)
         if staff and staff.enabled and permissions(staff) - {'pos', 'pos_manager'}:
@@ -182,9 +203,10 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     @app.post('/auth/app/begin')
     def passkey_app_begin():
         configured = configuration()
-        if native_app() or not configured or request.host != urlsplit(configured[0]).netloc:
+        pos_package = pos_handoff(configured)
+        if not configured or (not pos_package and (native_app() or request.host != urlsplit(configured[0]).netloc)):
             abort(404)
-        if request.headers.get('Origin') != configured[0] or not secrets.compare_digest(
+        if request.headers.get('Origin') != (POS_ORIGIN if pos_package else configured[0]) or not secrets.compare_digest(
                 session.get('passkey_csrf', '').encode(), request.headers.get('X-Passkey-CSRF', '').encode()) or not session.get('passkey_csrf'):
             abort(400)
         body = request.get_json(silent=True)
@@ -192,8 +214,13 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         role = body.get('role')
         if not isinstance(role, str) or role not in login_pages and role != 'work':
             abort(400)
-        package = body.get('package', 'com.clpaints.client.preview')
-        if package not in ('com.clpaints.client','com.clpaints.client.preview'): abort(400)
+        if pos_package:
+            if role not in (*work_roles, 'work') or body.get('package', pos_package) != pos_package:
+                abort(400)
+            package = pos_package
+        else:
+            package = body.get('package', 'com.clpaints.client.preview')
+            if package not in CLIENT_PACKAGES: abort(400)
         now = datetime.utcnow()
         Key.AppLogin.query.filter(Key.AppLogin.expires <= now).delete(synchronize_session=False)
         previous = session.get('app_auth_ticket')
@@ -212,7 +239,8 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         screen = body.get('screen')
         session.update(app_auth_ticket=ticket.id, app_auth_verifier=verifier,
                        app_auth_screen=screen if screen in SIGNIN_SCREENS[role] else None)
-        return jsonify(next=url_for('passkey_app_browser', ticket=ticket.id))
+        next_url = url_for('passkey_app_browser', ticket=ticket.id)
+        return jsonify(next=configured[0] + next_url if pos_package else next_url)
 
     @app.get('/auth/app/browser')
     def passkey_app_browser():
@@ -235,7 +263,8 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
             saved = session.get('passkey_setup_complete')
             if not isinstance(saved,dict) or saved.get('role') != role or saved.get('package') != package or saved.get('expires',0) <= datetime.utcnow().timestamp():
                 abort(400)
-            callback = 'intent://setup?role='+role+'#Intent;scheme=clpaintsportal;package='+package+';end'
+            if package not in APP_PACKAGES or (package in POS_PACKAGES and role not in work_roles): abort(400)
+            callback = 'intent://setup?role='+role+'#Intent;scheme='+app_scheme(package)+';package='+package+';end'
             return render_template('passkey_app_login.html',complete=True,setup=True,callback=callback)
         return passkey_app_return()
 
@@ -246,12 +275,12 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         if not ticket or ticket.consumed or ticket.expires <= datetime.utcnow() or not ticket.principal_id or not ticket.code_hash or not code or not secrets.compare_digest(hashlib.sha256(code.encode()).hexdigest(), ticket.code_hash):
             abort(400, 'This app sign-in request expired. Return to the app and try again.')
         package = ticket.package_name or 'com.clpaints.client.preview'
-        if package not in ('com.clpaints.client','com.clpaints.client.preview'): abort(400)
+        if package not in APP_PACKAGES or (package in POS_PACKAGES and ticket.role not in work_roles): abort(400)
         if request.args.get('callback') == 'scheme':
-            return redirect(f'clpaintsportal://passkey?ticket={ticket.id}&code={code}', code=303)
+            return redirect(f'{app_scheme(package)}://passkey?ticket={ticket.id}&code={code}', code=303)
         # An explicit Android package prevents a different app claiming the same
         # custom scheme from receiving the fresh authorization code.
-        callback = 'intent://passkey?ticket='+ticket.id+'&code='+code+'#Intent;scheme=clpaintsportal;package='+package+';end'
+        callback = 'intent://passkey?ticket='+ticket.id+'&code='+code+'#Intent;scheme='+app_scheme(package)+';package='+package+';end'
         if re.search(r'\bAndroid\b', request.user_agent.string):
             return redirect(callback, code=303)
         return render_template('passkey_app_login.html', complete=True, callback=callback)
@@ -263,11 +292,15 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
         verifier = session.get('app_auth_verifier', '')
         code = request.args.get('code', '')
         configured = configuration()
-        if native_app() or not configured or request.host != urlsplit(configured[0]).netloc: abort(404)
+        pos_package = pos_handoff(configured)
+        if not configured or (not pos_package and (native_app() or request.host != urlsplit(configured[0]).netloc)): abort(404)
+        if ticket and ((pos_package and ticket.package_name != pos_package) or
+                       (not pos_package and ticket.package_name in POS_PACKAGES)): abort(400)
         if not ticket or ticket.consumed or ticket.expires <= datetime.utcnow() or not ticket.principal_id or not ticket.code_hash or not code or not secrets.compare_digest(hashlib.sha256(code.encode()).hexdigest(),ticket.code_hash) or session.get('app_auth_ticket') != identity or not verifier or not secrets.compare_digest(
                 hashlib.sha256(verifier.encode()).hexdigest(), ticket.verifier_hash):
             abort(400, 'This sign-in cannot be completed in this app session. Please try again.')
         role = ticket.role
+        if pos_package and role not in work_roles: abort(400)
         account = db.session.get(Account, ticket.principal_id) if role == 'client' else None
         staff = staff_for_passkey(ticket.principal_id) if role == 'staff' else None
         if not (account or staff or role == 'owner' and ticket.principal_id == 1):
@@ -310,19 +343,25 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
     @app.context_processor
     def passkey_context():
         configured = configuration()
-        enabled = bool(not native_app() and configured and request.host == urlsplit(configured[0]).netloc)
+        pos_package = pos_handoff(configured) if request.path.startswith('/admin') else None
+        enabled = bool(pos_package or not native_app() and configured and request.host == urlsplit(configured[0]).netloc)
         owner = principal('owner') if enabled and request.endpoint == 'admin_dashboard' else None
         owner_has_passkey = owner is not None and Key.query.filter_by(
             role='owner', principal_id=owner).with_entities(Key.id).first() is not None
+        def management_url(role):
+            if pos_package and role in work_roles:
+                return configured[0] + url_for('portal_passkeys', role=role, return_to_app='1', app_package=pos_package)
+            return url_for('portal_passkeys', role=role)
         return {'passkeys_enabled': enabled, 'staff_passkeys_allowed': bool(principal('staff')),
-                'owner_has_passkey': owner_has_passkey}
+                'owner_has_passkey': owner_has_passkey, 'pos_passkey_browser': bool(pos_package),
+                'passkey_management_url': management_url}
 
     @app.route('/account/passkeys/<role>', methods=['GET', 'POST'])
     @guard
     def portal_passkeys(role):
         if request.args.get('return_to_app') == '1':
             package = request.args.get('app_package','com.clpaints.client.preview')
-            if package not in ('com.clpaints.client','com.clpaints.client.preview'): abort(400)
+            if package not in APP_PACKAGES or (package in POS_PACKAGES and role not in work_roles): abort(400)
             session['passkey_setup_request'] = dict(role=role,package=package,expires=datetime.utcnow().timestamp()+600)
         identity = principal(role)
         if not identity:
@@ -348,7 +387,8 @@ def register(app, db, Key, Challenge, Account, LoginEvent, Staff, current_client
 
     @app.get('/.well-known/assetlinks.json')
     def passkey_assetlinks():
-        # The general portal app can authenticate clients/admins; the POS app cannot.
+        # The general portal app supports in-WebView authentication. POS uses
+        # the secure browser ceremony instead, so no POS certificate is delegated.
         response = jsonify([dict(relation=['delegate_permission/common.get_login_creds','delegate_permission/common.handle_all_urls'], target=dict(
             namespace='android_app', package_name='com.clpaints.client.preview',
             sha256_cert_fingerprints=[ANDROID_PREVIEW_CERTIFICATE]))])

@@ -47,6 +47,23 @@ public class MainActivity extends ComponentActivity {
     private ValueCallback<Uri[]> fileCallback;
     private String retryUrl = PortalPolicy.HOME;
     private boolean failed;
+    private String lastBrowserAuthUrl;
+    private final androidx.activity.result.ActivityResultLauncher<Intent> authLauncher =
+        androidx.browser.auth.AuthTabIntent.registerActivityResultLauncher(this, result -> {
+            if (result.resultCode == androidx.browser.auth.AuthTabIntent.RESULT_OK && result.resultUri != null) {
+                String destination = PortalPolicy.passkeyReturn(result.resultUri.toString());
+                if (destination != null && pendingPayment == null) load(destination);
+                else toast("Passkey sign-in not completed. Try again or use your usual sign-in.");
+                lastBrowserAuthUrl = null;
+            } else if ((result.resultCode == androidx.browser.auth.AuthTabIntent.RESULT_VERIFICATION_FAILED
+                    || result.resultCode == androidx.browser.auth.AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT)
+                    && PortalPolicy.browserAuthenticationPage(lastBrowserAuthUrl)) {
+                openBrowserFallback(lastBrowserAuthUrl);
+            } else {
+                lastBrowserAuthUrl = null;
+                toast("Passkey sign-in not completed. Try again or use your usual sign-in.");
+            }
+        });
     private Uri pendingPayment;
     private String pendingSale;
     private static final int PICK_FILE = 100;
@@ -62,6 +79,7 @@ public class MainActivity extends ComponentActivity {
             String payment = state.getString("pendingPayment");
             pendingPayment = payment == null ? null : Uri.parse(payment);
             pendingSale = state.getString("pendingSale");
+            lastBrowserAuthUrl = state.getString("lastBrowserAuthUrl");
         }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -124,7 +142,7 @@ public class MainActivity extends ComponentActivity {
         settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " CLPaintsPOSAndroid/" + BuildConfig.VERSION_NAME + " SumUpNative/2");
+        settings.setUserAgentString(settings.getUserAgentString() + " CLPaintsPOSAndroid/" + BuildConfig.VERSION_NAME + " SumUpNative/2 CLPaintsPOSPasskeys/1 " + BuildConfig.APPLICATION_ID);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
@@ -133,6 +151,13 @@ public class MainActivity extends ComponentActivity {
                 String url = req.getUrl().toString();
                 // Embedded HTTPS verification/payment frames are not top-level navigation.
                 if (!req.isForMainFrame()) return !"https".equalsIgnoreCase(req.getUrl().getScheme());
+                if (PortalPolicy.browserAuthenticationPage(url)) {
+                    // The secure browser already has access to the original passkey RP.
+                    // The WebView's cookie and one-use verifier never leave the app.
+                    CookieManager.getInstance().flush();
+                    launchBrowserAuth(url);
+                    return true;
+                }
                 if ("sumupmerchant".equals(req.getUrl().getScheme())) {
                     String page = view.getUrl();
                     if (req.hasGesture() && PortalPolicy.paymentPage(page)) launchPayment(req.getUrl(), page);
@@ -198,6 +223,7 @@ public class MainActivity extends ComponentActivity {
         root.addView(tabs);
         // Restore cookies through WebView's cookie store, not through saved credentials.
         if (state == null || web.restoreState(state) == null) load(PortalPolicy.HOME);
+        handlePasskeyReturn(getIntent());
         handlePaymentReturn(getIntent());
     }
 
@@ -338,6 +364,42 @@ public class MainActivity extends ComponentActivity {
         readerNotice(page, "Opening card reader", "Follow the prompts in SumUp to connect the Solo Lite and take payment.");
         SumUpAPI.checkout(this, payment, SUMUP_CHECKOUT);
     }
+    private void launchBrowserAuth(String url) {
+        if (!PortalPolicy.browserAuthenticationPage(url) || pendingPayment != null) return;
+        Uri uri = Uri.parse(url);
+        // Management opens in a separate browser sign-in. It cannot reuse the till's
+        // cookies; the user signs in and verifies enrollment there as usual.
+        if (!"/auth/app/browser".equals(uri.getPath())) {
+            openBrowserFallback(url);
+            return;
+        }
+        lastBrowserAuthUrl = url;
+        androidx.browser.auth.AuthTabIntent tab = new androidx.browser.auth.AuthTabIntent.Builder().build();
+        preferChrome(tab.intent);
+        try {
+            tab.launch(authLauncher, uri.buildUpon().appendQueryParameter("callback", "scheme").build(), "clpaintspos");
+        } catch (ActivityNotFoundException error) { openBrowserFallback(url); }
+    }
+    private void preferChrome(Intent intent) {
+        try { getPackageManager().getPackageInfo("com.android.chrome", 0); intent.setPackage("com.android.chrome"); }
+        catch (android.content.pm.PackageManager.NameNotFoundException ignored) { /* Use the user's browser. */ }
+    }
+    private void openBrowserFallback(String url) {
+        if (!PortalPolicy.browserAuthenticationPage(url)) return;
+        androidx.browser.customtabs.CustomTabsIntent tab = new androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build();
+        preferChrome(tab.intent);
+        try { tab.launchUrl(this, Uri.parse(url)); }
+        catch (ActivityNotFoundException error) { external(url); }
+    }
+    private void handlePasskeyReturn(Intent intent) {
+        if (intent == null || intent.getData() == null) return;
+        String destination = PortalPolicy.passkeyReturn(intent.getData().toString());
+        if (destination != null) {
+            intent.setData(null);
+            lastBrowserAuthUrl = null;
+            if (pendingPayment == null) load(destination);
+        }
+    }
     private void handlePaymentReturn(Intent intent) {
         Uri uri = intent == null ? null : intent.getData();
         if (uri != null && "clpaintspos".equals(uri.getScheme()) && "sumup-callback".equals(uri.getHost())) {
@@ -350,7 +412,7 @@ public class MainActivity extends ComponentActivity {
         load(PortalPolicy.paymentReturn(sale, transactionCode));
     }
     @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent); setIntent(intent); handlePaymentReturn(intent);
+        super.onNewIntent(intent); setIntent(intent); handlePasskeyReturn(intent); handlePaymentReturn(intent);
     }
     private void load(String url) {
         if (!PortalPolicy.trusted(url)) return;
@@ -412,6 +474,7 @@ public class MainActivity extends ComponentActivity {
         web.saveState(state);
         if (pendingPayment != null) state.putString("pendingPayment", pendingPayment.toString());
         state.putString("pendingSale", pendingSale);
+        if (PortalPolicy.browserAuthenticationPage(lastBrowserAuthUrl)) state.putString("lastBrowserAuthUrl", lastBrowserAuthUrl);
         super.onSaveInstanceState(state);
     }
     @Override protected void onPause() { web.onPause(); CookieManager.getInstance().flush(); super.onPause(); }

@@ -384,6 +384,80 @@ class PortalPasskeysTest(unittest.TestCase):
         headers['User-Agent']='CLPaintsPOSAndroid/0.2'
         self.assertEqual(self.client.post('/auth/app/begin',base_url=ORIGIN,json={'role':'owner'},headers=headers).status_code,404)
 
+    def test_pos_browser_handoff_reuses_existing_admin_passkeys_on_original_origin(self):
+        pos_origin = 'https://my.clpaints.com'
+        agent = 'Mozilla/5.0 (Linux; Android 16) CLPaintsPOSAndroid/0.3.2 SumUpNative/2 CLPaintsPOSPasskeys/1 com.clpaints.pos.preview'
+        for role, destination in (('staff', '/admin/staff'), ('owner', '/admin/dashboard')):
+            with self.subTest(role=role):
+                self.credential_id = ('pos-'+role).encode()
+                self.register(role)
+                pos = main.app.test_client()
+                page = pos.get('/admin/login', base_url=pos_origin, headers={'User-Agent':agent})
+                self.assertIn(b'data-passkey-pos-browser', page.data)
+                self.assertIn(b'data-passkey-action',pos.get('/admin/pos/staff/login',base_url=pos_origin,headers={'User-Agent':agent}).data)
+                self.assertNotIn(b'data-passkey-action',pos.get('/client/login',base_url=pos_origin,headers={'User-Agent':agent}).data)
+                with pos.session_transaction(base_url=pos_origin) as state: csrf = state['passkey_csrf']
+                headers = {'User-Agent':agent, 'Origin':pos_origin, 'X-Passkey-CSRF':csrf}
+                # A supported marker is not permission to open a client account or to change reader identity.
+                self.assertEqual(pos.post('/auth/app/begin', base_url=pos_origin, headers=headers, json={'role':'client'}).status_code,400)
+                self.assertEqual(pos.post('/auth/app/begin', base_url=pos_origin, headers={**headers,'Origin':'https://evil.example'}, json={'role':'work'}).status_code,400)
+                self.assertEqual(pos.post('/auth/app/begin', base_url=pos_origin, headers=headers, json={'role':'work','package':'com.clpaints.client.preview'}).status_code,400)
+                response = pos.post('/auth/app/begin',base_url=pos_origin,headers=headers,json={'role':'work'})
+                self.assertEqual(response.status_code,200,response.data)
+                next_url=response.json['next']
+                self.assertTrue(next_url.startswith(ORIGIN+'/auth/app/browser?ticket='))
+                browser=main.app.test_client()
+                self.assertEqual(browser.get(next_url+'&callback=scheme').status_code,200)
+                with browser.session_transaction(base_url=ORIGIN) as state: state['passkey_csrf']='test-token'
+                original=self.client; self.client=browser
+                try:
+                    result=self.post('work','signin','finish',self.assertion(role, signin_role='work'))
+                finally:
+                    self.client=original
+                self.assertEqual(result.status_code,200,result.data)
+                handoff=browser.get(result.json['next'],base_url=ORIGIN)
+                self.assertTrue(handoff.location.startswith('clpaintspos://passkey?'))
+                complete='/auth/app/complete?'+handoff.location.split('?',1)[1]
+                self.assertEqual(main.app.test_client().get(complete,base_url=pos_origin,headers={'User-Agent':agent}).status_code,400)
+                self.assertEqual(pos.get(complete,base_url=pos_origin,headers={'User-Agent':agent.replace('.pos.preview','.pos')}).status_code,400)
+                self.assertEqual(pos.get(complete,base_url=pos_origin,headers={'User-Agent':'CLPaintsPOSAndroid/0.3.1'}).status_code,404)
+                result=pos.get(complete,base_url=pos_origin,headers={'User-Agent':agent})
+                self.assertEqual(result.status_code,302,result.data)
+                self.assertEqual(result.location,destination)
+                with pos.session_transaction(base_url=pos_origin) as state:
+                    self.assertEqual(state.get('pos_staff_id'),self.staff.id if role=='staff' else None)
+                    self.assertEqual(bool(state.get('admin_authenticated')),role=='owner')
+                    self.assertNotIn('app_auth_verifier',state)
+                self.assertEqual(pos.get(complete,base_url=pos_origin,headers={'User-Agent':agent}).status_code,400)
+                main.PortalPasskey.AppLogin.query.delete();main.db.session.commit()
+
+    def test_pos_passkey_setup_links_keep_original_origin_and_role(self):
+        pos_origin='https://my.clpaints.com'
+        agent='CLPaintsPOSAndroid/0.3.2 SumUpNative/2 CLPaintsPOSPasskeys/1 com.clpaints.pos.preview'
+        pos=main.app.test_client()
+        now=datetime.utcnow().timestamp()
+        with pos.session_transaction(base_url=pos_origin) as state:
+            state.update(admin_authenticated=True,admin_signed_in_at=now,admin_last_activity=now)
+        page=pos.get('/admin/dashboard',base_url=pos_origin,headers={'User-Agent':agent})
+        self.assertIn((ORIGIN+'/account/passkeys/owner?return_to_app=1&amp;app_package=com.clpaints.pos.preview').encode(),page.data)
+        self.assertEqual(pos.get('/account/passkeys/owner',base_url=pos_origin,headers={'User-Agent':agent}).status_code,404)
+        self.session('owner')
+        self.assertEqual(self.client.get('/account/passkeys/owner?return_to_app=1&app_package=com.clpaints.pos.preview',base_url=ORIGIN).status_code,200)
+        self.assertEqual(self.client.get('/account/passkeys/client?return_to_app=1&app_package=com.clpaints.pos.preview',base_url=ORIGIN).status_code,400)
+        # Native POS is never a WebAuthn ceremony origin, preserving the RP check.
+        self.assertEqual(pos.post('/auth/passkeys/owner/signin/start',base_url=pos_origin,headers={'User-Agent':agent,'Origin':pos_origin},json={}).status_code,404)
+
+    def test_pos_report_permissions_remain_server_enforced(self):
+        origin='https://my.clpaints.com'
+        headers={'User-Agent':'CLPaintsPOSAndroid/0.3.2 SumUpNative/2 CLPaintsPOSPasskeys/1 com.clpaints.pos.preview'}
+        pos=main.app.test_client()
+        now=datetime.utcnow().timestamp()
+        with pos.session_transaction(base_url=origin) as state:
+            state.update(pos_staff_id=self.staff.id,pos_signed_in_at=now,pos_last_activity=now)
+        self.assertEqual(pos.get('/admin/reports',base_url=origin,headers=headers).status_code,403)
+        self.staff.permissions_json=json.dumps(['bookings','reports','pos']);main.db.session.commit()
+        self.assertEqual(pos.get('/admin/reports',base_url=origin,headers=headers).status_code,200)
+
     def test_browser_handoff_schema_upgrade_is_repeatable(self):
         from portal_passkeys import ensure_schema
         with main.db.engine.begin() as connection:

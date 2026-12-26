@@ -14,6 +14,17 @@
     };
     category.addEventListener('change', limitTypes);
     limitTypes();
+    let cleanup = () => {};
+    window.CL_REPORT_CLEAR_MAP = () => { cleanup(); cleanup = () => {}; };
+    window.CL_REPORT_INIT_MAP = () => {
+    window.CL_REPORT_CLEAR_MAP();
+    const locationsView = document.querySelector('[data-report-view="locations"]');
+    if (locationsView?.hidden) {
+        const onOpen = () => { if (!locationsView.hidden) window.CL_REPORT_INIT_MAP(); };
+        window.addEventListener('report-view-change',onOpen);
+        cleanup = () => window.removeEventListener('report-view-change',onOpen);
+        return;
+    }
     const markers = JSON.parse(document.getElementById('reportMapData').textContent);
     const status = document.getElementById('reportMapStatus');
     if (!window.L) {
@@ -21,14 +32,16 @@
         return;
     }
     const map = L.map('reportMap', { scrollWheelZoom: false }).setView([54.2, -2.5], 5);
-    window.addEventListener('report-view-change', () => {
+    const onView = () => {
         if (!document.querySelector('[data-report-view="locations"]').hidden) {
             requestAnimationFrame(() => {
                 map.invalidateSize();
                 if (bounds.length) map.fitBounds(bounds, { padding: [35, 35], maxZoom: 10 });
             });
         }
-    });
+    };
+    window.addEventListener('report-view-change', onView);
+    cleanup = () => { window.removeEventListener('report-view-change', onView); map.remove(); };
     const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 12,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -53,4 +66,7 @@
         map.fitBounds(bounds, { padding: [35, 35], maxZoom: 10 });
         status.textContent = `${bounds.length} postcode districts mapped. Select a circle to view its totals.`;
     }
+    if (!document.querySelector('[data-report-view="locations"]').hidden) onView();
+    };
+    window.CL_REPORT_INIT_MAP();
 })();

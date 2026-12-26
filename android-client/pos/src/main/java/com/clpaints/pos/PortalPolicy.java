@@ -28,6 +28,42 @@ final class PortalPolicy {
         } catch (IllegalArgumentException error) { return false; }
     }
 
+    /** Only the fixed portal origins and exact browser handoff endpoints may open native auth. */
+    static boolean browserAuthenticationPage(String value) {
+        if (value == null) return false;
+        try {
+            URI uri = URI.create(value);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getUserInfo() != null
+                    || (uri.getPort() != -1 && uri.getPort() != 443) || uri.getRawFragment() != null
+                    || !("cl-paints-waiver.onrender.com".equalsIgnoreCase(uri.getHost()) || "my.clpaints.com".equalsIgnoreCase(uri.getHost()))) return false;
+            String path = uri.getRawPath(), query = uri.getRawQuery();
+            if ("/auth/app/browser".equals(path))
+                return query != null && query.matches("ticket=[A-Za-z0-9_-]{30,64}");
+            return path != null && path.matches("/account/passkeys/(staff|owner)")
+                && query != null && query.matches("return_to_app=1&app_package=com\\.clpaints\\.pos(\\.preview)?");
+        } catch (IllegalArgumentException error) { return false; }
+    }
+
+    /** Passkey callbacks are deliberately independent of the SumUp reader callback. */
+    static String passkeyReturn(String value) {
+        if (value == null) return null;
+        try {
+            URI uri = URI.create(value);
+            if (!"clpaintspos".equals(uri.getScheme()) || uri.getRawFragment() != null
+                    || (uri.getRawPath() != null && !uri.getRawPath().isEmpty())) return null;
+            String query = uri.getRawQuery();
+            if ("passkey".equals(uri.getRawAuthority()) && query != null
+                    && query.matches("ticket=[A-Za-z0-9_-]{30,64}&code=[A-Za-z0-9_-]{30,64}")) {
+                return "https://my.clpaints.com/auth/app/complete?" + query;
+            }
+            if ("setup".equals(uri.getRawAuthority()) && "role=owner".equals(query))
+                return "https://my.clpaints.com/admin/dashboard";
+            if ("setup".equals(uri.getRawAuthority()) && "role=staff".equals(query))
+                return "https://my.clpaints.com/admin/staff";
+        } catch (IllegalArgumentException ignored) { }
+        return null;
+    }
+
     static boolean paymentPage(String value) {
         if (!trusted(value)) return false;
         URI uri = URI.create(value);

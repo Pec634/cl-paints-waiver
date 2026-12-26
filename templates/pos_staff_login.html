@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Admin sign-in | CL Paints{% endblock %}
 {% block body %}
-{% set use_passkey = passkeys_enabled and request.endpoint == 'admin_login' %}
+{% set use_passkey = passkeys_enabled and (request.endpoint == 'admin_login' or pos_passkey_browser) %}
 <main id="portal-main" tabindex="-1" class="login-screen admin-signin">
     <section class="login-panel" aria-labelledby="staff-signin-title">
         <header class="login-heading">

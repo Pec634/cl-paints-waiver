@@ -1,10 +1,10 @@
 (() => {
-  const views = document.querySelectorAll('[data-report-view]');
+  window.CL_REPORT_INIT_CHARTS = function (preferences = {}) {
   const tabs = document.querySelectorAll('[data-report-tab]');
   const validViews = ['overview', 'targets', 'details', 'locations'];
   function selectView(view) {
     if (!validViews.includes(view)) view = 'overview';
-    views.forEach(panel => { panel.hidden = panel.dataset.reportView !== view; });
+    document.querySelectorAll('[data-report-view]').forEach(panel => { panel.hidden = panel.dataset.reportView !== view; });
     document.getElementById('report-view-input').value = view;
     tabs.forEach(tab => {
       tab.classList.toggle('primary', tab.dataset.reportTab === view);
@@ -12,14 +12,20 @@
     });
     window.dispatchEvent(new Event('report-view-change'));
   }
-  tabs.forEach(tab => tab.addEventListener('click', () => {
+  tabs.forEach(tab => {
+    if (tab.dataset.reportsBound) return;
+    tab.dataset.reportsBound = '1';
+    tab.addEventListener('click', () => {
     const url = new URL(window.location.href);
     url.searchParams.set('view', tab.dataset.reportTab);
     history.replaceState(null, '', url);
     selectView(tab.dataset.reportTab);
-  }));
-  selectView(new URLSearchParams(location.search).get('view'));
+    });
+  });
+  selectView(preferences.view || new URLSearchParams(location.search).get('view'));
   document.querySelectorAll('.report-suggest-target').forEach(button => {
+    if (button.dataset.reportsBound) return;
+    button.dataset.reportsBound = '1';
     button.addEventListener('click', () => {
       const field = document.querySelector(`input[name="${button.dataset.targetInput}"]`);
       const value = Number(button.dataset.baseline) * 1.1;
@@ -29,6 +35,7 @@
   });
   const data = JSON.parse(document.getElementById('reportChartData').textContent);
   const colours = ['#ff87bd', '#92c7ff', '#75ddba', '#b9acff', '#ffd084', '#77dce9', '#e8a8ec'];
+  const pieColours = ['#8d55be','#4985bd','#3b9f7d','#d2659f','#cc9638','#37a2ad','#9a7ba8'];
   const svgNS = 'http://www.w3.org/2000/svg';
   function svgElement(tag, attrs, text) {
     const element = document.createElementNS(svgNS, tag);
@@ -37,7 +44,8 @@
     return element;
   }
   const targetContainer = document.getElementById('report-target-line');
-  if (targetContainer) {
+  if (targetContainer && !targetContainer.dataset.chartReady) {
+    targetContainer.dataset.chartReady = "1";
     const {labels, metrics} = JSON.parse(document.getElementById('report-target-line-data').textContent);
     const hasNegative = metrics.some(metric => metric.comparison.some(value => Number(value) < 0));
     const min = hasNegative ? -100 : 0;
@@ -105,11 +113,11 @@
     const legend = document.createElement('ul'); legend.className = 'report-chart-legend';
     rows.forEach((row, index) => {
       const fraction = row.value / total;
-      chart.append(svgElement('circle', {cx: 100, cy: 100, r: 70, fill: 'none', stroke: colours[index % colours.length], 'stroke-width': 30,
+      chart.append(svgElement('circle', {cx: 100, cy: 100, r: 70, fill: 'none', stroke: pieColours[index % pieColours.length], 'stroke-width': 30,
         'stroke-dasharray': `${fraction * circumference} ${circumference}`, 'stroke-dashoffset': -offset * circumference, transform: 'rotate(-90 100 100)'}));
       offset += fraction;
       const item = document.createElement('li');
-      const swatch = document.createElement('span'); swatch.style.backgroundColor = colours[index % colours.length]; swatch.className = 'report-chart-swatch';
+      const swatch = document.createElement('span'); swatch.style.backgroundColor = pieColours[index % pieColours.length]; swatch.className = 'report-chart-swatch';
       item.append(swatch, document.createTextNode(`${row.label}: ${row.value} (${(fraction * 100).toFixed(1)}%)`));
       legend.append(item);
     });
@@ -228,6 +236,8 @@
     const panels = [...document.querySelectorAll('[data-trend-panel]')];
     const monthCount = data.bookings.length;
     if (data.breakdowns?.week) breakdown.value = monthCount === 1 ? 'day' : monthCount <= 4 ? 'week' : 'month';
+    if (preferences.measure && [...measure.options].some(option => option.value === preferences.measure)) measure.value = preferences.measure;
+    if (preferences.breakdown && [...breakdown.options].some(option => option.value === preferences.breakdown)) breakdown.value = preferences.breakdown;
     const trendRows = key => data.breakdowns?.[breakdown.value]?.[key] || data[key];
     function showFigures(panel) {
       const list = panel.querySelector('[data-trend-figures]');
@@ -270,4 +280,6 @@
     breakdown.addEventListener('change', showTrend);
     showTrend();
   }
+  };
+  window.CL_REPORT_INIT_CHARTS();
 })();

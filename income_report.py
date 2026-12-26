@@ -158,6 +158,22 @@ def register(app, db, Receipt, Booking, Entry, Sale, Refund, Cashup, Creates, Mo
 
     register_sumup_import(app, db, Receipt, existing_import_rows, UK, normalize_method, admin_required)
 
+    def report_summary(start, end):
+        # Exactly the same income sources used by the Income report, with undated
+        # receipts excluded and paid/refunded transactions kept separate.
+        rows = adjust_undated(list(load_sources(db, Booking, Entry, Sale, Refund, Cashup,
+                                                Creates, Moodboard, start, end, '')))
+        rows.extend(recorded_rows(start, end, ''))
+        dated = [row for row in rows if row['date'] is not None and start <= row['date'] <= end]
+        def amount(kind, source=None):
+            return sum((row['amount'] for row in dated if row['kind'] == kind and
+                        (source is None or row['source'] == source)), ZERO)
+        received, refunded, expenses = amount('payment'), amount('refund'), amount('expense')
+        return dict(received=received, refunds=refunded, net=received-refunded, expenses=expenses,
+                    till_sales=sum(row['kind']=='payment' and row['source']=='pos' for row in dated),
+                    till_received=amount('payment', 'pos'), till_refunds=amount('refund', 'pos'))
+    app.extensions['reports_income_summary'] = report_summary
+
     def report_data():
         current = tax_year(datetime.now(UK).date())
         filters = dict(tax_year=request.args.get('tax_year', str(current)),

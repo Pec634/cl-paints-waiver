@@ -104,11 +104,40 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
             if changes:
                 session_db.add(Activity(booking_id=booking.id, actor=who, role=role,
                                         details=json.dumps(changes)))
+            # Capture report-relevant state transactionally, even on changes which
+            # deliberately do not issue a client notification. No personal details.
+            state = inspect(booking).attrs
+            report_changes = {}
+            status = state.status.history
+            if status.has_changes():
+                report_changes['Status'] = {'before': status.deleted[0] if status.deleted else None,
+                                             'after': booking.status}
+            cost, travel = state.total_event_cost.history, state.travel_charge.history
+            if cost.has_changes() or travel.has_changes():
+                from decimal import Decimal
+                def previous(history, value):
+                    return history.deleted[0] if history.deleted else (None if history.has_changes() else value)
+                before_cost = previous(cost, booking.total_event_cost)
+                before_travel = previous(travel, booking.travel_charge)
+                report_changes['Estimated total'] = {
+                    'before': str(Decimal(before_cost) + Decimal(before_travel)) if before_cost is not None and before_travel is not None else None,
+                    'after': str(Decimal(booking.total_event_cost or 0) + Decimal(booking.travel_charge or 0))}
+            if report_changes:
+                session_db.add(Activity(booking_id=booking.id, actor=who, role='report',
+                                        details=json.dumps(report_changes)))
+
 
     finance_types = {Entry: 'payment', Invoice: 'invoice', InvoiceDocument: 'document'}
 
     @event.listens_for(db.session.session_factory, 'after_flush')
     def audit_finance(session_db, flush_context):
+        # Imported/created bookings are logged at the actual recording time, not
+        # backdated to their supplied submission date.
+        from decimal import Decimal
+        for booking in [item for item in session_db.new if isinstance(item, Booking)]:
+            session_db.add(Activity(booking_id=booking.id, actor='System', role='report',
+                details=json.dumps({'Status': {'before': None, 'after': booking.status},
+                    'Estimated total': {'before': None, 'after': str(Decimal(booking.total_event_cost or 0) + Decimal(booking.travel_charge or 0))}})))
         records = [item for item in session_db.new if type(item) in finance_types]
         if records:
             who, _ = actor()
@@ -174,7 +203,7 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
                 if audit.role == 'finance':
                     finance_actors[audit.details] = audit.actor
                     continue
-                if audit.role == 'finreview':
+                if audit.role in ('finreview', 'report'):
                     continue
                 changes = json.loads(audit.details)
                 rows.append(dict(at=audit.created_at, label='Internal booking details updated', actor=audit.actor,

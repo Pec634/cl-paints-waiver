@@ -4,7 +4,7 @@
   {% if unmapped_labels %}
   <form method="post" action="{{ url_for('save_report_event_label') }}" class="client-form">
     <input type="hidden" name="csrf_token" value="{{ alias_csrf }}">
-    {% for key, value in [('period', period), ('start', start.isoformat()), ('end', end.isoformat()), ('setting', setting), ('location', location_source), ('event_category', event_category_filter), ('event_type', event_type_filter)] %}
+    {% for key, value in [('period', period), ('start', start.isoformat()), ('end', selected_end.isoformat()), ('setting', setting), ('location', location_source), ('event_category', event_category_filter), ('event_type', event_type_filter)] %}
     <input type="hidden" name="{{ key }}" value="{{ value }}">
     {% endfor %}
     <label>Label to review
