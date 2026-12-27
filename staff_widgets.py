@@ -1,10 +1,12 @@
-"""Minimal read-only schedule data for the optional Android staff widgets."""
+"""Minimal read-only schedule data and authenticated event directions for staff widgets."""
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from flask import jsonify, session
+from flask import jsonify, render_template, session
 
 UK = ZoneInfo('Europe/London')
+EVENT_KINDS = frozenset(('event', 'booking', 'public_event', 'public_booking', 'private_booking'))
 
 
 def _instant(value):
@@ -17,32 +19,36 @@ def _instant(value):
         return None
 
 
-def select_timing(catalog, linked, future, now):
-    """Respect the till selection; otherwise never guess between concurrent events."""
+def select_candidate(catalog, linked, future, now):
+    """Respect the till selection; keep the selected record internal to the server."""
     today = now.astimezone(UK).date().isoformat()
     trading = catalog.get('trading', {})
     if linked.get('day') == today and linked.get('id') in trading:
-        picked = _timing(trading[linked['id']])
-        return ('event', picked) if picked else ('no_time', None)
-    # All of these times have already been made available to the current till
-    # permission by the existing POS timing endpoint. Do not return their IDs.
-    candidates = [timing for row in [*trading.values(), *catalog.get('bookings', [])]
+        row = trading[linked['id']]
+        picked = _timing(row)
+        return ('event', picked, row) if picked else ('no_time', None, row)
+    candidates = [(timing, row) for row in [*trading.values(), *catalog.get('bookings', [])]
                   if (timing := _timing(row))]
-    active = [timing for timing in candidates if timing[0] <= now and
+    active = [(timing, row) for timing, row in candidates if timing[0] <= now and
               (timing[1] is None or timing[1] > now)]
     if len(active) == 1:
-        return 'event', active[0]
+        return 'event', *active[0]
     if len(active) > 1:
-        return 'choose', None
-    upcoming = [timing for timing in candidates if timing[0] > now]
+        return 'choose', None, None
+    upcoming = [(timing, row) for timing, row in candidates if timing[0] > now]
     if not upcoming:
-        upcoming = [timing for row in future if (timing := _timing(row)) and timing[0] > now]
-    upcoming.sort(key=lambda timing: timing[0])
+        upcoming = [(timing, row) for row in future if (timing := _timing(row)) and timing[0] > now]
+    upcoming.sort(key=lambda candidate: candidate[0][0])
     if upcoming:
-        if len(upcoming) > 1 and upcoming[0][0] == upcoming[1][0]:
-            return 'choose', None
-        return 'event', upcoming[0]
-    return 'none', None
+        if len(upcoming) > 1 and upcoming[0][0][0] == upcoming[1][0][0]:
+            return 'choose', None, None
+        return 'event', *upcoming[0]
+    return 'none', None, None
+
+
+def select_timing(catalog, linked, future, now):
+    state, timing, _ = select_candidate(catalog, linked, future, now)
+    return state, timing
 
 
 def _timing(row):
@@ -53,12 +59,26 @@ def _timing(row):
     return start, finish if finish and finish > start else None
 
 
-def register(app, admin_required, today_catalog, future_catalog):
+def maps_directions(address):
+    """Fixed Google Maps destination, no origin, names, IDs or other data."""
+    if not isinstance(address, str):
+        return None
+    address = ' '.join(address.split())
+    if not address or any(ord(char) < 32 or ord(char) == 127 for char in address):
+        return None
+    url = 'https://www.google.com/maps/dir/?' + urlencode(dict(api=1, destination=address))
+    return url if len(url) <= 2048 else None
+
+
+def register(app, admin_required, today_catalog, future_catalog, detail_lookup):
+    def selection(now):
+        day = now.astimezone(UK).date()
+        return select_candidate(today_catalog(day), session.get('pos_till_event') or {}, future_catalog(day), now)
+
     @app.get('/admin/pos/widget-summary')
     @admin_required
     def pos_widget_summary():
         now = datetime.now(timezone.utc)
-        day = now.astimezone(UK).date()
         # The endpoint does not extend the existing session's idle timeout.
         if session.get('pos_staff_id'):
             expiry = min(session.get('pos_last_activity', 0) + 1800,
@@ -69,14 +89,36 @@ def register(app, admin_required, today_catalog, future_catalog):
             response = jsonify(error='Sign in to CL Paints POS again.')
             response.status_code = 401
         else:
-            state, timing = select_timing(today_catalog(day), session.get('pos_till_event') or {},
-                                         future_catalog(day), now)
-            # One anonymous timer only: never send a customer, staff, booking or
-            # venue name, participant, health record, reference, payment or QR.
+            state, timing, row = selection(now)
+            detail = detail_lookup(row, include_address=False) if row else None
+            kind = detail.get('kind') if detail else ('booking' if row and row.get('_record_kind') == 'booking' else 'event')
+            # Fixed category and permission flag only. The launcher must never
+            # receive an address, customer/event name or even the record ID.
             response = jsonify(
                 state=state, server_ms=int(now.timestamp()*1000),
                 valid_until_ms=int(min(expiry, (now + timedelta(minutes=30)).timestamp())*1000),
                 start_ms=int(timing[0].timestamp()*1000) if timing else 0,
-                finish_ms=int(timing[1].timestamp()*1000) if timing and timing[1] else 0)
+                finish_ms=int(timing[1].timestamp()*1000) if timing and timing[1] else 0,
+                event_kind=kind if kind in EVENT_KINDS else 'event',
+                details_available=bool(detail))
         response.headers['Cache-Control'] = 'private, no-store'
+        return response
+
+    @app.get('/admin/pos/widget-event-details')
+    @admin_required
+    def pos_widget_event_details():
+        # Resolve again at opening rather than trusting stale launcher data.
+        # The user sees the current title, date and destination before choosing
+        # whether to open Maps; there is no automatic external navigation.
+        state, timing, row = selection(datetime.now(timezone.utc))
+        detail = detail_lookup(row, include_address=True) if row else None
+        directions = maps_directions(detail.get('address')) if detail else None
+        response = app.make_response(render_template('staff_widget_event_details.html',
+            detail=detail, state=state, permission_denied=bool(row and not detail),
+            starts=timing[0].astimezone(UK) if timing else None,
+            finishes=timing[1].astimezone(UK) if timing and timing[1] else None,
+            directions=directions))
+        response.status_code = 403 if row and not detail else 200
+        response.headers.update({'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
+                                 'X-Robots-Tag': 'noindex, nofollow'})
         return response

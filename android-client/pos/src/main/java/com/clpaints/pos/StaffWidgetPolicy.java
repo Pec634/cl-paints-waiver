@@ -14,6 +14,7 @@ final class StaffWidgetPolicy {
             case "till": return PortalPolicy.HOME;
             case "waiver": return PortalPolicy.HOME + "#pos-waiver-panel";
             case "event_day": return ORIGIN + "/admin/event-day";
+            case "event_details": return ORIGIN + "/admin/pos/widget-event-details";
             case "staff_home": return ORIGIN + "/admin/dashboard"; // PIN staff redirect to their assigned workspace.
             default: return null;
         }

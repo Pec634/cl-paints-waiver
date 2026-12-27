@@ -5,13 +5,36 @@ final class StaffWidgetTimer {
     static final long MINUTE = 60_000L;
     static final long SESSION_LIMIT = 30 * MINUTE;
     static final long REFRESH_INTERVAL = 10 * MINUTE;
-    final String state;
+    final String state, eventKind;
+    final boolean detailsAvailable;
     final long server, expiry, start, finish, receivedElapsed, receivedWall;
 
     StaffWidgetTimer(String state, long server, long expiry, long start, long finish,
                      long receivedElapsed, long receivedWall) {
+        this(state, server, expiry, start, finish, receivedElapsed, receivedWall, "event", false);
+    }
+
+    StaffWidgetTimer(String state, long server, long expiry, long start, long finish,
+                     long receivedElapsed, long receivedWall, String eventKind, boolean detailsAvailable) {
+        this.eventKind = safeKind(eventKind); this.detailsAvailable = detailsAvailable;
         this.state = state; this.server = server; this.expiry = expiry; this.start = start; this.finish = finish;
         this.receivedElapsed = receivedElapsed; this.receivedWall = receivedWall;
+    }
+
+    private static String safeKind(String value) {
+        if ("private_booking".equals(value) || "public_booking".equals(value)
+                || "public_event".equals(value) || "booking".equals(value)) return value;
+        return "event";
+    }
+
+    String eventLabel() {
+        switch (eventKind) {
+            case "private_booking": return "Private booking";
+            case "public_booking": return "Public booking";
+            case "public_event": return "Public event";
+            case "booking": return "Booking";
+            default: return "Event";
+        }
     }
 
     boolean valid(long elapsed, long wall) {

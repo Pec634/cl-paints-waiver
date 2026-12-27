@@ -343,3 +343,20 @@ does not add them. Device verification: add each widget, open all four routes
 on a phone and tablet as a restricted staff account, tap Refresh, confirm a
 selected event/paid extension updates, test session expiry and sign-out,
 and verify a launcher shortcut cannot interrupt a prepared payment.
+
+### Event details and directions
+
+The event countdown can also display a fixed event category, such as **Private
+booking** or **Public event**, without displaying a customer, venue name or
+residential address on a phone's launcher. The **Event & directions** button is
+shown only when the currently selected event can be viewed with the staff
+account's existing booking, event-day or applicable public-events grant.
+Tap it to open the authenticated event details screen in CL Paints POS. The
+server resolves the event again, checks permissions and shows the current date,
+times and address; no personal data is cached by the widget. Only tapping
+**Open Google Maps directions** sends the address to Google Maps. If no address
+is recorded or several events are ambiguous, the app explains what to do.
+There is no automatic map request, location permission, or staff permission
+change. The booking's Public/Private flag alone does not establish that a venue
+address is safe to display publicly. Server changes support the new screen;
+install POS 0.3.4 or later for the native widget button.

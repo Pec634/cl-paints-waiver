@@ -3756,32 +3756,79 @@ register_passkeys(app, db, PortalPasskey, PasskeyChallenge, ClientAccount, Clien
 register_pos(app, db, PosSale, Waiver, Participant, pos_access.required, PosProduct, send_client_email, pos_loyalty,
     save_waiver=save_waiver)
 
-# Staff widgets are read-only and return anonymous timings. POS-only staff
-# retain the existing today's-till scope; future times require an existing
-# booking/event-day or public-events permission (owners already have these).
+# Staff widgets are read-only. Only a fixed category and anonymous timer reach
+# the device launcher. Event/venue information requires a separate authorised
+# page because the booking publicity label does not certify a public venue.
 from event_countdown import timing_payload
 from staff_widgets import register as register_staff_widgets
 
+def widget_allowed(endpoint):
+    return not session.get('pos_staff_id') or pos_access.allowed(endpoint)
+
 def widget_today_catalog(day):
-    return app.extensions['event_till_timers'](app.extensions['pos_ledger'].events(), day.isoformat())
+    catalog = app.extensions['event_till_timers'](app.extensions['pos_ledger'].events(), day.isoformat())
+    # Internal provenance only; the summary handler never serializes these keys.
+    return {'trading': {key: dict(row, _record_kind='trading', _record_id=int(key))
+                        for key, row in catalog['trading'].items()},
+            'bookings': [dict(row, _record_kind='booking', _record_id=row['booking_id'],
+                              _record_index=row['index']) for row in catalog['bookings']]}
 
 def widget_future_catalog(day):
-    def allowed(endpoint):
-        return not session.get('pos_staff_id') or pos_access.allowed(endpoint)
-    if allowed('admin_bookings') or allowed('event_day_dashboard'):
+    if widget_allowed('admin_bookings') or widget_allowed('event_day_dashboard'):
         for booking in Booking.query.filter_by(status='Accepted'):
-            for event in booking_schedule_events(booking):
+            for index, event in enumerate(booking_schedule_events(booking)):
                 try:
                     event_day = datetime.strptime(event.get('date', ''), '%Y-%m-%d').date()
                 except (TypeError, ValueError):
                     continue
                 if event_day > day:
-                    yield timing_payload(event_day, event.get('start_time'), event.get('finish_time'))
-    if allowed('admin_events') or allowed('event_day_dashboard'):
+                    yield dict(timing_payload(event_day, event.get('start_time'), event.get('finish_time')),
+                               _record_kind='booking', _record_id=booking.id, _record_index=index)
+    if widget_allowed('admin_events') or widget_allowed('event_day_dashboard'):
         for event in Event.query.filter(Event.event_date > day, Event.status != 'Archived', Event.booking_id.is_(None)):
-            yield timing_payload(event.event_date, event.start_time, event.finish_time)
+            yield dict(timing_payload(event.event_date, event.start_time, event.finish_time),
+                       _record_kind='trading', _record_id=event.id)
 
-register_staff_widgets(app, admin_required, widget_today_catalog, widget_future_catalog)
+def widget_event_detail(row, *, include_address):
+    """Recheck the existing booking/public-event grants before showing logistics."""
+    booking_allowed = widget_allowed('admin_bookings') or widget_allowed('event_day_dashboard')
+    event_allowed = widget_allowed('admin_events') or widget_allowed('event_day_dashboard')
+    kind = row.get('_record_kind')
+    if kind == 'trading':
+        event = db.session.get(Event, row.get('_record_id'))
+        if not event or event.status == 'Archived':
+            return None
+        if not event.booking_id:
+            if not event_allowed:
+                return None
+            return dict(kind='public_event', **(dict(title=event.name, address=event.event_address or '',
+                        date=event.event_date) if include_address else {}))
+        booking_id, index = event.booking_id, (event.booking_day_number or 1)-1
+    elif kind == 'booking':
+        event = None
+        booking_id, index = row.get('_record_id'), row.get('_record_index')
+    else:
+        return None
+    if not booking_allowed and not (event is not None and event_allowed):
+        return None
+    booking = db.session.get(Booking, booking_id)
+    days = booking_schedule_events(booking) if booking and booking.status == 'Accepted' else []
+    if not isinstance(index, int) or not 0 <= index < len(days):
+        return None
+    day = days[index]
+    public = day.get('publicity_type') == 'Public'
+    if not booking_allowed:
+        # The public-event permission does not grant access to private bookings.
+        if not public:
+            return None
+        return dict(kind='public_event', **(dict(title=event.name, address=event.event_address or '',
+                    date=event.event_date) if include_address else {}))
+    return dict(kind='public_booking' if public else 'private_booking',
+                **(dict(title=day.get('event_type') or 'Confirmed booking',
+                        address=day.get('event_address') or '', date=day.get('date'))
+                   if include_address else {}))
+
+register_staff_widgets(app, admin_required, widget_today_catalog, widget_future_catalog, widget_event_detail)
 
 from event_progress import define_model as define_event_progress, register as register_event_progress
 EventProgress, EventPaintAdjustment = define_event_progress(db)

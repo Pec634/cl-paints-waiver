@@ -10,6 +10,8 @@ public class StaffWidgetTest {
         assertEquals(PortalPolicy.HOME, StaffWidgetPolicy.destination("till"));
         assertEquals(PortalPolicy.HOME + "#pos-waiver-panel", StaffWidgetPolicy.destination("waiver"));
         assertEquals("https://my.clpaints.com/admin/event-day", StaffWidgetPolicy.destination("event_day"));
+        assertEquals("https://my.clpaints.com/admin/pos/widget-event-details", StaffWidgetPolicy.destination("event_details"));
+        assertNull(StaffWidgetPolicy.destination("event_details?destination=private"));
         assertEquals("https://my.clpaints.com/admin/dashboard", StaffWidgetPolicy.destination("staff_home"));
         assertNull(StaffWidgetPolicy.destination("https://evil.test"));
         assertNull(StaffWidgetPolicy.destination("/admin/logout"));
@@ -34,6 +36,18 @@ public class StaffWidgetTest {
         assertEquals(ELAPSED+21*M, s.clockBase(NOW+21*M));
         StaffWidgetTimer paid = new StaffWidgetTimer("event", NOW, NOW+30*M, NOW+M, NOW+51*M, ELAPSED, NOW);
         assertEquals("green", paid.phase(ELAPSED+22*M));
+    }
+
+    @Test public void eventKindLabelsCannotExposeFreeText() {
+        StaffWidgetTimer s = new StaffWidgetTimer("event", NOW, NOW+30*M, NOW+M, NOW+21*M,
+            ELAPSED, NOW, "private_booking", true);
+        assertEquals("Private booking", s.eventLabel());
+        assertTrue(s.detailsAvailable);
+        StaffWidgetTimer unsafe = new StaffWidgetTimer("event", NOW, NOW+30*M, NOW+M, NOW+21*M,
+            ELAPSED, NOW, "12 Private Street or Customer Name", false);
+        assertEquals("Event", unsafe.eventLabel());
+        assertEquals("event", unsafe.eventKind);
+        assertFalse(unsafe.detailsAvailable);
     }
 
     @Test public void expiredAndInvalidSnapshotsAreNotDisplayable() {

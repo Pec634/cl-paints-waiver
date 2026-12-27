@@ -32,7 +32,8 @@ final class StaffWidgetSync {
         SharedPreferences p = prefs(context);
         if (!p.contains("server")) return null;
         return new StaffWidgetTimer(p.getString("state", ""), p.getLong("server", 0), p.getLong("expiry", 0),
-            p.getLong("start", 0), p.getLong("finish", 0), p.getLong("elapsed", 0), p.getLong("wall", 0));
+            p.getLong("start", 0), p.getLong("finish", 0), p.getLong("elapsed", 0), p.getLong("wall", 0),
+            p.getString("event_kind", "event"), p.getBoolean("details_available", false));
     }
 
     static void discardExpired(Context context) {
@@ -48,7 +49,8 @@ final class StaffWidgetSync {
     private static void write(Context context, StaffWidgetTimer timer) {
         prefs(context).edit().clear().putString("state", timer.state).putLong("server", timer.server)
             .putLong("expiry", timer.expiry).putLong("start", timer.start).putLong("finish", timer.finish)
-            .putLong("elapsed", timer.receivedElapsed).putLong("wall", timer.receivedWall).apply();
+            .putLong("elapsed", timer.receivedElapsed).putLong("wall", timer.receivedWall)
+            .putString("event_kind", timer.eventKind).putBoolean("details_available", timer.detailsAvailable).apply();
     }
 
     /** Invoked before sign-out/login navigation and on the removal of the
@@ -133,7 +135,8 @@ final class StaffWidgetSync {
                         JSONObject body = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
                         long elapsed = SystemClock.elapsedRealtime(), wall = System.currentTimeMillis();
                         StaffWidgetTimer parsed = new StaffWidgetTimer(body.getString("state"), body.getLong("server_ms"),
-                            body.getLong("valid_until_ms"), body.getLong("start_ms"), body.getLong("finish_ms"), elapsed, wall);
+                            body.getLong("valid_until_ms"), body.getLong("start_ms"), body.getLong("finish_ms"), elapsed, wall,
+                            body.optString("event_kind", "event"), body.optBoolean("details_available", false));
                         if (parsed.valid(elapsed, wall)) candidate = parsed;
                     }
                 }

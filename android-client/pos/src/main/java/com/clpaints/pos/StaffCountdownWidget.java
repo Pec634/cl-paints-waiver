@@ -63,6 +63,8 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.staff_countdown_widget);
         views.setOnClickPendingIntent(R.id.widget_countdown_root, StaffShortcutsWidget.open(context, "till", 805));
         views.setOnClickPendingIntent(R.id.widget_refresh, trigger(context, REFRESH, 807));
+        views.setOnClickPendingIntent(R.id.widget_directions, StaffShortcutsWidget.open(context, "event_details", 808));
+        views.setViewVisibility(R.id.widget_directions, View.GONE);
         long elapsed = SystemClock.elapsedRealtime();
         StaffWidgetTimer snapshot = StaffWidgetSync.read(context);
         views.setViewVisibility(R.id.widget_clock, View.GONE);
@@ -76,7 +78,7 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
             cancelAlarm(context);
         } else {
             String phase = snapshot.phase(elapsed);
-            String status, detail = "", updated = "Last sync " + HM.format(Instant.ofEpochMilli(snapshot.server)) + " UK · Open till";
+            String status, detail = "", updated = "Last sync " + HM.format(Instant.ofEpochMilli(snapshot.server)) + " UK";
             long target = 0; boolean countdown = true; int color = 0xffe7e0ff;
             switch (phase) {
                 case "upcoming":
@@ -107,6 +109,10 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
                     break;
                 default:
                     status = "No upcoming event"; detail = "Open the till for your schedule";
+            }
+            if ("event".equals(snapshot.state) || "no_time".equals(snapshot.state)) {
+                status = snapshot.eventLabel() + " · " + status;
+                if (snapshot.detailsAvailable) views.setViewVisibility(R.id.widget_directions, View.VISIBLE);
             }
             views.setTextViewText(R.id.widget_status, status);
             views.setTextColor(R.id.widget_status, color);

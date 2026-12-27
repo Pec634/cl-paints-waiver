@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Staff event details | CL Paints</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='staff-widget-details.css') }}">
+</head>
+<body>
+  <main class="widget-details" id="portal-main">
+    <header><p>CL PAINTS · STAFF</p><h1>Event details &amp; directions</h1></header>
+    {% if detail %}
+      <section class="event-card" aria-label="Current event">
+        <p class="event-kind">{{ detail.kind|replace('_',' ')|capitalize }}</p>
+        <h2>{{ detail.title }}</h2>
+        {% if starts %}<p><strong>{{ starts.strftime('%A %d %B %Y') }}</strong><br>
+          {{ starts.strftime('%H:%M') }}{% if finishes %}–{{ finishes.strftime('%H:%M') }}{% endif %} UK</p>
+        {% elif detail.date %}<p>{{ detail.date }} · Start time not set</p>{% endif %}
+        <h3>Event address</h3>
+        {% if detail.address %}<address>{{ detail.address }}</address>{% else %}<p>Venue address not recorded.</p>{% endif %}
+        {% if directions %}
+        <a class="map-button" href="{{ directions }}" rel="noreferrer noopener">Open Google Maps directions</a>
+        <p class="hint">Check this is your event. The event address is sent to Google Maps only if you choose to open directions.</p>
+        {% elif detail.address %}<p class="hint">Directions are unavailable for this address. Check the venue details before travelling.</p>{% endif %}
+      </section>
+    {% else %}
+      <section class="event-card"><h2>{% if permission_denied %}Event details are not enabled for this account{% elif state == 'choose' %}Choose an event in the till{% else %}No upcoming event{% endif %}</h2>
+      <p>{% if permission_denied %}Ask your administrator to review your existing booking or event-day access.{% elif state == 'choose' %}More than one event matches your current schedule.{% else %}Check your current event schedule and refresh the widget.{% endif %}</p></section>
+    {% endif %}
+    <a class="back-button" href="{{ url_for('pos_home') }}">Back to till</a>
+  </main>
+</body>
+</html>

@@ -12,4 +12,5 @@
     <string name="widget_event_heading">EVENT COUNTDOWN</string>
     <string name="widget_refresh">Refresh</string>
     <string name="widget_countdown_empty">Open POS to sign in</string>
+    <string name="widget_directions">Event &amp; directions</string>
 </resources>
