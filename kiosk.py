@@ -253,7 +253,10 @@ def register(app, db, Kiosk, Setting, Event, Waiver, current_client, admin_requi
         if item.phase == 'complete':
             import math
             remaining=max(0,math.ceil((item.completed_at+timedelta(seconds=30)-datetime.utcnow()).total_seconds()))
-            return render_template('kiosk_complete.html', waiver=db.get_or_404(Waiver,item.waiver_id), reset_seconds=remaining)
+            waiver = db.get_or_404(Waiver,item.waiver_id)
+            from face_paint_allergies import waiver_review_level
+            allergy_review = None if session.get('kiosk_existing_complete') else waiver_review_level(waiver.participants)
+            return render_template('kiosk_complete.html', waiver=waiver, reset_seconds=remaining, allergy_review=allergy_review)
         if item.phase == 'members': return member_page(item)
         clear_client()
         if item.phase == 'signup' and item.choices_json and not session.get('kiosk_event_chosen'):

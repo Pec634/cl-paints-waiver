@@ -195,6 +195,10 @@
     <div class="waiver-confirmation-top">
         <div class="waiver-valid">
             <div class="waiver-confirmation-status"><div class="tick" aria-hidden="true">✓</div><h1 tabindex="-1">Waiver confirmed</h1></div>
+            {% from '_waiver_allergy_confirmation.html' import allergy_confirmation %}
+            {{ allergy_confirmation('match', hidden=true) }}
+            {{ allergy_confirmation('review', hidden=true) }}
+            {% if pos_waiver_embedded %}<button type="button" class="btn primary" id="posWaiverContinueAfterReview" hidden>Continue to till</button>{% endif %}
             {% if not pos_waiver %}<p class="waiver-confirmation-show">{% if social_waiver %}Keep your reference or confirmation email and show it to CL Paints staff at your next public event. Tell staff about any changes before being painted.{% else %}Show this screen to CL Paints staff before face painting.{% endif %}</p>{% endif %}
             <div class="waiver-confirmation-reference">
                 <span>Waiver reference</span>
@@ -312,6 +316,6 @@
 <noscript><p>Enable JavaScript to sign this waiver, or ask CL Paints staff for help.</p></noscript>
 {% endif %}
 </main></div>
-<script src="{{ url_for('static', filename='waiver.js') }}" defer></script>
+<script src="{{ url_for('static', filename='waiver.js', v='20261227-allergy-review') }}" defer></script>
 {% endblock %}
 {% block brand_footer %}{% if not pos_waiver_embedded %}{{ super() }}{% endif %}{% endblock %}

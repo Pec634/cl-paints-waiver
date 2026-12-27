@@ -1,0 +1,16 @@
+{% macro allergy_confirmation(level, hidden=false) -%}
+{% if level == 'match' %}
+<section class="waiver-allergy-confirmation waiver-allergy-match" id="waiver-allergy-match" role="alert" tabindex="-1"{% if hidden %} hidden{% endif %}>
+    <h2>⚠ Potential allergy match</h2>
+    <p>One or more declared allergies may match an ingredient in the face paints used by CL Paints.</p>
+    <p><strong>Do not proceed with face painting until you have spoken to a member of the CL Paints team.</strong></p>
+    <p>Your waiver has been saved, but this is not confirmation that face painting is safe.</p>
+</section>
+{% elif level == 'review' %}
+<section class="waiver-allergy-confirmation waiver-allergy-review" id="waiver-allergy-review" role="alert" tabindex="-1"{% if hidden %} hidden{% endif %}>
+    <h2>⚠ Allergy review required</h2>
+    <p>We cannot confirm ingredient safety from the allergy information supplied. Please speak to CL Paints staff before anyone covered by this waiver receives face painting.</p>
+    <p>Your waiver has been saved, but this is not confirmation that face painting is safe.</p>
+</section>
+{% endif %}
+{%- endmacro %}

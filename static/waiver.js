@@ -266,14 +266,33 @@
                 lookup.searchParams.set('q', result.legacy_waiver_reference);
                 returnLink.href = lookup;
             }
+            const match = document.getElementById('waiver-allergy-match');
+            const review = document.getElementById('waiver-allergy-review');
+            // Never send the declared condition, name or ingredient list to the till parent.
+            // Fall back to a review warning if a successful response omits its classification.
+            const level = ['match','review','none'].includes(result.allergy_review) ? result.allergy_review :
+                (data.participants.some(person => person.allergy_status !== 'no') ? 'review' : 'none');
+            match.hidden = level !== 'match';
+            review.hidden = level !== 'review';
+            const alert = level === 'match' ? match : level === 'review' ? review : null;
+            showStep(steps.at(-1));
+            if (alert) alert.focus();
             if (app.hasAttribute('data-pos-waiver-embedded') && window.parent !== window) {
-                window.parent.postMessage({
+                const notifyTill = () => window.parent.postMessage({
                     type: 'pos-waiver-created',
                     waiverId: result.waiver_id,
                     reference: result.legacy_waiver_reference
                 }, window.location.origin);
+                if (alert) {
+                    // The till normally closes the embedded form on this message.
+                    // Leave the warning on screen until the user chooses to return.
+                    const next = document.getElementById('posWaiverContinueAfterReview');
+                    next.hidden = false;
+                    next.addEventListener('click', () => { next.disabled = true; notifyTill(); }, {once: true});
+                } else {
+                    notifyTill();
+                }
             }
-            showStep(steps.at(-1));
         } catch {
             showSubmitError(fallback);
         } finally {

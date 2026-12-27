@@ -56,6 +56,54 @@ class WaiverAllergyTest(unittest.TestCase):
         self.assertNotIn('allergy_status',email)
         self.assertNotIn('Latex',email)
 
+    def test_staff_ingredient_matching_is_conservative_and_private(self):
+        data = self.data()
+        data['participants'][0]['allergy_details'] = 'Lanolin, CI 15850, avocado and acacia gum'
+        data['participants'][2]['allergy_details'] = 'Latex and unknown sensitivity'
+        self.assertEqual(self.public.post(fixtures.SUBMIT, json=data, headers=self.fixture.form()).status_code, 200)
+        waiver = main.Waiver.query.one()
+        for path in (f'/admin/pos/waivers/{waiver.id}', f'/admin/waivers/{waiver.id}',
+                     '/admin/participants?q=Allergy+Example', '/admin/search?q=Allergy+Example',
+                     '/admin/pos/waivers?q=Allergy+Example'):
+            result = self.admin.get(path)
+            self.assertEqual(result.status_code, 200)
+            body = result.json['html'] if path == '/admin/pos/waivers?q=Allergy+Example' else result.get_data(as_text=True)
+            self.assertIn('Potential ingredient match', body)
+            self.assertIn('PEG-75 lanolin', body)
+            self.assertIn('Fusion Body Art', body)
+            self.assertIn('Mehron Paradise AQ', body)
+            self.assertIn('Avocado oil', body)
+            self.assertIn('May be present depending on the colour', body)
+            self.assertIn('CI 15850', body)
+            self.assertIn('Allergy Example', body)
+            if not path.startswith('/admin/search'):
+                self.assertIn('No direct ingredient match identified; safety not confirmed', body)
+                self.assertIn('cannot guarantee its products are latex-free', body)
+            self.assertNotIn('safe to paint', body)
+        self.assertEqual(self.public.get(f'/admin/pos/waivers/{waiver.id}').status_code, 302)
+        self.assertNotIn('Lanolin', self.fixture.send.call_args.args[0]['text'])
+
+    def test_customer_completion_returns_only_aggregate_warning(self):
+        event = main.Event(name='Public example', status='Open', event_date=main.uk_today())
+        main.db.session.add(event)
+        main.db.session.commit()
+        paths = [f'/api/waivers/event/{event.id}', fixtures.SUBMIT]
+        for path in paths:
+            for declared, details, expected in [('yes', 'Lanolin', 'match'), ('yes', 'Latex', 'review'), ('no', '', 'none')]:
+                data = self.fixture.data(participants=[
+                    dict(first_name='Customer', last_name='Sample', age=8, gender='Female',
+                         allergy_status=declared, allergy_details=details, allergy_consent=True)])
+                result = self.public.post(path, json=data, headers=self.fixture.form())
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json['allergy_review'], expected)
+                self.assertIn('no-store', result.headers['Cache-Control'])
+                self.assertNotIn('allergy_details', result.json)
+                self.assertNotIn('Lanolin', result.get_data(as_text=True))
+                self.assertNotIn('Latex', self.fixture.send.call_args.args[0]['text'])
+        page = self.public.get('/waiver/social-media')
+        self.assertIn(b'id="waiver-allergy-match" role="alert" tabindex="-1" hidden', page.data)
+        self.assertIn(b'id="waiver-allergy-review" role="alert" tabindex="-1" hidden', page.data)
+
     def test_declined_missing_and_unconsented_answers(self):
         headers=self.fixture.form()
         data=self.data()
@@ -93,14 +141,19 @@ class WaiverAllergyTest(unittest.TestCase):
         page=client.get('/client/waivers/new')
         self.assertIn(b'data-field="allergy_status"',page.data)
         headers={'X-CSRF-Token':self.fixture.fixture.csrf(client)}
-        self.assertEqual(client.post('/api/waivers/account',json=self.data(),headers=headers).status_code,200)
+        result=client.post('/api/waivers/account',json=self.data(),headers=headers)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json['allergy_review'],'match')
         self.assertEqual(main.Waiver.query.one().participants[0].allergy_status,'yes')
         import re
         page=self.admin.get('/admin/pos/waivers/new?embedded=1')
         self.assertIn(b'data-field="allergy_status"',page.data)
         headers={header:re.search(rb'data-'+field+rb'="([^"]+)"',page.data).group(1).decode()
                  for field,header in ((b'csrf-token','X-CSRF-Token'),(b'pos-waiver-token','X-Waiver-Token'))}
-        self.assertEqual(self.admin.post('/admin/pos/waivers/new',json=self.data(),headers=headers).status_code,200)
+        result=self.admin.post('/admin/pos/waivers/new',json=self.data(),headers=headers)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json['allergy_review'],'match')
+        self.assertIn(b'id="posWaiverContinueAfterReview" hidden',page.data)
         self.assertEqual(main.Waiver.query.count(),2)
         self.assertEqual(main.Participant.query.filter_by(allergy_status='yes').count(),4)
 
@@ -137,4 +190,14 @@ class KioskAllergyTest(unittest.TestCase):
             result=fixture.admin.post('/kiosk/submit',json=payload,headers={'X-CSRF-Token':item.csrf})
         self.assertEqual(result.status_code,200)
         self.assertEqual(main.Participant.query.filter_by(allergy_status='yes').count(),1)
-        self.assertNotIn(b'Allergy declared',fixture.admin.get('/kiosk/customer').data)
+        page=fixture.admin.get('/kiosk/customer')
+        self.assertNotIn(b'Allergy declared',page.data)
+        self.assertIn(b'Allergy review required',page.data)
+        self.assertNotIn(b'Latex',page.data)
+        person=main.Participant.query.filter_by(allergy_status='yes').one()
+        person.allergy_details='Lanolin'
+        main.db.session.commit()
+        page=fixture.admin.get('/kiosk/customer')
+        self.assertIn(b'Potential allergy match', page.data)
+        self.assertNotIn(b'Lanolin', page.data)
+        self.assertIn('no-store',page.headers['Cache-Control'])

@@ -210,6 +210,12 @@ class Participant(db.Model):
     allergy_details = db.Column(db.String(250), nullable=True)
     allergy_consent_version = db.Column(db.String(30), nullable=True)
 
+    @property
+    def paint_ingredient_review(self):
+        # Computed on demand for authenticated staff views; never stored or sent.
+        from face_paint_allergies import ingredient_review
+        return ingredient_review(self.allergy_details if self.allergy_status == 'yes' else None)
+
 
     waiver = db.relationship(
         "Waiver",
@@ -1504,6 +1510,7 @@ def save_waiver(data, current_event, *, account=None, till_reference=None, socia
 
 
 def waiver_success(waiver, *, from_till, deliver=True):
+    from face_paint_allergies import waiver_review_level
     participant_names = ', '.join(f'{person.first_name} {person.last_name}' for person in waiver.participants)
     confirmation_subject = f'CL Paints Waiver Confirmation - {waiver.public_reference}'
 
@@ -1545,6 +1552,7 @@ info@clpaints.com
         "success": True,
         "waiver_reference": waiver.public_reference,
         "legacy_waiver_reference": waiver.waiver_reference,
+        "allergy_review": waiver_review_level(waiver.participants),
         "signed_date": waiver.signed_date.strftime('%d/%m/%Y'),
         "expiry_date": waiver.expiry_date.strftime('%d/%m/%Y'),
         "confirmation_subject": confirmation_subject,
@@ -1552,7 +1560,9 @@ info@clpaints.com
     }
     if from_till:
         result['waiver_id'] = waiver.id
-    return jsonify(result)
+    response = jsonify(result)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():

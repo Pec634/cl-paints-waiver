@@ -2806,3 +2806,16 @@ label.moodboard-admin-card > div {
 .allergy-alert-box{display:block;background:#fde4e8;color:#92152d;border:2px solid #d53b55;border-radius:8px;padding:12px;margin:6px 0;overflow-wrap:anywhere}
 .allergy-alert-box ul{padding-left:20px;margin:6px 0 0}
 .allergy-alert-box li{margin:3px 0}
+
+/* Staff-only positive-match warning. Do not make a non-match green. */
+.allergy-ingredient-review{display:block;margin:8px 0 2px;padding:8px 10px;border:1px solid #ba334f;border-left:4px solid #ba334f;border-radius:6px;background:#fff4f6;color:#86182f;font-size:.82rem;font-weight:500;line-height:1.5;overflow-wrap:anywhere}
+.allergy-ingredient-review>span,.allergy-ingredient-review>strong{display:block;margin:3px 0}.allergy-ingredient-review>strong{font-weight:800}
+
+/* Safety warning after successful submission, without disclosing individual allergy data. */
+.waiver-allergy-confirmation{margin:14px 0;padding:14px 16px;text-align:left;border:2px solid;border-radius:12px;line-height:1.5;overflow-wrap:anywhere}
+.waiver-allergy-confirmation[hidden],#posWaiverContinueAfterReview[hidden]{display:none!important}
+.waiver-allergy-match{background:#fff0f3;border-color:#be2d48;color:#8c182f}
+.waiver-allergy-review{background:#fff4d8;border-color:#af741a;color:#674207}
+.waiver-allergy-confirmation h2{font-size:1.12rem;margin:0 0 6px;color:inherit}
+.waiver-allergy-confirmation p,.waiver-valid .waiver-allergy-confirmation p{margin:6px 0;color:inherit}
+.waiver-allergy-confirmation:focus{outline:3px solid currentColor;outline-offset:2px}

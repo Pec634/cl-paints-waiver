@@ -1,6 +1,26 @@
-{% macro allergy_flag(person) -%}
+{% macro ingredient_alert(person) -%}
 {% if person.allergy_status == 'yes' %}
-<span class="allergy-flag allergy-warning">⚠ Allergy declared: {{ person.first_name }} {{ person.last_name }} — {{ person.allergy_details or 'Details not recorded; ask before painting' }}</span>
+{% set review = person.paint_ingredient_review %}
+<span class="allergy-ingredient-review">
+{% if review.matches %}
+<strong>⚠ Potential ingredient match — do not apply the paint until checked.</strong>
+{% for match in review.matches %}
+<strong>{{ match.range }}</strong>
+{% if match.listed %}<span>Listed ingredients: {{ match.listed|join(', ') }}.</span>{% endif %}
+{% if match.possible %}<span>May be present depending on the colour: {{ match.possible|join(', ') }}.</span>{% endif %}
+{% endfor %}
+{% else %}
+<strong>No direct ingredient match identified; safety not confirmed.</strong>
+{% endif %}
+{% for caution in review.cautions %}<span>{{ caution }}</span>{% endfor %}
+<span>Check the exact product label and confirm with the guest or guardian. Do not use a product containing the declared allergen. If uncertainty remains, do not paint. Reference formulas: Snazaroo (4 November 2025), Fusion and Mehron (27 December 2026). Only the listed ranges are checked; other paints, glitters and products may contain additional allergens.</span>
+</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro allergy_flag(person, show_ingredient=true) -%}
+{% if person.allergy_status == 'yes' %}
+<span class="allergy-flag allergy-warning">⚠ Allergy declared: {{ person.first_name }} {{ person.last_name }} — {{ person.allergy_details or 'Details not recorded; ask before painting' }}{% if show_ingredient %}{{ ingredient_alert(person) }}{% endif %}</span>
 {% elif person.allergy_status == 'no' %}
 <span class="allergy-flag allergy-none">No known allergies declared</span>
 {% else %}
