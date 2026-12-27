@@ -31,6 +31,24 @@ class DatabaseMigrationTest(unittest.TestCase):
             first = command('db-upgrade')
             self.assertEqual(first.returncode, 0, first.stderr)
 
+            # Older installations may already have applied both create_all revisions
+            # when the participant photograph model was introduced.
+            with closing(sqlite3.connect(database)) as connection:
+                connection.execute("DELETE FROM portal_schema_revision WHERE revision='0015_participant_photos'")
+                connection.execute('DROP TABLE participant_photo')
+                connection.commit()
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM portal_schema_revision WHERE revision IN ('0001_legacy_schema','0002_operational_records')").fetchone()[0], 2)
+            pending_photo = command('db-check')
+            self.assertNotEqual(pending_photo.returncode, 0)
+            self.assertIn('0015_participant_photos', pending_photo.stderr)
+            photo_upgrade = command('db-upgrade')
+            self.assertEqual(photo_upgrade.returncode, 0, photo_upgrade.stderr)
+            self.assertIn('0015_participant_photos', photo_upgrade.stdout)
+            with closing(sqlite3.connect(database)) as connection:
+                photo_columns = {column[1] for column in connection.execute('PRAGMA table_info(participant_photo)')}
+                self.assertTrue({'id','participant_id','client_id','content','created_at','uploaded_by'} <= photo_columns)
+            self.assertEqual(command('db-check').returncode, 0)
+
             with closing(sqlite3.connect(database)) as connection:
                 connection.executescript('''
                     DELETE FROM portal_schema_revision WHERE revision = '0002_operational_records';

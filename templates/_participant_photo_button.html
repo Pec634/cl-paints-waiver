@@ -1,5 +1,12 @@
 {% macro photo_button(person, admin=false) %}
 {% set endpoint = 'admin_participant_photos' if admin else 'client_participant_photos' %}
+{% if not admin or not staff_portal or staff_can('admin_participant_photos') %}
+{% if admin and not participant_photo_has_account(person) %}
+<div class="participant-photo-control">
+  <a class="btn" href="{{ url_for(endpoint, participant_id=person.id) }}">View photos</a>
+  <small role="status">Add image unavailable: the responsible adult needs a client account using their waiver email.</small>
+</div>
+{% else %}
 <div class="participant-photo-control" data-participant-photo>
   <button class="btn" type="button" data-photo-open>Add image</button>
   <a class="btn" href="{{ url_for(endpoint, participant_id=person.id) }}">View photos</a>
@@ -24,4 +31,6 @@
   </dialog>
   <noscript><a href="{{ url_for(endpoint, participant_id=person.id, upload=1) }}">Upload a participant photo</a></noscript>
 </div>
+{% endif %}
+{% endif %}
 {% endmacro %}

@@ -62,7 +62,7 @@
 
   function openLinkedDialog() {
     const match = Object.entries(dialogs).find(([, dialog]) => '#' + dialog.id === location.hash);
-    if (match && shortcutsVisible()) showSection(match[0]);
+    if (match) showSection(match[0]);
   }
   selectShortcut('items');
   openLinkedDialog();

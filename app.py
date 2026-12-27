@@ -65,7 +65,7 @@ def admin_required(view_function):
                 return {'error':'Your admin session has expired. Sign in again, then retry.'}, 401
             remember_passkey_return('admin')
             return redirect(url_for('admin_login', expired=1))
-        if request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1':
+        if request.endpoint != 'pos_widget_summary' and (request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1'):
             session['admin_last_activity'] = now
         return view_function(*args, **kwargs)
 
@@ -3755,6 +3755,34 @@ from portal_passkeys import register as register_passkeys
 register_passkeys(app, db, PortalPasskey, PasskeyChallenge, ClientAccount, ClientLoginEvent, pos_staff_models[0], get_current_client)
 register_pos(app, db, PosSale, Waiver, Participant, pos_access.required, PosProduct, send_client_email, pos_loyalty,
     save_waiver=save_waiver)
+
+# Staff widgets are read-only and return anonymous timings. POS-only staff
+# retain the existing today's-till scope; future times require an existing
+# booking/event-day or public-events permission (owners already have these).
+from event_countdown import timing_payload
+from staff_widgets import register as register_staff_widgets
+
+def widget_today_catalog(day):
+    return app.extensions['event_till_timers'](app.extensions['pos_ledger'].events(), day.isoformat())
+
+def widget_future_catalog(day):
+    def allowed(endpoint):
+        return not session.get('pos_staff_id') or pos_access.allowed(endpoint)
+    if allowed('admin_bookings') or allowed('event_day_dashboard'):
+        for booking in Booking.query.filter_by(status='Accepted'):
+            for event in booking_schedule_events(booking):
+                try:
+                    event_day = datetime.strptime(event.get('date', ''), '%Y-%m-%d').date()
+                except (TypeError, ValueError):
+                    continue
+                if event_day > day:
+                    yield timing_payload(event_day, event.get('start_time'), event.get('finish_time'))
+    if allowed('admin_events') or allowed('event_day_dashboard'):
+        for event in Event.query.filter(Event.event_date > day, Event.status != 'Archived', Event.booking_id.is_(None)):
+            yield timing_payload(event.event_date, event.start_time, event.finish_time)
+
+register_staff_widgets(app, admin_required, widget_today_catalog, widget_future_catalog)
+
 from event_progress import define_model as define_event_progress, register as register_event_progress
 EventProgress, EventPaintAdjustment = define_event_progress(db)
 register_event_progress(app, db, EventProgress, EventPaintAdjustment, Event, Booking, PosSale, loyalty_models[2],
@@ -4069,6 +4097,9 @@ register_migrations(app, db, (
     ('0012_participant_allergy', migrate_participant_allergy),
     ('0013_report_history_baseline', migrate_report_history_baseline),
     ('0014_pos_order_cancellation', migrate_pos_order_cancellation),
+    # The participant photo model may have been introduced after older installations
+    # already completed 0001/0002 (the only create_all revisions).
+    ('0015_participant_photos', lambda: ParticipantPhoto.__table__.create(db.engine, checkfirst=True)),
 ))
 
 

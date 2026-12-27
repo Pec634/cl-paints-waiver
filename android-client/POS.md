@@ -312,3 +312,34 @@ References:
 - https://developer.sumup.com/terminal-payments/readers/solo-lite/
 - https://developer.sumup.com/terminal-payments/sdks/android/
 - https://developer.sumup.com/api/transactions/get/
+
+## Optional staff home-screen widgets (Android)
+
+Long-press the Android home screen, choose **Widgets → CL Paints POS**, then add
+**Staff shortcuts** or **Event countdown**. The shortcuts open the existing
+authenticated till, waiver search, event-day workspace or staff home. Staff
+permission grants remain unchanged; unavailable areas are still blocked.
+
+The countdown displays only an anonymous start/finish timer, not names,
+locations, customer/waiver/health records, payment details or QR codes. A till
+selection takes priority. Otherwise it shows the current or next event available
+to that staff account; POS-only accounts retain today's till scope. If events are
+ambiguous, open the till to choose. Future booking/event timing is only included
+when the existing account grants the corresponding bookings, event-day or
+public-events access. No new access is granted.
+
+The widget uses the existing sign-in, refreshes when the app opens, on supported
+launcher updates, and through **Refresh**. It does not keep the 30-minute idle
+session alive. The native chronometer ticks from the last authorised timestamp;
+server changes (including paid extensions, cancellation and session state) and
+colour/phase transitions are best-effort as Android may defer background updates.
+The sync time is always visible. The anonymous cached summary is cleared on
+logout/navigation to sign-in, expires with the session, and is never written
+with credentials; open POS to sign in and obtain fresh details. No extra
+location, notification or exact-alarm permission is requested.
+
+Native widgets require a new POS APK installation; server/web deployment alone
+does not add them. Device verification: add each widget, open all four routes
+on a phone and tablet as a restricted staff account, tap Refresh, confirm a
+selected event/paid extension updates, test session expiry and sign-out,
+and verify a launcher shortcut cannot interrupt a prepared payment.

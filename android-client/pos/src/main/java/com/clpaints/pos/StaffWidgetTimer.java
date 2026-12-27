@@ -1,0 +1,49 @@
+package com.clpaints.pos;
+
+/** Pure timing logic based on a verified server clock and elapsed time. */
+final class StaffWidgetTimer {
+    static final long MINUTE = 60_000L;
+    static final long SESSION_LIMIT = 30 * MINUTE;
+    static final long REFRESH_INTERVAL = 10 * MINUTE;
+    final String state;
+    final long server, expiry, start, finish, receivedElapsed, receivedWall;
+
+    StaffWidgetTimer(String state, long server, long expiry, long start, long finish,
+                     long receivedElapsed, long receivedWall) {
+        this.state = state; this.server = server; this.expiry = expiry; this.start = start; this.finish = finish;
+        this.receivedElapsed = receivedElapsed; this.receivedWall = receivedWall;
+    }
+
+    boolean valid(long elapsed, long wall) {
+        long age = elapsed - receivedElapsed;
+        return ("event".equals(state) || "none".equals(state) || "choose".equals(state) || "no_time".equals(state))
+            && server > 0 && expiry > server && expiry - server <= SESSION_LIMIT
+            && age >= 0 && age < expiry - server
+            // Drop the snapshot after reboot or a large clock correction.
+            && Math.abs((wall - receivedWall) - age) < 2 * MINUTE
+            && (!"event".equals(state) || (start > 0 && (finish == 0 || finish > start)));
+    }
+
+    long now(long elapsed) { return server + elapsed - receivedElapsed; }
+    long clockBase(long time) { return receivedElapsed + (time - server); }
+
+    String phase(long elapsed) {
+        if (!"event".equals(state)) return state;
+        long now = now(elapsed);
+        if (start > now) return "upcoming";
+        if (finish == 0) return "started";
+        if (finish <= now) return "over";
+        return finish - now <= 15 * MINUTE ? "amber" : "green";
+    }
+
+    long nextUpdate(long elapsed) {
+        long now = now(elapsed);
+        long next = Math.min(expiry, now + REFRESH_INTERVAL);
+        if ("event".equals(state)) {
+            for (long time : new long[]{start, finish - 15 * MINUTE, finish}) {
+                if (time > now) next = Math.min(next, time);
+            }
+        }
+        return clockBase(next);
+    }
+}

@@ -49,6 +49,10 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
         return Account.query.filter(db.func.lower(db.func.trim(Account.email)) ==
                                     person.waiver.responsible_email.strip().casefold()).first()
 
+    # The upload button should not invite a photo capture that cannot be linked privately.
+    # Keep this advisory only; the POST always checks the latest owner again.
+    app.jinja_env.globals['participant_photo_has_account'] = lambda person: account_for(person) is not None
+
     def client_person(participant_id):
         account = current_client()
         if not account:
@@ -83,11 +87,6 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
         response.headers['X-Content-Type-Options'] = 'nosniff'
         return response
 
-    def check_csrf():
-        token = session.get('client_csrf', '')
-        if not token or not secrets.compare_digest(token, request.form.get('csrf_token', '')):
-            abort(400)
-
     def gallery(person, owner, admin=False):
         endpoint = 'admin_participant_photos' if admin else 'client_participant_photos'
         target = url_for(endpoint, participant_id=person.id)
@@ -103,7 +102,9 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
         if request.method == 'POST':
             if request.content_length and request.content_length > PHOTO_UPLOAD_LIMIT_BYTES + 2_000_000:
                 return upload_error(f'Choose a photograph up to {PHOTO_UPLOAD_LIMIT_MB} MB.', 413)
-            check_csrf()
+            supplied = request.form.get('csrf_token', '')
+            if not token or not supplied.isascii() or not secrets.compare_digest(token, supplied):
+                return upload_error('This upload form has expired. Refresh the participant page and try again.', 400)
             if not owner:
                 return upload_error('Create a client account for the responsible adult using their waiver email before adding photographs.', 409)
             if request.form.get('action') == 'delete':
@@ -169,10 +170,14 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
                 error = str(problem) if isinstance(problem, ValueError) else 'This photograph could not be read. Choose a JPG, PNG or WebP image.'
                 if json_upload:
                     return upload_error(error, 400)
-            except SQLAlchemyError:
+            except SQLAlchemyError as problem:
                 db.session.rollback()
-                app.logger.exception('Private participant photo upload failed')
-                return upload_error('The photo could not be saved. Please try again.', 500)
+                reference = secrets.token_hex(4).upper()
+                # SQLAlchemy exception text can include bound image bytes or private
+                # record identifiers. Log a support reference and error class only.
+                app.logger.error('Private participant photo upload failed [%s] (%s)',
+                                 reference, type(problem).__name__)
+                return upload_error(f'The photo could not be saved. Please try again or report reference {reference}.', 500)
         query = Photo.query.options(defer(Photo.content)).filter_by(participant_id=person.id)
         if not admin:
             query = query.filter_by(client_id=owner.id)

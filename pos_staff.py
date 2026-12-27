@@ -81,9 +81,10 @@ class PosAccess:
             remember_passkey_return('admin')
             login = 'admin_login' if not request.path.startswith('/admin/pos') and 'admin_login' in self.app.view_functions else 'pos_staff_login'
             return redirect(url_for(login,expired=1))
-        if request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1':
+        if request.endpoint != 'pos_widget_summary' and (request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1'):
             session['pos_last_activity']=now
-        session.setdefault('client_csrf',secrets.token_urlsafe(32))
+        if request.endpoint != 'pos_widget_summary':
+            session.setdefault('client_csrf',secrets.token_urlsafe(32))
         return None
 
     def authorize(self):

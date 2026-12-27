@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 import re
 import unittest
+from unittest.mock import patch
 from PIL import Image
 import test_loyalty as fixtures
 import test_native_form_browser as browsers
@@ -58,6 +59,120 @@ class ParticipantPhotosTest(unittest.TestCase):
         self.assertEqual(unlinked.status_code, 409)
         self.assertIn('using their waiver email', unlinked.json['error'])
         self.assertEqual(main.ParticipantPhoto.query.count(), 1)
+
+    def test_unlinked_participant_search_does_not_offer_an_upload_that_cannot_save(self):
+        self.person.waiver.responsible_email = 'unlinked-photo@example.com'
+        main.db.session.commit()
+        for path in (f'/admin/participants?q={self.person.waiver.waiver_reference}',
+                     f'/admin/participants?q={self.person.waiver.waiver_reference}&fragment=records',
+                     f'/admin/waivers/{self.person.waiver_id}'):
+            response = self.admin.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b'Add image unavailable', response.data)
+            self.assertIn(b'View photos', response.data)
+            self.assertNotIn(b'data-photo-open', response.data)
+        denied = self.upload(self.admin, self.admin_path, headers={'Accept':'application/json'})
+        self.assertEqual(denied.status_code, 409)
+        self.assertEqual(main.ParticipantPhoto.query.count(), 0)
+
+    def test_staff_permissions_and_expired_form_are_clear(self):
+        staff = main.pos_staff_models[0](username='photo-staff', name='Photo staff',
+            password_hash='unused', role='cashier', permissions_json='["clients"]')
+        main.db.session.add(staff)
+        main.db.session.commit()
+        operator = main.app.test_client()
+        with operator.session_transaction() as state:
+            state.update(pos_staff_id=staff.id, pos_last_activity=datetime.utcnow().timestamp(),
+                         pos_signed_in_at=datetime.utcnow().timestamp(), client_csrf='staff-token')
+        profile = operator.get(f'/admin/clients/{self.account.id}?tab=rewards')
+        self.assertEqual(profile.status_code, 200)
+        self.assertNotIn(b'data-photo-open', profile.data)
+        self.assertEqual(self.upload(operator, self.admin_path, headers={'Accept':'application/json'}).status_code, 403)
+        staff.permissions_json = '["clients","waivers"]'
+        main.db.session.commit()
+        profile = operator.get(f'/admin/clients/{self.account.id}?tab=rewards')
+        self.assertIn(b'data-photo-open', profile.data)
+        for bad in ('wrong', 'é'):
+            denied = self.upload(operator, self.admin_path, headers={'Accept':'application/json'}, csrf_token=bad)
+            self.assertEqual(denied.status_code, 400)
+            self.assertIn('form has expired', denied.json['error'])
+        valid = self.upload(operator, self.admin_path, headers={'Accept':'application/json'})
+        self.assertEqual(valid.status_code, 200)
+        self.assertEqual(main.ParticipantPhoto.query.count(), 1)
+        photo = main.ParticipantPhoto.query.one()
+        self.assertEqual((photo.participant_id, photo.client_id, photo.uploaded_by),
+                         (self.person.id, self.account.id, 'admin'))
+        self.assertEqual(main.native_form_models[1].query.count(), 0)
+        self.assertEqual(main.photo_library_models[0].query.count(), 0)
+
+    def test_selected_file_submitted_from_rendered_staff_search_form(self):
+        search = self.admin.get(f'/admin/participants?q={self.person.waiver.waiver_reference}&fragment=records')
+        self.assertEqual(search.status_code, 200)
+        upload_forms = re.findall(rb'<form[^>]*data-photo-form[^>]*>.*?</form>', search.data, re.DOTALL)
+        self.assertEqual(len(upload_forms), 2)
+        form = next(form for form in upload_forms if self.admin_path.encode() in form)
+        action = re.search(rb'action="([^"]+)"', form)[1].decode()
+        token = re.search(rb'name="csrf_token" value="([^"]+)"', form)[1].decode()
+        self.assertIn(b'name="action" value="upload"', form)
+        self.assertIn(b'type="file" name="image"', form)
+        image = BytesIO()
+        Image.new('RGBA', (120, 80), (120, 50, 210, 180)).save(image, 'PNG')
+        image.seek(0)
+        selected = self.admin.post(action, data=dict(csrf_token=token, action='upload',
+            image=(image, 'selected-image.png')), headers={'Accept':'application/json'})
+        self.assertEqual(selected.status_code, 200, selected.data)
+        photo = main.ParticipantPhoto.query.one()
+        self.assertEqual(photo.participant_id, self.person.id)
+        self.assertEqual(photo.client_id, self.account.id)
+        self.assertIn(f'/participant-photos/{photo.id}/image'.encode(), self.admin.get(selected.json['redirect_url']).data)
+        self.assertEqual(self.client.get(f'/participant-photos/{photo.id}/image').status_code, 200)
+        self.assertEqual(main.native_form_models[1].query.count(), 0)
+
+    def test_upgrade_repairs_missing_photo_table_and_preserves_existing_images(self):
+        from database_migrations import MIGRATIONS
+        from sqlalchemy import inspect
+        # Simulate a deployed database that had completed create_all revisions
+        # before ParticipantPhoto was added. No real data or external service.
+        with main.db.engine.begin() as connection:
+            connection.execute(MIGRATIONS.delete().where(MIGRATIONS.c.revision == '0015_participant_photos'))
+            main.ParticipantPhoto.__table__.drop(connection)
+        self.assertFalse(inspect(main.db.engine).has_table('participant_photo'))
+        headers = {'Accept': 'application/json'}
+        with patch.object(main.app.logger, 'error') as log:
+            rejected = self.upload(self.admin, self.admin_path, headers=headers)
+        self.assertEqual(rejected.status_code, 500)
+        reference = re.search(r'reference ([A-F0-9]{8})', rejected.json['error']).group(1)
+        self.assertEqual(log.call_args.args, ('Private participant photo upload failed [%s] (%s)', reference, 'OperationalError'))
+        runner = main.app.test_cli_runner()
+        pending = runner.invoke(args=['db-check'])
+        self.assertNotEqual(pending.exit_code, 0)
+        self.assertIn('0015_participant_photos', pending.output)
+        upgrade = runner.invoke(args=['db-upgrade'])
+        self.assertEqual(upgrade.exit_code, 0, upgrade.output)
+        self.assertIn('0015_participant_photos', upgrade.output)
+        self.assertTrue(inspect(main.db.engine).has_table('participant_photo'))
+
+        # Exactly the same valid selected image can now be saved and viewed.
+        saved = self.upload(self.admin, self.admin_path, headers=headers)
+        self.assertEqual(saved.status_code, 200, saved.data)
+        photo = main.ParticipantPhoto.query.one()
+        image_path = f'/participant-photos/{photo.id}/image'
+        self.assertIn(image_path.encode(), self.admin.get(saved.json['redirect_url']).data)
+        self.assertEqual(self.client.get(image_path).status_code, 200)
+        original = (photo.id, photo.client_id, photo.participant_id, sha256(photo.content).hexdigest())
+        # An installation that already has the table and real rows must be left
+        # untouched by applying the new check-first revision.
+        with main.db.engine.begin() as connection:
+            connection.execute(MIGRATIONS.delete().where(MIGRATIONS.c.revision == '0015_participant_photos'))
+        repeat = runner.invoke(args=['db-upgrade'])
+        self.assertEqual(repeat.exit_code, 0, repeat.output)
+        self.assertIn('0015_participant_photos', repeat.output)
+        self.assertEqual(runner.invoke(args=['db-check']).exit_code, 0)
+        main.db.session.expire_all()
+        photo = main.ParticipantPhoto.query.one()
+        self.assertEqual((photo.id, photo.client_id, photo.participant_id, sha256(photo.content).hexdigest()), original)
+        self.assertEqual(main.native_form_models[1].query.count(), 0)
+        self.assertEqual(main.photo_library_models[0].query.count(), 0)
 
     def test_upload_links_participant_and_account_strips_metadata_and_stays_private(self):
         response = self.upload()
@@ -175,10 +290,24 @@ class ParticipantPhotosTest(unittest.TestCase):
             const files = new DataTransfer();
             const image = await new Promise(resolve => document.createElement('canvas').toBlob(resolve, 'image/jpeg'));
             files.items.add(new File([image], 'photo.jpg', {type:'image/jpeg'}));
-            input.files = files.files;
-            change(input);
+            const camera = control.querySelector('[data-photo-camera-input]');
+            let cameraPicked = false;
+            camera.click = () => { cameraPicked = true; };
+            control.querySelector('[data-photo-camera]').click();
+            assert(cameraPicked, 'camera button opens the capture input');
+            camera.files = files.files;
+            change(camera);
+            assert(input.files[0]?.name === 'photo.jpg', 'captured image is selected for upload');
             assert(!control.querySelector('[data-photo-preview]').hidden, 'selected image preview');
             assert(control.querySelector('[data-photo-status]').textContent.includes('photo.jpg'), 'selected filename');
+            window.fetch = async (_, options) => {
+                if (options.body.get('image').name !== 'photo.jpg') throw Error('Missing photo in upload');
+                return new Response('Forbidden', {status:403});
+            };
+            control.querySelector('form').requestSubmit();
+            await new Promise(resolve => setTimeout(resolve, 50));
+            assert(control.querySelector('[data-photo-status]').textContent.includes('permission to upload'), 'permission denial has actionable message');
+            assert(dialog.open && input.files.length === 1, 'permission denial retains the selected image');
             window.fetch = async (_, options) => {
                 if (options.body.get('image').name !== 'photo.jpg') throw Error('Missing photo in upload');
                 return new Response(JSON.stringify({error:'Choose a smaller photograph.'}), {

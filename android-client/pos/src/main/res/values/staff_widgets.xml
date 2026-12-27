@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_quick_actions">CL Paints Staff shortcuts</string>
+    <string name="widget_event_countdown">CL Paints Event countdown</string>
+    <string name="widget_shortcuts_description">Open the till, waiver search, event day and staff home.</string>
+    <string name="widget_countdown_description">Anonymous next or current event timer from your authorised staff session.</string>
+    <string name="widget_staff_heading">CL PAINTS • STAFF</string>
+    <string name="widget_open_till">Open till</string>
+    <string name="widget_find_waiver">Find waiver</string>
+    <string name="widget_event_day">Event day</string>
+    <string name="widget_staff_home">Staff home</string>
+    <string name="widget_event_heading">EVENT COUNTDOWN</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_countdown_empty">Open POS to sign in</string>
+</resources>

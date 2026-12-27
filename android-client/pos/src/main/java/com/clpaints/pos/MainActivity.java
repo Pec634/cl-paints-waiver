@@ -175,6 +175,7 @@ public class MainActivity extends ComponentActivity {
                 failed = false;
                 progress.setVisibility(View.VISIBLE);
                 if (PortalPolicy.trusted(url)) retryUrl = url;
+                if (StaffWidgetPolicy.resetsSession(url)) StaffWidgetSync.suspendSession(MainActivity.this);
             }
             @Override public void onPageFinished(WebView view, String url) {
                 progress.setVisibility(View.GONE);
@@ -182,6 +183,7 @@ public class MainActivity extends ComponentActivity {
                 if (!failed) {
                     web.setVisibility(View.VISIBLE); errorPanel.setVisibility(View.GONE);
                     openPreparedPayment(view, url);
+                    if (StaffWidgetPolicy.canRefresh(url)) StaffWidgetSync.portalNavigationCompleted(MainActivity.this);
                 }
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError error) {
@@ -225,6 +227,7 @@ public class MainActivity extends ComponentActivity {
         if (state == null || web.restoreState(state) == null) load(PortalPolicy.HOME);
         handlePasskeyReturn(getIntent());
         handlePaymentReturn(getIntent());
+        handleStaffWidget(getIntent());
     }
 
     private void showMenu(View anchor) {
@@ -411,8 +414,21 @@ public class MainActivity extends ComponentActivity {
         String sale = getSharedPreferences("payments", MODE_PRIVATE).getString("lastSale", PortalPolicy.HOME);
         load(PortalPolicy.paymentReturn(sale, transactionCode));
     }
+    private void handleStaffWidget(Intent intent) {
+        if (intent == null || intent.getData() != null
+                || !"com.clpaints.pos.OPEN_STAFF_WIDGET".equals(intent.getAction())) return;
+        String destination = StaffWidgetPolicy.destination(intent.getStringExtra(StaffWidgetPolicy.EXTRA));
+        intent.removeExtra(StaffWidgetPolicy.EXTRA); // A shortcut is a one-off navigation.
+        if (destination == null) return;
+        if (pendingPayment != null || lastBrowserAuthUrl != null || PortalPolicy.paymentPage(currentUrl())) {
+            toast("Finish the current sign-in or payment before opening a shortcut.");
+            return;
+        }
+        load(destination);
+    }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent); setIntent(intent); handlePasskeyReturn(intent); handlePaymentReturn(intent);
+        handleStaffWidget(intent);
     }
     private void load(String url) {
         if (!PortalPolicy.trusted(url)) return;
@@ -478,7 +494,13 @@ public class MainActivity extends ComponentActivity {
         super.onSaveInstanceState(state);
     }
     @Override protected void onPause() { web.onPause(); CookieManager.getInstance().flush(); super.onPause(); }
-    @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
+    @Override protected void onResume() {
+        super.onResume();
+        if (web != null) {
+            web.onResume();
+            if (StaffWidgetPolicy.canRefresh(web.getUrl())) StaffWidgetSync.refresh(this, false, null);
+        }
+    }
     @Override protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         web.destroy(); super.onDestroy();

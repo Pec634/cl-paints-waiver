@@ -55,7 +55,10 @@
         opener.focus();
       });
       control.querySelector('[data-photo-device]').addEventListener('click', () => input.click());
-      control.querySelector('[data-photo-camera]').addEventListener('click', () => camera.click());
+      control.querySelector('[data-photo-camera]').addEventListener('click', () => {
+        camera.value = '';
+        camera.click();
+      });
       camera.addEventListener('change', () => {
         if (!camera.files.length) return;
         try {
@@ -84,8 +87,12 @@
           const response = await fetch(form.action, {
             method: 'POST', body: new FormData(form), headers: {Accept: 'application/json'}
           });
-          if (response.redirected || response.status === 401 || response.status === 403) {
+          if (response.redirected || response.status === 401) {
             status.textContent = 'Your session may have expired. Sign in again before retrying.';
+            return;
+          }
+          if (response.status === 403) {
+            status.textContent = 'This staff account does not have permission to upload participant photos. Check your Waivers, participants & photos permission.';
             return;
           }
           const result = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : {};

@@ -1,0 +1,163 @@
+package com.clpaints.pos;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.webkit.CookieManager;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import javax.net.ssl.HttpsURLConnection;
+import org.json.JSONObject;
+
+/** Fetch only the fixed anonymous timing endpoint with the existing WebView
+ * session. Never persist a cookie, password, PIN, identity or portal response. */
+final class StaffWidgetSync {
+    private static final String PREFS = "staff_widget_anonymous_timer";
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static int generation, activeGeneration = -1;
+    private static long lastAttempt;
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static StaffWidgetTimer read(Context context) {
+        SharedPreferences p = prefs(context);
+        if (!p.contains("server")) return null;
+        return new StaffWidgetTimer(p.getString("state", ""), p.getLong("server", 0), p.getLong("expiry", 0),
+            p.getLong("start", 0), p.getLong("finish", 0), p.getLong("elapsed", 0), p.getLong("wall", 0));
+    }
+
+    static void discardExpired(Context context) {
+        synchronized (StaffWidgetSync.class) {
+            StaffWidgetTimer timer = read(context);
+            if (timer != null && !timer.valid(SystemClock.elapsedRealtime(), System.currentTimeMillis())) {
+                boolean blocked = prefs(context).getBoolean("session_blocked", false);
+                prefs(context).edit().clear().putBoolean("session_blocked", blocked).apply();
+            }
+        }
+    }
+
+    private static void write(Context context, StaffWidgetTimer timer) {
+        prefs(context).edit().clear().putString("state", timer.state).putLong("server", timer.server)
+            .putLong("expiry", timer.expiry).putLong("start", timer.start).putLong("finish", timer.finish)
+            .putLong("elapsed", timer.receivedElapsed).putLong("wall", timer.receivedWall).apply();
+    }
+
+    /** Invoked before sign-out/login navigation and on the removal of the
+     * final timer widget. The generation invalidates in-flight responses. */
+    static void clear(Context context) {
+        reset(context, prefs(context).getBoolean("session_blocked", false));
+    }
+
+    static void suspendSession(Context context) { reset(context, true); }
+
+    private static void reset(Context context, boolean blocked) {
+        synchronized (StaffWidgetSync.class) {
+            generation++;
+            lastAttempt = 0;
+            prefs(context).edit().clear().putBoolean("session_blocked", blocked).apply();
+        }
+        StaffCountdownWidget.render(context);
+    }
+
+    static void portalNavigationCompleted(Context context) {
+        synchronized (StaffWidgetSync.class) {
+            if (prefs(context).getBoolean("session_blocked", false)) {
+                prefs(context).edit().remove("session_blocked").apply();
+                lastAttempt = 0;
+            }
+        }
+        refresh(context, false, null);
+    }
+
+    static void refresh(Context raw, boolean force, Runnable finished) {
+        Context context = raw.getApplicationContext();
+        final int requestedGeneration;
+        synchronized (StaffWidgetSync.class) {
+            if (!StaffCountdownWidget.enabled(context) || prefs(context).getBoolean("session_blocked", false)
+                || activeGeneration == generation ||
+                (!force && lastAttempt > 0 && SystemClock.elapsedRealtime() - lastAttempt < 20_000)) {
+                if (finished != null) finished.run();
+                return;
+            }
+            requestedGeneration = generation;
+            activeGeneration = generation;
+            lastAttempt = SystemClock.elapsedRealtime();
+        }
+        WORKER.execute(() -> {
+            StaffWidgetTimer candidate = null;
+            boolean invalidSession = false;
+            HttpsURLConnection connection = null;
+            try {
+                synchronized (StaffWidgetSync.class) {
+                    if (requestedGeneration != generation) return;
+                }
+                String cookie = CookieManager.getInstance().getCookie(StaffWidgetPolicy.SUMMARY);
+                if (cookie == null || cookie.isEmpty()) {
+                    invalidSession = true;
+                } else {
+                    // TLS and hostname verification stay at the Android defaults;
+                    // a redirected request must never carry this authenticated cookie.
+                    connection = (HttpsURLConnection) new URL(StaffWidgetPolicy.SUMMARY).openConnection();
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setConnectTimeout(2500);
+                    connection.setReadTimeout(2500);
+                    connection.setUseCaches(false);
+                    connection.setRequestProperty("Accept", "application/json");
+                    connection.setRequestProperty("Cache-Control", "no-store");
+                    connection.setRequestProperty("Cookie", cookie);
+                    int status = connection.getResponseCode();
+                    if (status == 401 || status == 403 || (status >= 300 && status < 400)) {
+                        invalidSession = true;
+                    } else if (status == 200 && connection.getContentType() != null
+                        && connection.getContentType().startsWith("application/json")) {
+                        long deadline = SystemClock.elapsedRealtime() + 4000;
+                        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                        try (InputStream stream = connection.getInputStream()) {
+                            byte[] buffer = new byte[1024];
+                            int count;
+                            while ((count = stream.read(buffer)) != -1) {
+                                if (bytes.size() + count > 4096 || SystemClock.elapsedRealtime() > deadline)
+                                    throw new IllegalStateException("Invalid timing response");
+                                bytes.write(buffer, 0, count);
+                            }
+                        }
+                        JSONObject body = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+                        long elapsed = SystemClock.elapsedRealtime(), wall = System.currentTimeMillis();
+                        StaffWidgetTimer parsed = new StaffWidgetTimer(body.getString("state"), body.getLong("server_ms"),
+                            body.getLong("valid_until_ms"), body.getLong("start_ms"), body.getLong("finish_ms"), elapsed, wall);
+                        if (parsed.valid(elapsed, wall)) candidate = parsed;
+                    }
+                }
+            } catch (Exception ignored) {
+                // Network/server failures retain only unexpired anonymous timing
+                // and its last verified sync time. No credentials in logs.
+            } finally {
+                if (connection != null) connection.disconnect();
+                final boolean signedOut = invalidSession;
+                final StaffWidgetTimer verified = candidate;
+                MAIN.post(() -> {
+                    try {
+                        synchronized (StaffWidgetSync.class) {
+                            if (activeGeneration == requestedGeneration) activeGeneration = -1;
+                            if (requestedGeneration != generation) return;
+                            if (signedOut) prefs(context).edit().clear().putBoolean("session_blocked", true).apply();
+                            else if (verified != null && StaffCountdownWidget.enabled(context)) write(context, verified);
+                        }
+                        StaffCountdownWidget.render(context);
+                    } finally {
+                        if (finished != null) finished.run();
+                    }
+                });
+            }
+        });
+    }
+}

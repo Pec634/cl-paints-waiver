@@ -26,5 +26,13 @@
                 <data android:scheme="clpaintspos" android:host="setup" />
             </intent-filter>
         </activity>
+        <receiver android:name=".StaffShortcutsWidget" android:exported="false" android:label="@string/widget_quick_actions">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/staff_shortcuts_info" />
+        </receiver>
+        <receiver android:name=".StaffCountdownWidget" android:exported="false" android:label="@string/widget_event_countdown">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/staff_countdown_info" />
+        </receiver>
     </application>
 </manifest>
