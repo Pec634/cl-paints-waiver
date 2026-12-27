@@ -33,7 +33,8 @@ final class StaffWidgetSync {
         if (!p.contains("server")) return null;
         return new StaffWidgetTimer(p.getString("state", ""), p.getLong("server", 0), p.getLong("expiry", 0),
             p.getLong("start", 0), p.getLong("finish", 0), p.getLong("elapsed", 0), p.getLong("wall", 0),
-            p.getString("event_kind", "event"), p.getBoolean("details_available", false));
+            p.getString("event_kind", "event"), p.getBoolean("details_available", false),
+            p.getInt("checklists_completed", -1), p.getInt("checklists_outstanding", -1));
     }
 
     static void discardExpired(Context context) {
@@ -50,7 +51,9 @@ final class StaffWidgetSync {
         prefs(context).edit().clear().putString("state", timer.state).putLong("server", timer.server)
             .putLong("expiry", timer.expiry).putLong("start", timer.start).putLong("finish", timer.finish)
             .putLong("elapsed", timer.receivedElapsed).putLong("wall", timer.receivedWall)
-            .putString("event_kind", timer.eventKind).putBoolean("details_available", timer.detailsAvailable).apply();
+            .putString("event_kind", timer.eventKind).putBoolean("details_available", timer.detailsAvailable)
+            .putInt("checklists_completed", timer.checklistsCompleted)
+            .putInt("checklists_outstanding", timer.checklistsOutstanding).apply();
     }
 
     /** Invoked before sign-out/login navigation and on the removal of the
@@ -136,7 +139,8 @@ final class StaffWidgetSync {
                         long elapsed = SystemClock.elapsedRealtime(), wall = System.currentTimeMillis();
                         StaffWidgetTimer parsed = new StaffWidgetTimer(body.getString("state"), body.getLong("server_ms"),
                             body.getLong("valid_until_ms"), body.getLong("start_ms"), body.getLong("finish_ms"), elapsed, wall,
-                            body.optString("event_kind", "event"), body.optBoolean("details_available", false));
+                            body.optString("event_kind", "event"), body.optBoolean("details_available", false),
+                            body.optInt("checklists_completed", -1), body.optInt("checklists_outstanding", -1));
                         if (parsed.valid(elapsed, wall)) candidate = parsed;
                     }
                 }

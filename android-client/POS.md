@@ -346,17 +346,35 @@ and verify a launcher shortcut cannot interrupt a prepared payment.
 
 ### Event details and directions
 
-The event countdown can also display a fixed event category, such as **Private
-booking** or **Public event**, without displaying a customer, venue name or
-residential address on a phone's launcher. The **Event & directions** button is
-shown only when the currently selected event can be viewed with the staff
-account's existing booking, event-day or applicable public-events grant.
-Tap it to open the authenticated event details screen in CL Paints POS. The
-server resolves the event again, checks permissions and shows the current date,
-times and address; no personal data is cached by the widget. Only tapping
-**Open Google Maps directions** sends the address to Google Maps. If no address
-is recorded or several events are ambiguous, the app explains what to do.
-There is no automatic map request, location permission, or staff permission
-change. The booking's Public/Private flag alone does not establish that a venue
-address is safe to display publicly. Server changes support the new screen;
-install POS 0.3.4 or later for the native widget button.
+The event countdown displays a fixed event category, such as **Private booking**
+or **Public event**, never customer or venue names or addresses on the launcher.
+The larger 4×3 layout includes the permitted checklist totals and a prominent
+**Event & directions** button. Existing 4×2 placements may need resizing or
+removing and re-adding on the launcher. Relaunch the POS and refresh the widget.
+
+Tap **Event & directions** for the authenticated event screen. The server
+resolves the current event and permissions again. Counts mean whole tracked
+checklists, not individual tasks, for the selected event only. Current staff
+check runs count only where the staff-check grant is already available;
+completed requires an explicit Ready response with all recorded task ticks.
+A published booking-party checklist counts only once, and multi-day booking
+progress is shown separately. Equipment checklist saves do not prove kit was
+packed and are reported separately, not counted as completed. Missing or
+unconfirmed evidence does not produce a false completion. Links respect the
+staff member's existing access. These counts do not confirm safety readiness.
+
+**Start live navigation** and **Preview route in Google Maps** send only the
+destination when tapped, using Maps' current location if available. No location
+or address is cached by the widget and no new native permissions are required.
+
+Optional browser-only interactive route preview: an administrator can configure
+a distinct restricted Maps Embed API browser key as GOOGLE_MAPS_EMBED_KEY;
+do not reuse GOOGLE_MAPS_API_KEY (Places). This requires Maps Embed API to be
+enabled and the key restricted to the authorized site/API; nothing is enabled
+or billed by the feature automatically. No key means external Maps only. An
+explicit Show map · Use current location action requests browser permission,
+and builds the interactive route iframe only after it receives valid
+coordinates. The location and address go to Google Maps, not CL Paints storage;
+Hide map removes the iframe. Continuous navigation runs in Google Maps instead.
+Android POS uses external Maps because its WebView has no location permission.
+Install POS 0.3.5 or later for the larger native widget/counts.

@@ -65,6 +65,7 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_refresh, trigger(context, REFRESH, 807));
         views.setOnClickPendingIntent(R.id.widget_directions, StaffShortcutsWidget.open(context, "event_details", 808));
         views.setViewVisibility(R.id.widget_directions, View.GONE);
+        views.setViewVisibility(R.id.widget_checklists, View.GONE);
         long elapsed = SystemClock.elapsedRealtime();
         StaffWidgetTimer snapshot = StaffWidgetSync.read(context);
         views.setViewVisibility(R.id.widget_clock, View.GONE);
@@ -112,7 +113,11 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
             }
             if ("event".equals(snapshot.state) || "no_time".equals(snapshot.state)) {
                 status = snapshot.eventLabel() + " · " + status;
-                if (snapshot.detailsAvailable) views.setViewVisibility(R.id.widget_directions, View.VISIBLE);
+                if (snapshot.detailsAvailable) {
+                    views.setViewVisibility(R.id.widget_directions, View.VISIBLE);
+                    views.setViewVisibility(R.id.widget_checklists, View.VISIBLE);
+                    views.setTextViewText(R.id.widget_checklists, snapshot.checklistsLabel());
+                }
             }
             views.setTextViewText(R.id.widget_status, status);
             views.setTextColor(R.id.widget_status, color);

@@ -7,6 +7,7 @@ final class StaffWidgetTimer {
     static final long REFRESH_INTERVAL = 10 * MINUTE;
     final String state, eventKind;
     final boolean detailsAvailable;
+    final int checklistsCompleted, checklistsOutstanding;
     final long server, expiry, start, finish, receivedElapsed, receivedWall;
 
     StaffWidgetTimer(String state, long server, long expiry, long start, long finish,
@@ -16,9 +17,24 @@ final class StaffWidgetTimer {
 
     StaffWidgetTimer(String state, long server, long expiry, long start, long finish,
                      long receivedElapsed, long receivedWall, String eventKind, boolean detailsAvailable) {
+        this(state, server, expiry, start, finish, receivedElapsed, receivedWall, eventKind, detailsAvailable, -1, -1);
+    }
+
+    StaffWidgetTimer(String state, long server, long expiry, long start, long finish,
+                     long receivedElapsed, long receivedWall, String eventKind, boolean detailsAvailable,
+                     int completed, int outstanding) {
+        boolean known = detailsAvailable && completed >= 0 && outstanding >= 0
+            && completed <= 100000 && outstanding <= 100000 && completed + outstanding > 0;
+        this.checklistsCompleted = known ? completed : -1;
+        this.checklistsOutstanding = known ? outstanding : -1;
         this.eventKind = safeKind(eventKind); this.detailsAvailable = detailsAvailable;
         this.state = state; this.server = server; this.expiry = expiry; this.start = start; this.finish = finish;
         this.receivedElapsed = receivedElapsed; this.receivedWall = receivedWall;
+    }
+
+    String checklistsLabel() {
+        if (checklistsCompleted < 0 || checklistsOutstanding < 0) return "Checklist status unavailable";
+        return checklistsCompleted + " completed · " + checklistsOutstanding + " outstanding";
     }
 
     private static String safeKind(String value) {

@@ -30,6 +30,7 @@ jobs:
         with:
           node-version: '22'
       - run: node test_passkey_signin.js
+      - run: node test_staff_widget_map.js
   postgres-migrations:
     runs-on: ubuntu-latest
     services:

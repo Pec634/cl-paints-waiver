@@ -50,6 +50,20 @@ public class StaffWidgetTest {
         assertFalse(unsafe.detailsAvailable);
     }
 
+    @Test public void onlyAuthorizedNonemptyChecklistCountsAreDisplayed() {
+        StaffWidgetTimer s = new StaffWidgetTimer("event", NOW, NOW+30*M, NOW+M, NOW+21*M,
+            ELAPSED, NOW, "private_booking", true, 2, 1);
+        assertEquals("2 completed · 1 outstanding", s.checklistsLabel());
+        for (int[] pair : new int[][]{{-1,0},{0,-1},{0,0},{100001,1}}) {
+            StaffWidgetTimer unknown = new StaffWidgetTimer("event", NOW, NOW+30*M, NOW+M, NOW+21*M,
+                ELAPSED, NOW, "event", true, pair[0],pair[1]);
+            assertEquals("Checklist status unavailable",unknown.checklistsLabel());
+        }
+        StaffWidgetTimer denied = new StaffWidgetTimer("event", NOW, NOW+30*M, NOW+M, NOW+21*M,
+            ELAPSED, NOW, "event", false, 2, 1);
+        assertEquals("Checklist status unavailable",denied.checklistsLabel());
+    }
+
     @Test public void expiredAndInvalidSnapshotsAreNotDisplayable() {
         StaffWidgetTimer s = new StaffWidgetTimer("event", NOW, NOW+30*M, NOW, NOW+10*M, ELAPSED, NOW);
         assertTrue(s.valid(ELAPSED+29*M, NOW+29*M));

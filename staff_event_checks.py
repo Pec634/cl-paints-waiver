@@ -398,7 +398,16 @@ def register(app, db, models, staff_models, equipment_models, settings, send, ad
                     continue
                 label='Ready' if run.response=='Ready' else 'Issue reported' if run.response=='Issue' else (
                     'Delivery needs review' if run.status in ('Failed','Bad portal link') else 'Awaiting response' if run.status=='Accepted' else 'Queued')
+                # Readiness completion must be supported by the actual response
+                # and every task's recorded confirmation, not a label alone.
+                expected = {str(index) for index in range(len(run.tasks or []))}
+                recorded = run.completed if isinstance(run.completed, list) else []
+                complete = (bool(run.response_at and expected and all(isinstance(value, str) for value in recorded) and set(recorded) == expected)
+                            if run.response == 'Ready' else False)
+                if run.response == 'Ready' and not complete:
+                    complete = None  # Legacy/missing evidence is not reported as done.
                 rows[key]['checks'].append(dict(name=name,rule=rule.title,status=label,due=run.due_at,starts=starts,
+                                                checklist_complete=complete,
                                                 event_date=events[key]['date'],needs_attention=(
                                                 run.response=='Issue' or (not run.response and run.due_at<=now()
                                                 and run.status in ('Accepted','Failed','Bad portal link')))))

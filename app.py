@@ -3761,6 +3761,7 @@ register_pos(app, db, PosSale, Waiver, Participant, pos_access.required, PosProd
 # page because the booking publicity label does not certify a public venue.
 from event_countdown import timing_payload
 from staff_widgets import register as register_staff_widgets
+from staff_widget_readiness import readiness as widget_readiness
 
 def widget_allowed(endpoint):
     return not session.get('pos_staff_id') or pos_access.allowed(endpoint)
@@ -3801,7 +3802,8 @@ def widget_event_detail(row, *, include_address):
         if not event.booking_id:
             if not event_allowed:
                 return None
-            return dict(kind='public_event', **(dict(title=event.name, address=event.event_address or '',
+            return dict(kind='public_event', _event_key=f'e:{event.id}', _day=event.event_date.isoformat() if event.event_date else '',
+                        **(dict(title=event.name, address=event.event_address or '',
                         date=event.event_date) if include_address else {}))
         booking_id, index = event.booking_id, (event.booking_day_number or 1)-1
     elif kind == 'booking':
@@ -3817,18 +3819,26 @@ def widget_event_detail(row, *, include_address):
         return None
     day = days[index]
     public = day.get('publicity_type') == 'Public'
+    # Internal event-key metadata: this is not returned as launcher JSON.
+    scope = dict(_event_key=f'b:{booking_id}:{index}', _booking_id=booking_id,
+                 _single_day=len(days)==1, _day=day.get('date'), _event_type=day.get('event_type') or '')
     if not booking_allowed:
         # The public-event permission does not grant access to private bookings.
         if not public:
             return None
-        return dict(kind='public_event', **(dict(title=event.name, address=event.event_address or '',
+        return dict(kind='public_event', **scope, **(dict(title=event.name, address=event.event_address or '',
                     date=event.event_date) if include_address else {}))
-    return dict(kind='public_booking' if public else 'private_booking',
+    return dict(kind='public_booking' if public else 'private_booking', **scope,
                 **(dict(title=day.get('event_type') or 'Confirmed booking',
                         address=day.get('event_address') or '', date=day.get('date'))
                    if include_address else {}))
 
-register_staff_widgets(app, admin_required, widget_today_catalog, widget_future_catalog, widget_event_detail)
+def widget_checklists(detail, *, include_links=False):
+    return widget_readiness(app, db, equipment_models, Booking, detail,
+                            allowed=widget_allowed, include_links=include_links)
+
+register_staff_widgets(app, admin_required, widget_today_catalog, widget_future_catalog, widget_event_detail,
+                       widget_checklists)
 
 from event_progress import define_model as define_event_progress, register as register_event_progress
 EventProgress, EventPaintAdjustment = define_event_progress(db)

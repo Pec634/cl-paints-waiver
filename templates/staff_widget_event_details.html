@@ -5,30 +5,71 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Staff event details | CL Paints</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='staff-widget-details.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='staff-widget-details.css', v='20261227-readiness') }}">
 </head>
 <body>
   <main class="widget-details" id="portal-main">
-    <header><p>CL PAINTS · STAFF</p><h1>Event details &amp; directions</h1></header>
+    <header><p>CL PAINTS · STAFF</p><h1>Event details &amp; directions</h1>
+      <p class="page-subtitle">Your next event, journey and checklist progress</p></header>
     {% if detail %}
+    <div class="details-grid">
       <section class="event-card" aria-label="Current event">
         <p class="event-kind">{{ detail.kind|replace('_',' ')|capitalize }}</p>
         <h2>{{ detail.title }}</h2>
-        {% if starts %}<p><strong>{{ starts.strftime('%A %d %B %Y') }}</strong><br>
+        {% if starts %}<p class="event-date"><strong>{{ starts.strftime('%A %d %B %Y') }}</strong><br>
           {{ starts.strftime('%H:%M') }}{% if finishes %}–{{ finishes.strftime('%H:%M') }}{% endif %} UK</p>
         {% elif detail.date %}<p>{{ detail.date }} · Start time not set</p>{% endif %}
         <h3>Event address</h3>
         {% if detail.address %}<address>{{ detail.address }}</address>{% else %}<p>Venue address not recorded.</p>{% endif %}
         {% if directions %}
-        <a class="map-button" href="{{ directions }}" rel="noreferrer noopener">Open Google Maps directions</a>
-        <p class="hint">Check this is your event. The event address is sent to Google Maps only if you choose to open directions.</p>
+        <div class="navigation-actions">
+          {% if navigate %}<a class="map-button primary" href="{{ navigate }}" rel="noreferrer noopener">Start live navigation</a>{% endif %}
+          <a class="map-button secondary" href="{{ directions }}" rel="noreferrer noopener">Preview route in Google Maps</a>
+        </div>
+        <p class="hint">Google Maps uses your current location if available. Otherwise it offers route preview or asks for a starting point. Check this is your event first; the address is sent only when you choose a map action.</p>
+        {% if maps_embed_key %}
+        <section id="inline-route" class="map-preview" aria-label="Interactive route preview" data-maps-key="{{ maps_embed_key }}" data-destination="{{ detail.address }}">
+          <h3>Interactive route preview</h3><p class="hint">Choose your location to preview a route here. This shares your location and the event address with Google Maps only when you choose to show the map.</p>
+          <button type="button" id="show-route" class="map-button secondary">Show map · Use current location</button>
+          <button type="button" id="hide-route" class="back-button" hidden>Hide map</button>
+          <p id="route-status" role="status" aria-live="polite"></p>
+          <div id="route-frame"></div>
+          <p class="hint">For continuous turn-by-turn navigation, open Google Maps above.</p>
+        </section>
+        {% endif %}
         {% elif detail.address %}<p class="hint">Directions are unavailable for this address. Check the venue details before travelling.</p>{% endif %}
       </section>
+      <section class="event-card readiness-card" aria-labelledby="checklist-heading">
+        <h2 id="checklist-heading">Event checklists</h2>
+        {% if checklists.completed is not none and checklists.outstanding is not none %}
+        <div class="readiness-counts">
+          <div class="completed-count"><strong>{{ checklists.completed }}</strong><span>Completed</span></div>
+          <div class="outstanding-count"><strong>{{ checklists.outstanding }}</strong><span>Outstanding</span></div>
+        </div>
+        <p class="hint">Tracked checklists for this event only. These totals do not confirm that the event is safe to proceed.</p>
+        {% else %}
+        <p class="unknown-state">No checklist totals available for this event.</p>
+        <p class="hint">Only permitted, recorded or assigned checklists can be counted.</p>
+        {% endif %}
+        {% for group in checklists.groups %}
+        <article class="checklist-row">
+          <h3>{{ group.label }}</h3>
+          {% if group.completed is not none %}<p class="checklist-state"><span class="done">{{ group.completed }} completed</span><span class="pending">{{ group.outstanding }} outstanding</span></p>{% endif %}
+          <p>{{ group.message }}</p>
+          {% if not group.countable and group.completed is not none %}<p class="hint">Booking-wide progress, not included in this event's totals.</p>{% endif %}
+          {% if group.href %}<a class="checklist-link" href="{{ group.href }}">Open {{ group.label|replace(' (booking-wide)', '')|lower }}</a>{% endif %}
+        </article>
+        {% else %}
+        <p class="hint">There are no checklist records available with your current access. Open the till or ask your administrator.</p>
+        {% endfor %}
+      </section>
+    </div>
     {% else %}
       <section class="event-card"><h2>{% if permission_denied %}Event details are not enabled for this account{% elif state == 'choose' %}Choose an event in the till{% else %}No upcoming event{% endif %}</h2>
       <p>{% if permission_denied %}Ask your administrator to review your existing booking or event-day access.{% elif state == 'choose' %}More than one event matches your current schedule.{% else %}Check your current event schedule and refresh the widget.{% endif %}</p></section>
     {% endif %}
     <a class="back-button" href="{{ url_for('pos_home') }}">Back to till</a>
   </main>
+  {% if maps_embed_key %}<script src="{{ url_for('static', filename='staff-widget-map.js') }}" defer></script>{% endif %}
 </body>
 </html>

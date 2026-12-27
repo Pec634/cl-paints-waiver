@@ -1,9 +1,11 @@
 """Minimal read-only schedule data and authenticated event directions for staff widgets."""
 from datetime import datetime, timedelta, timezone
+import os
+import re
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from flask import jsonify, render_template, session
+from flask import jsonify, render_template, request, session
 
 UK = ZoneInfo('Europe/London')
 EVENT_KINDS = frozenset(('event', 'booking', 'public_event', 'public_booking', 'private_booking'))
@@ -59,18 +61,31 @@ def _timing(row):
     return start, finish if finish and finish > start else None
 
 
-def maps_directions(address):
+def maps_directions(address, *, navigate=False):
     """Fixed Google Maps destination, no origin, names, IDs or other data."""
     if not isinstance(address, str):
         return None
     address = ' '.join(address.split())
     if not address or any(ord(char) < 32 or ord(char) == 127 for char in address):
         return None
-    url = 'https://www.google.com/maps/dir/?' + urlencode(dict(api=1, destination=address))
+    params = dict(api=1, destination=address)
+    if navigate:
+        params['dir_action'] = 'navigate'
+    url = 'https://www.google.com/maps/dir/?' + urlencode(params)
     return url if len(url) <= 2048 else None
 
 
-def register(app, admin_required, today_catalog, future_catalog, detail_lookup):
+def embed_key():
+    # Distinct, explicitly configured browser key only. Never reuse the
+    # existing Places/autocomplete key or enable an API/billing here.
+    key = os.environ.get('GOOGLE_MAPS_EMBED_KEY', '').strip()
+    if ('CLPaintsPOSAndroid/' in request.user_agent.string
+            or key == os.environ.get('GOOGLE_MAPS_API_KEY', '').strip()):
+        return None
+    return key if re.fullmatch(r'[A-Za-z0-9_-]{5,200}', key) else None
+
+
+def register(app, admin_required, today_catalog, future_catalog, detail_lookup, checklist_lookup):
     def selection(now):
         day = now.astimezone(UK).date()
         return select_candidate(today_catalog(day), session.get('pos_till_event') or {}, future_catalog(day), now)
@@ -92,6 +107,7 @@ def register(app, admin_required, today_catalog, future_catalog, detail_lookup):
             state, timing, row = selection(now)
             detail = detail_lookup(row, include_address=False) if row else None
             kind = detail.get('kind') if detail else ('booking' if row and row.get('_record_kind') == 'booking' else 'event')
+            checklists = checklist_lookup(detail, include_links=False) if detail else {}
             # Fixed category and permission flag only. The launcher must never
             # receive an address, customer/event name or even the record ID.
             response = jsonify(
@@ -100,7 +116,9 @@ def register(app, admin_required, today_catalog, future_catalog, detail_lookup):
                 start_ms=int(timing[0].timestamp()*1000) if timing else 0,
                 finish_ms=int(timing[1].timestamp()*1000) if timing and timing[1] else 0,
                 event_kind=kind if kind in EVENT_KINDS else 'event',
-                details_available=bool(detail))
+                details_available=bool(detail),
+                checklists_completed=checklists.get('completed'),
+                checklists_outstanding=checklists.get('outstanding'))
         response.headers['Cache-Control'] = 'private, no-store'
         return response
 
@@ -113,12 +131,18 @@ def register(app, admin_required, today_catalog, future_catalog, detail_lookup):
         state, timing, row = selection(datetime.now(timezone.utc))
         detail = detail_lookup(row, include_address=True) if row else None
         directions = maps_directions(detail.get('address')) if detail else None
+        navigate = maps_directions(detail.get('address'), navigate=True) if directions else None
+        maps_key = embed_key() if directions else None
+        checklists = checklist_lookup(detail, include_links=True) if detail else {}
         response = app.make_response(render_template('staff_widget_event_details.html',
             detail=detail, state=state, permission_denied=bool(row and not detail),
             starts=timing[0].astimezone(UK) if timing else None,
             finishes=timing[1].astimezone(UK) if timing and timing[1] else None,
-            directions=directions))
+            directions=directions, navigate=navigate, maps_embed_key=maps_key,
+            checklists=checklists))
         response.status_code = 403 if row and not detail else 200
         response.headers.update({'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
-                                 'X-Robots-Tag': 'noindex, nofollow'})
+                                 'X-Robots-Tag': 'noindex, nofollow',
+                                 'Permissions-Policy': 'geolocation=(self)',
+                                 'Content-Security-Policy': "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; frame-src " + ("https://www.google.com" if maps_key else "'none'")})
         return response
