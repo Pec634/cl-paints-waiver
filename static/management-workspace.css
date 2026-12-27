@@ -1,0 +1,276 @@
+/* Only targeted management workspaces. Shared navigation and POS layout are unchanged. */
+.management-filter{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;margin:12px 0}
+.management-filter label{flex:1 1 10rem;min-width:0;font-size:.88rem;font-weight:650}
+.management-filter :is(input,select){display:block;width:100%;max-width:100%;box-sizing:border-box;margin:4px 0 0;min-height:44px}
+.management-filter :is(button,.btn),.management-day-nav .btn,.management-event-actions :is(button,.btn){min-height:44px;box-sizing:border-box}
+.management-day-nav{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.management-event-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr));gap:12px}
+.management-event-card{border-top:4px solid #566b9a;padding:14px!important;min-width:0}
+.management-event-card h3{margin:8px 0;font-size:1.15rem}
+.management-event-card>p{margin:7px 0}
+.management-subpanel{border:1px solid var(--border,#ced7e4);border-radius:10px;background:#f7f9fd;padding:10px;margin:10px 0;min-width:0}
+.management-subpanel h4{margin:0 0 7px;font-size:.96rem;color:#253c62}
+.management-subpanel p{margin:4px 0}
+.management-compact-list{list-style:none;padding:0;margin:5px 0;display:grid;gap:6px}
+.management-compact-list li{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;border-bottom:1px solid #e1e7f0;padding:5px 0;word-break:normal}
+.management-status{display:inline-block;padding:5px 8px;border-radius:8px;font-size:.78rem;font-weight:700;line-height:1.2;background:#e9eef8;color:#283d61}
+.management-status[data-tone=success]{background:#def4e8;color:#175438}
+.management-status[data-tone=warning]{background:#ffecd3;color:#86501a}
+.management-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0}
+.management-metrics>div{border:1px solid #d8e2ef;border-radius:8px;background:white;min-width:0;padding:8px}
+.management-metrics span{display:block;font-size:.75rem;color:#46546a}
+.management-metrics strong{display:block;margin-top:3px;font-size:1rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.management-event-clock{font-weight:800;font-variant-numeric:tabular-nums}
+.management-event-clock[data-time-tone=green]{background:#dbf3e4;color:#144f32}
+.management-event-clock[data-time-tone=amber]{background:#ffedcc;color:#70460a}
+.management-event-clock[data-time-tone=red]{background:#ffe0e8;color:#8c1e36}
+.management-event-clock[data-time-tone=upcoming]{background:#e4edfc;color:#21468d}
+.management-event-actions{border-top:1px solid #d9e1ee;padding-top:10px}
+.management-dashboard-link{text-align:right;font-size:.82rem;padding-bottom:8px}
+.management-timeline-list{list-style:none;padding:0 0 0 12px;border-left:2px solid #c9d5e7;margin:14px 0}
+.management-timeline-entry{position:relative;border:1px solid #d9e3f1;border-radius:10px;background:white;margin:0 0 12px;padding:12px;overflow-wrap:anywhere}
+.management-timeline-entry::before{content:"";position:absolute;left:-19px;top:19px;background:#b61b60;width:12px;height:12px;border:2px solid white;border-radius:50%}
+.management-timeline-entry>div{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:6px;font-size:.82rem;color:#4b5c75}
+.management-timeline-entry h3{font-size:1rem;margin:6px 0}
+.management-timeline-entry p{margin:5px 0 9px}
+.management-review-row{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid #e0e5ee}
+.management-review-row label{flex:1 1 12rem;min-width:0;font-weight:650;font-size:.88rem}
+.management-review-row input{display:block;width:100%;margin:4px 0 0;min-height:44px}
+.management-review-row .btn{min-height:44px}
+@media(max-width:560px){.management-event-card{padding:10px!important}
+ .management-filter label{flex-basis:100%}.management-filter :is(button,.btn){flex:1 0 auto;text-align:center}
+ .management-review-row label{flex-basis:100%}.management-review-row .btn{flex:1 0 auto}
+ .management-event-actions :is(button,.btn){flex:1 1 43%;justify-content:center;text-align:center}
+ .management-timeline-entry>div{align-items:flex-start;flex-direction:column}
+}
+
+/* Daily priorities: keep the title and supporting text separate, including on phones. */
+.admin .dashboard-main .workspace-shortcuts-with-balances {
+    gap: 12px;
+    align-items: stretch;
+}
+.admin .dashboard-main .workspace-shortcuts-with-balances > a,
+.admin .dashboard-main .workspace-shortcuts-with-balances > .dashboard-overdue > a {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    justify-content: stretch;
+    justify-items: start;
+    gap: 6px;
+    min-width: 0;
+    min-height: 84px;
+    height: 100%;
+    padding: 16px 18px;
+    text-align: left;
+}
+.admin .dashboard-main .workspace-shortcuts-with-balances :is(strong,span) {
+    display: block;
+    margin: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.admin .dashboard-main .workspace-shortcuts-with-balances strong { line-height: 1.3; }
+.admin .dashboard-main .workspace-shortcuts-with-balances span { line-height: 1.45; }
+@media (max-width: 560px) {
+    .admin .dashboard-main .workspace-shortcuts-with-balances {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+        margin: 16px 0 24px;
+    }
+}
+
+/* Compact overview: four small tiles across the phone, then three equal tiles. */
+@media (max-width: 600px) {
+    .admin .dashboard-main .dashboard-stats {
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 7px;
+        margin: 12px 0 16px;
+        align-items: stretch;
+    }
+    .admin .dashboard-main .dashboard-stats > * {
+        grid-column: span 3;
+        min-width: 0;
+    }
+    .admin .dashboard-main .dashboard-stats > :nth-child(n+5) {
+        grid-column: span 4;
+    }
+    .admin .dashboard-main .dashboard-stats article {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        gap: 4px;
+        min-height: 90px;
+        padding: 8px 7px;
+        border-radius: 10px;
+        text-align: left;
+    }
+    .admin .dashboard-main .dashboard-stats article span {
+        display: block;
+        font-size: .72rem;
+        line-height: 1.25;
+        overflow-wrap: normal;
+    }
+    .admin .dashboard-main .dashboard-stats > :nth-child(-n+4) article span,
+    .admin .dashboard-main .dashboard-stats > article:nth-child(-n+4) span {
+        min-height: 3.75em;
+    }
+    .admin .dashboard-main .dashboard-stats > :nth-child(n+5) article span {
+        min-height: 2.5em;
+    }
+    /* The entire tile opens its record list; omit repetitive action captions on compact screens.
+       Retain the confirmed total and new-client count. */
+    .admin .dashboard-main .dashboard-stats:has(> :nth-child(7):last-child) > a:is(:nth-child(-n+3), :nth-child(6), :nth-child(7)) article small {
+        display: none;
+    }
+    .admin .dashboard-main .dashboard-stats article strong {
+        display: block;
+        font-size: 1.45rem;
+        line-height: 1.05;
+        margin: 3px 0;
+    }
+    .admin .dashboard-main .dashboard-stats article small {
+        font-size: .64rem;
+        line-height: 1.25;
+        margin: 0;
+        overflow-wrap: normal;
+    }
+    .admin .dashboard-main .dashboard-stats .dashboard-confirmed a {
+        min-height: 0;
+    }
+}
+@media (max-width: 340px) {
+    .admin .dashboard-main .dashboard-stats > * { grid-column: span 4; }
+    .admin .dashboard-main .dashboard-stats > :last-child { grid-column: span 12; }
+}
+
+/* Mobile dashboard masthead: one compact title and one action row.
+   Keep the shared CL Paints header and every existing destination. */
+@media screen and (max-width: 600px) {
+    .admin > .dashboard-main {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        align-items: start;
+    }
+    .admin > .dashboard-main > * { grid-column: 1 / -1; min-width: 0; }
+    .admin > .dashboard-main > .top {
+        grid-row: 1;
+        grid-column: 1 / 4;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 4px;
+        min-height: 64px;
+        padding: 6px 0;
+        margin: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+    .admin > .dashboard-main:not(:has(> .admin-page-navigation)) > .top { grid-column: 1 / -1; }
+    .admin > .dashboard-main > .top > div:first-child > :is(small,p) { display: none; }
+    .admin > .dashboard-main > .top h1 { font-size: 1.4rem; margin: 0; }
+    .admin > .dashboard-main > .top .dashboard-date {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 7px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        font-size: .76rem;
+        line-height: 1.3;
+    }
+    .admin > .dashboard-main > .admin-page-navigation {
+        grid-row: 1;
+        grid-column: 4;
+        align-self: center;
+        margin: 0 !important;
+        padding: 0;
+        min-width: 0;
+    }
+    .admin > .dashboard-main > .admin-page-navigation > .admin-back-link {
+        width: 100%;
+        min-width: 0;
+        padding: 5px 4px;
+        font-size: .72rem;
+        text-align: center;
+        justify-content: center;
+        border-width: 1px;
+    }
+    .admin > .dashboard-main > .portal-admin-toolbar {
+        grid-row: 2;
+        grid-column: 1 / 4;
+        margin: 0 !important;
+        padding: 0;
+        border: none;
+        background: transparent;
+        box-shadow: none;
+        gap: 5px !important;
+    }
+    .admin > .dashboard-main:not(:has(> .dashboard-quick)) > .portal-admin-toolbar { grid-column: 1 / -1; }
+    .admin > .dashboard-main > .portal-admin-toolbar .btn { min-height: 44px; font-size: .71rem; }
+    .admin > .dashboard-main > .dashboard-quick {
+        grid-row: 2;
+        grid-column: 4;
+        width: 100%;
+        padding: 0;
+        margin: 0;
+        background: transparent;
+        border: 0;
+        box-shadow: none;
+    }
+    .admin > .dashboard-main > .dashboard-quick summary {
+        box-sizing: border-box;
+        display: list-item;
+        width: 100%;
+        min-height: 44px;
+        padding: 7px 5px;
+        font-size: .72rem;
+        text-align: center;
+        line-height: 1.25;
+    }
+    .admin > .dashboard-main:has(> .dashboard-quick[open]) > .portal-admin-toolbar { grid-column: 1 / -1; }
+    .admin > .dashboard-main > .dashboard-quick[open] {
+        grid-row: 3;
+        grid-column: 1 / -1;
+    }
+    .admin > .dashboard-main > .dashboard-quick[open] summary { text-align: left; padding-inline: 12px; }
+    .admin > .dashboard-main > .dashboard-quick[open] nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .admin > .dashboard-main > .dashboard-stats { margin-top: 3px; margin-bottom: 6px; }
+}
+
+/* Put the four daily priorities into a compact two-by-two phone grid. */
+@media screen and (max-width: 600px) {
+    .admin .dashboard-main .workspace-shortcuts-with-balances {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: stretch;
+        gap: 8px;
+        margin: 4px 0 12px;
+    }
+    .admin .dashboard-main .workspace-shortcuts-with-balances > a,
+    .admin .dashboard-main .workspace-shortcuts-with-balances > .dashboard-overdue > a {
+        min-height: 98px;
+        padding: 12px;
+        gap: 5px;
+        border-radius: 10px;
+        align-content: start;
+    }
+    .admin .dashboard-main .workspace-shortcuts-with-balances > .dashboard-overdue {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+    .admin .dashboard-main .workspace-shortcuts-with-balances > .dashboard-overdue > a {
+        flex: 1 0 auto;
+        height: auto;
+    }
+    .admin .dashboard-main .workspace-shortcuts-with-balances strong {
+        font-size: .88rem;
+        line-height: 1.25;
+    }
+    .admin .dashboard-main .workspace-shortcuts-with-balances span {
+        font-size: .75rem;
+        line-height: 1.35;
+    }
+}

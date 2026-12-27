@@ -1,6 +1,7 @@
 /* Dashboard shows starts; POS safely follows the selected event's confirmed time. */
 (() => {
   const cards = [...document.querySelectorAll('[data-event-countdown]')];
+  const workspaceCards = [...document.querySelectorAll('[data-workspace-start]')];
   const field = document.getElementById('pos-trading-event');
   const booking = document.getElementById('pos-booking-timer');
   const bookingField = document.getElementById('pos-booking-timer-field');
@@ -8,7 +9,7 @@
   const till = document.getElementById('pos-event-countdown');
   const extension = document.getElementById('pos-event-extension');
   const sync = document.getElementById('pos-event-sync');
-  if (!cards.length && !till) return;
+  if (!cards.length && !workspaceCards.length && !till) return;
 
   const read = value => value ? Date.parse(value) : NaN;
   const duration = (milliseconds, urgent=false) => {
@@ -26,6 +27,17 @@
     cards.forEach(node => {
       const at=read(node.dataset.eventCountdown);
       set(node, !Number.isFinite(at) ? 'Start time not set' : at > now ? 'Starts in '+duration(at-now) : 'Start time passed');
+    });
+    workspaceCards.forEach(node=>{
+      const start=read(node.dataset.workspaceStart),finish=read(node.dataset.workspaceFinish),left=finish-now;
+      let label,tone='neutral';
+      if (!Number.isFinite(start)) label='Start time not set';
+      else if (start>now) {label='Starts in '+duration(start-now);tone='upcoming';}
+      else if(!Number.isFinite(finish)) label='Start time passed · Finish time not set';
+      else if(left<=0){label='Event time ended';tone='red';}
+      else{tone=left<=15*60000?'amber':'green';label='Time left: '+duration(left,left<=5*60000);}
+      node.dataset.timeTone=tone;
+      set(node,label);
     });
     if (!till) return;
     const trading = field?.selectedOptions[0];

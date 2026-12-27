@@ -720,13 +720,13 @@ def admin_dashboard():
         if booking.status != 'Accepted':
             continue
         confirmed_booking_count += 1
-        for event in booking_schedule_events(booking):
+        for event_index, event in enumerate(booking_schedule_events(booking)):
             try:
                 event_date = datetime.strptime(event["date"], "%Y-%m-%d").date()
             except (KeyError, TypeError, ValueError):
                 continue
             if event_date >= today:
-                upcoming.append({"booking": booking, "event": event, "date": event_date,
+                upcoming.append({"booking": booking, "event": event, "event_key": f"b:{booking.id}:{event_index}", "date": event_date,
                                  "days_until": (event_date - today).days,
                                  "starts": event_start(event_date, event.get("start_time")),
                                  "outstanding": payment["outstanding"]})
@@ -772,15 +772,36 @@ def admin_dashboard():
     if unresolved:
         actions.append(dict(label='Unresolved checkout attempts', detail=f'{unresolved} attempts to check in Finance Checks',
                             due=today, link=url_for('payments_overview', filter='finance_review'), priority=0))
+    # Add actual outstanding staff checks and owner-configured review dates to
+    # the existing action list. Paused rules do not create reminder actions.
+    readiness=app.extensions.get('event_workspace_readiness')
+    staff_actions=[]
+    if readiness:
+        for event_key,row in readiness(through=today+timedelta(days=7)).items():
+            outstanding=[check for check in row['checks'] if check['needs_attention'] and check['event_date']>=today]
+            if outstanding:
+                issues=sum(check['status']=='Issue reported' for check in outstanding)
+                event_date=outstanding[0]['event_date']
+                staff_actions.append(dict(label='Staff check issue' if issues else 'Staff checks need attention',
+                    detail=f"{len(outstanding)} check(s) for {event_date.strftime('%d %b')} · {issues} reported issue(s)",
+                    due=event_date,link=url_for('event_day_dashboard',date=event_date.isoformat(),focus=event_key),priority=0 if issues else 2))
+        actions.extend(sorted(staff_actions,key=lambda item:item['due'])[:15])
+    document_service=app.extensions.get('document_review_snapshot')
+    document_reviews=document_service() if document_service else dict(items=[],version=None,error=False)
+    document_actions=[dict(label='Document review overdue' if item['due']<today else 'Document review due',
+        detail=item['title'],due=item['due'],link=url_for('admin_dashboard',_anchor='document-reviews'),priority=1 if item['due']<today else 3)
+        for item in document_reviews['items'] if item['due']<=today+timedelta(days=30)]
+    actions.extend(document_actions[:15])
     reward_count = fetch_one("SELECT COUNT(*) AS total FROM referrals WHERE status = 'earned'")["total"]
     return render_template(
         "admin_dashboard.html", today=today, outstanding_balance=outstanding_balance,
-        dashboard_actions=actions,
+        dashboard_actions=actions, document_reviews=document_reviews,
+        review_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
         till_float=app.extensions['till_float_view'](),
         saved_booking_draft_count=app.extensions['booking_drafts'].active().count(),
         overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
         dashboard_action_total=(pending_query.count() + expiring_query.count() + web_enquiries.count()
-                                + portal_enquiries.count() + orders.count() + bool(email_action_count) + bool(unresolved)),
+                                + portal_enquiries.count() + orders.count() + bool(email_action_count) + bool(unresolved) + len(staff_actions) + len(document_actions)),
         pending_count=pending_query.count(),
         awaiting_payment_count=Booking.query.filter_by(status="Awaiting Payment").count(),
         client_signup_count=ClientAccount.query.count(),
@@ -3857,7 +3878,8 @@ register_shared_calendar(app, db, BusinessSetting, Booking, tool_models[2], Crea
     creates_models[0], booking_schedule_events, get_business_settings, admin_required)
 from admin_client_timeline import register as register_client_timeline
 register_client_timeline(app, db, ClientAccount, Booking, BookingMessage, ClientEnquiry, BookingInvoice,
-                         tool_models[1], creates_models[0], creates_models[1], admin_required)
+                         tool_models[1], creates_models[0], creates_models[1], admin_required,
+                         Waiver=Waiver, Sale=PosSale, Refund=PosRefund, OutgoingEmail=OutgoingEmail)
 
 from booking_import import register as register_booking_import
 register_booking_import(app, db, Booking, tool_models[1], admin_required)
@@ -3888,6 +3910,9 @@ from staff_event_checks import define_models as define_staff_check_models, regis
 staff_check_models = define_staff_check_models(db)
 register_staff_checks(app, db, staff_check_models, staff_time_models, equipment_models,
                       get_business_settings, lambda *args: send_client_email(*args), admin_required)
+
+from document_reviews import register as register_document_reviews
+register_document_reviews(app, db, BusinessSetting, admin_required)
 
 from editor_workspace import can_open_event_printables, register as register_editor_workspace
 register_editor_workspace(app, admin_required, native_form_models[0], workflow_email_models[0],

@@ -240,7 +240,7 @@ class StaffEventChecksTest(unittest.TestCase):
         main.db.session.commit()
         page=self.admin.get('/admin/pos')
         self.assertEqual(page.status_code,200)
-        self.assertRegex(page.get_data(as_text=True), f'<option value="{self.event.id}" data-event-start="{re.escape(event_start(today,"12:00").isoformat())}"')
+        self.assertRegex(page.get_data(as_text=True), f'<option value="{self.event.id}"[^>]*data-event-start="{re.escape(event_start(today,"12:00").isoformat())}"')
         self.assertIn(b'id="pos-event-countdown"', page.data)
 
     def test_dashboard_uses_exact_start_and_keeps_till_selection_unchanged(self):

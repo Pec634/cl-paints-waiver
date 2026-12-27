@@ -59,52 +59,78 @@
   .admin main textarea { max-height: none; }
 }
 
-/* A dark workspace shell with illuminated navigation and dashboard summaries. */
+/* CL Paints colour-flow: blush, violet and ocean blue with smooth layered gradients. */
 @media screen {
   .admin {
-    --workspace-ink: #f7edf6;
-    --workspace-muted: #d6bbce;
-    --workspace-edge: #f6c5ed35;
-    --workspace-tile: #241c2dee;
-    background:
-      radial-gradient(ellipse at 45% 0%, #60283e 0%, transparent 38%),
-      radial-gradient(ellipse at 100% 8%, #253f69 0%, transparent 35%),
-      radial-gradient(ellipse at 90% 100%, #67331e 0%, transparent 45%),
-      #15111b;
+    --workspace-ink: #281f3e;
+    --workspace-muted: #514963;
+    --workspace-edge: #dfd8eb;
+    --workspace-tile: #ffffff;
+    --admin-accent: #74228b;
+    --admin-accent-hover: #59196c;
+    --admin-light: #f7f5fc;
+    --admin-page-gradient: linear-gradient(135deg, #fff0f8 0%, #f4effc 44%, #edf5ff 100%);
+    --admin-header-gradient: linear-gradient(112deg, #702057 0%, #572477 53%, #233f78 100%);
+    --admin-action-gradient: linear-gradient(112deg, #9b245e, #74228b 58%, #3156a0);
+    --admin-soft-gradient: linear-gradient(125deg, #fff2f8, #f5effe 59%, #edf5ff);
+    --admin-line: #ded6e2;
+    background: var(--admin-page-gradient);
   }
 
   .admin > aside {
-    background: linear-gradient(155deg, #762748 0%, #341d32 30%, #1a1724 70%, #32201e 100%);
+    background: var(--admin-header-gradient);
     border-right: 1px solid var(--workspace-edge);
-    scrollbar-color: #b27698 #281b2b;
+    border-top: 4px solid #e79bf6;
+    color: white;
+    scrollbar-color: #bba2d4 #542273;
   }
 
-  .admin > aside nav > a {
-    color: var(--workspace-ink);
+  .admin > aside .brand { color: white; }
+  .admin > aside .brand span { color: #ffb3e3; }
+  .admin > aside .admin-menu-toggle { color: white; background: #ffffff1c; border-color: #ffffff80; }
+  .admin > aside :is(.admin-tool-search label, .admin-tool-search [role=status], .admin-favourites, .admin-favourites a) { color: #fff; }
+  .admin > aside .admin-favourites, .admin > aside .admin-nav-divider { border-color: #ffffff40; }
+  .admin > aside .admin-pin { color: #ffe8a7; }
+  .admin > aside .admin-pin:focus-visible { outline-color: #ffd4ec; }
+  .admin > aside .admin-navigation-group { border-color: #ffffff30; }
+  .admin > aside .admin-navigation-group > summary,
+  .admin aside nav .admin-navigation-group > a { color: white; background: #ffffff12; border-color: #ffffff33; }
+  .admin > aside .admin-navigation-group[open] > summary,
+  .admin aside nav .admin-navigation-group > a:hover { color: white; background: #ffffff24; }
+  .admin aside nav .admin-navigation-group > a.active { background: var(--admin-action-gradient); color: white; }
+  .admin aside nav .admin-navigation-group > a:focus-visible { outline-color: #ffd4ec; }
+
+  .admin > aside nav > a,
+  .admin > aside nav .admin-pin-row > a {
+    color: #fdf7ff;
     border-radius: 9px;
   }
 
   .admin > aside nav > a:hover,
-  .admin > aside nav > a:focus-visible {
-    background: #ffffff1a;
-    color: #fff;
+  .admin > aside nav > a:focus-visible,
+  .admin > aside nav .admin-pin-row > a:hover,
+  .admin > aside nav .admin-pin-row > a:focus-visible {
+    background: #ffffff22;
+    color: white;
   }
 
-  .admin > aside nav > a:is(.active, [aria-current="page"]) {
-    background: linear-gradient(110deg, #94375c, #643150);
+  .admin > aside nav > a:is(.active, [aria-current="page"]),
+  .admin > aside nav .admin-pin-row > a:is(.active, [aria-current="page"]) {
+    background: var(--admin-action-gradient);
     color: #fff;
-    box-shadow: inset 3px 0 #ff9ac4;
+    box-shadow: inset 3px 0 #eb4fa6;
   }
 
   .admin > main:not(.dashboard-main) {
-    background: #f5f1f7;
-    box-shadow: inset 0 3px #ba628d;
+    background: var(--admin-page-gradient);
+    box-shadow: inset 0 3px #a661b8;
   }
 
   .admin > main:not(.dashboard-main) > :is(.top, .workspace-heading, .admin-clients-heading) {
     padding: 18px 20px;
     border-radius: 14px;
-    background: linear-gradient(115deg, #633149, #25233a 70%, #293b5c);
+    background: var(--admin-soft-gradient);
+    border-left: 4px solid #9d459f;
   }
 
   .admin > main > :is(.top, .workspace-heading, .admin-clients-heading),
@@ -119,17 +145,17 @@
     color: var(--workspace-muted);
   }
 
-  .admin > .dashboard-main > p:not([class]) a { color: #ffb9d8; }
+  .admin > .dashboard-main > p:not([class]) a { color: #74228b; }
 
   .admin .dashboard-date {
     padding: 8px 12px;
-    background: #261d30;
-    border: 1px solid #987d9f;
+    background: #fff;
+    border: 1px solid #ded6e2;
     border-radius: 12px;
   }
 
   .admin .dashboard-date #dashboardClock {
-    color: #fff;
+    color: #282235;
     font-weight: 800;
   }
 
@@ -155,20 +181,20 @@
   }
 
   .admin > main .panel {
-    border-color: #fff9;
-    box-shadow: 0 12px 36px #09051035;
+    border-color: #e4dce8;
+    box-shadow: 0 4px 14px #341e4910;
   }
 
   .admin :is(.dashboard-stats article, .workspace-shortcuts a, .dashboard-quick) {
     color: var(--workspace-ink);
-    background: linear-gradient(145deg, #3e2a43, var(--workspace-tile) 75%);
+    background: var(--workspace-tile);
     border: 1px solid var(--workspace-edge);
-    box-shadow: 0 10px 26px #0d080f45, inset 0 1px #ffffff0d;
+    box-shadow: 0 4px 12px #341e4914;
   }
 
-  .admin .dashboard-stats article { border-top: 2px solid #eb79ad; }
-  .admin .dashboard-stats > a:nth-child(3n+2) article { border-top-color: #8bc6f5; }
-  .admin .dashboard-stats > a:nth-child(3n) article { border-top-color: #efb56c; }
+  .admin .dashboard-stats article { border: 1px solid #ecd1e6; border-top: 4px solid #bb4890; background: linear-gradient(148deg, #fff 0%, #fbe4f3 100%); }
+  .admin .dashboard-stats > a:nth-child(3n+2) article { border-color: #d4dbf5; border-top-color: #6c72bd; background: linear-gradient(148deg, #fff 0%, #e5e9ff 100%); }
+  .admin .dashboard-stats > a:nth-child(3n) article { border-color: #d2e4f5; border-top-color: #5188b7; background: linear-gradient(148deg, #fff 0%, #dfedfc 100%); }
 
   .admin .dashboard-main :is(.dashboard-stats article, .workspace-shortcuts a) strong,
   .admin .dashboard-main .dashboard-quick :is(summary, a) { color: var(--workspace-ink); }
@@ -177,17 +203,27 @@
     border-color: var(--workspace-edge);
   }
   .admin .dashboard-main .dashboard-quick :is(summary, a):hover {
-    background: #48334d;
+    background: #f3ecf8;
   }
   .admin .dashboard-main .dashboard-quick :is(summary, a):focus-visible {
-    outline: 2px solid #f6a8cc;
+    outline: 2px solid #74228b;
     outline-offset: 2px;
   }
   .admin .dashboard-main :is(.dashboard-stats article, .workspace-shortcuts a) :is(span, small) { color: var(--workspace-muted); }
-  .admin .dashboard-main :is(.dashboard-stats > a:hover article, .workspace-shortcuts a:hover) { border-color: #f6a8cc; }
+  .admin .dashboard-main :is(.dashboard-stats > a:hover article, .workspace-shortcuts a:hover) { border-color: #74228b; }
+  .admin .dashboard-main .dashboard-stats article strong { color: #982472; }
+  .admin .dashboard-main .dashboard-stats > a:nth-child(3n+2) article strong { color: #205b9f; }
+  .admin .dashboard-main .dashboard-stats > a:nth-child(3n) article strong { color: #285b91; }
+  .admin .dashboard-main .dashboard-stats article a:focus-visible,
+  .admin .dashboard-main .dashboard-stats > a:focus-visible { outline: 3px solid #74228b; outline-offset: 3px; }
+  .admin .dashboard-main .workspace-shortcuts-with-balances > a,
+  .admin .dashboard-main .workspace-shortcuts-with-balances > .dashboard-overdue > a {
+    border-top: 3px solid #2266ba;
+  }
+  .admin .dashboard-main .workspace-shortcuts-with-balances > a:last-child { border-top-color: #d72a83; }
 
   .admin .portal-admin-toolbar {
-    background: #231b2a;
+    background: var(--admin-soft-gradient);
     border: 1px solid var(--workspace-edge);
     border-radius: 12px;
     padding: 8px 12px;
@@ -197,48 +233,67 @@
   #admin-quick-actions .btn,
   .admin main:not(.pos-main) button:not([class]),
   .admin main nav a.btn:not(.primary, .danger, .admin-back-link) {
-    color: #251b2b;
+    color: #282235;
     background: #fff;
-    border: 1px solid #aea0b4;
+    border: 1px solid var(--admin-line);
   }
 
   .admin .btn:not(.primary, .danger, .admin-back-link):hover,
   #admin-quick-actions .btn:hover,
   .admin main:not(.pos-main) button:not([class]):hover,
   .admin main nav a.btn:not(.primary, .danger, .admin-back-link):hover {
-    color: #251b2b;
-    background: #f5e7f1;
-    border-color: #986487;
+    color: #282235;
+    background: #f3ecf8;
+    border-color: #a57cb6;
   }
 
   .admin .btn.primary,
   .admin main nav a.btn.primary {
     color: #fff;
-    background: #931b54;
-    border: 1px solid #931b54;
+    background: var(--admin-accent);
+    border: 1px solid var(--admin-accent);
+  }
+
+  .admin main:not(.pos-main) .btn.primary:not(:disabled),
+  .admin main:not(.pos-main) nav a.btn.primary,
+  .admin .admin-back-link:not(:hover) {
+    background: var(--admin-action-gradient);
+  }
+
+  .admin .dashboard-main .workspace-shortcuts-with-balances > a,
+  .admin .dashboard-main .workspace-shortcuts-with-balances > .dashboard-overdue > a {
+    background: linear-gradient(145deg, white 52%, #f1eafa);
+  }
+
+  .admin .dashboard-main .workspace-shortcuts-with-balances > a:nth-child(3) {
+    background: linear-gradient(145deg, white 52%, #e8f3ff);
+  }
+
+  .admin .dashboard-main .workspace-shortcuts-with-balances > a:last-child {
+    background: linear-gradient(145deg, white 52%, #fbe9f4);
   }
 
   .admin .btn.primary:hover,
-  .admin main nav a.btn.primary:hover { background: #75123f; border-color: #75123f; }
+  .admin main nav a.btn.primary:hover { background: var(--admin-accent-hover); border-color: var(--admin-accent-hover); }
 
   .admin .portal-admin-toolbar .btn:not(.primary, .danger),
   .admin main .portal-admin-toolbar a.btn:not(.primary, .danger) {
-    color: #fff;
-    background: #382b42;
-    border: 1px solid #9b809f;
+    color: #282235;
+    background: #fff;
+    border: 1px solid #ded6e2;
   }
 
   .admin .portal-admin-toolbar .btn:not(.primary, .danger):hover,
   .admin main .portal-admin-toolbar a.btn:not(.primary, .danger):hover {
-    color: #fff;
-    background: #513753;
+    color: #282235;
+    background: #f3ecf8;
   }
 
   .admin main nav[aria-label="Client profile sections"] .btn[aria-current="page"],
   .admin main .builder-tabs button[aria-selected="true"] {
     color: #fff;
-    background: #931b54;
-    border-color: #931b54;
+    background: var(--admin-accent);
+    border-color: var(--admin-accent);
   }
 
   .admin .btn.danger,
@@ -255,16 +310,16 @@
   .admin main .btn:disabled:hover,
   .admin main .btn:is(.primary, .danger):disabled:hover,
   .admin .portal-admin-toolbar button.btn:disabled {
-    color: #594a5a;
-    background: #f2eaf1;
-    border-color: #a798a7;
+    color: #5c5266;
+    background: #eeeaf0;
+    border-color: #dcd3e0;
     opacity: 1;
     cursor: not-allowed;
   }
 
   .admin :is(.btn, button):focus-visible,
   #admin-quick-actions .btn:focus-visible {
-    outline: 2px solid #26132d;
+    outline: 2px solid #74228b;
     outline-offset: 2px;
     box-shadow: 0 0 0 3px #fff;
   }

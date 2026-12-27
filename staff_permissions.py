@@ -76,7 +76,7 @@ for area, names in {
 # These must never be delegated, even when a module contains other allowed routes.
 OWNER_ONLY = frozenset(('pos_staff_manage','admin_dashboard','admin_settings','settings_qr_code',
     'backups','rewards.download_database_backup','rewards.import_legacy_data','import_rewards_transfer',
-    'admin_global_search','admin_clear_participant_allergy','communications_configuration','wedding_followup_settings',
+    'admin_global_search','admin_clear_participant_allergy','admin_document_reviews','communications_configuration','wedding_followup_settings',
     'communications_automated_emails','workflow_email_page','workflow_email_data','staff_check_rules',
     'google_calendar_connect','google_calendar_callback','google_calendar_disconnect','admin_google_calendar'))
 SHARED_PRIVATE = frozenset(('invoice_document','participant_photo_image','native_media','native_field_file','sumup_payment_refresh'))

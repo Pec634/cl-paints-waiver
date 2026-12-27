@@ -15,7 +15,7 @@
 <label>Phone<input type="tel" name="phone" value="{{ values.get('phone','') }}" maxlength="50" autocomplete="tel"></label>
 {% if legacy_address %}<p>Previously saved address: <span class="client-message">{{ legacy_address }}</span>. Please enter it in the separate fields below.</p>{% endif %}
 {% include '_billing_address_fields.html' %}
-<div class="client-action-row"><button class="btn primary" type="submit">Save client details</button><a class="btn" href="{{ url_for('admin_client_profile',client_id=account.id) }}">Cancel</a></div>
+<div class="client-action-row" data-admin-sticky-save><button class="btn primary" type="submit">Save client details</button><a class="btn" href="{{ url_for('admin_client_profile',client_id=account.id) }}">Cancel</a></div>
 </form>
 </section>
 {% endblock %}

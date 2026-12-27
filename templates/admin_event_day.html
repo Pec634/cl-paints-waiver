@@ -1,27 +1,34 @@
 {% extends 'rewards/base.html' %}
-{% block title %}Event day | CL Paints{% endblock %}
+{% block title %}Event day | CL Paints<script src="{{ url_for('static', filename='event-countdown.js', v='20261226-workspace') }}" defer></script>
+<script src="{{ url_for('static', filename='management-workspace.js', v='20261226') }}" defer></script>
+{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='management-workspace.css', v='20261226') }}">
 <header class="panel-heading">
-  <div><h1>Event day</h1><p>{{ selected.strftime('%A, %d %B %Y') }}</p></div>
+  <div><h1>Event day workspace</h1><p>{{ selected.strftime('%A, %d %B %Y') }} · {{ day_count }} scheduled event{{ '' if day_count == 1 else 's' }}</p></div>
   <a class="btn" href="{{ url_for('event_day_dashboard') }}">Today</a>
 </header>
-<form method="get" class="event-day-date">
+<nav class="management-day-nav" aria-label="Move between event days">{% if previous %}<a class="btn" href="{{ url_for('event_day_dashboard',date=previous) }}">Previous day</a>{% endif %}{% if following %}<a class="btn" href="{{ url_for('event_day_dashboard',date=following) }}">Next day</a>{% endif %}</nav>
+<form method="get" class="management-filter event-day-date">
   <label>Choose a date <input type="date" name="date" value="{{ selected.isoformat() }}" required></label>
-  <button class="btn">View day</button>
+  <label>Event type <select name="kind"><option value="all">All events</option><option value="public" {% if event_filter=='public' %}selected{% endif %}>Public</option><option value="private" {% if event_filter=='private' %}selected{% endif %}>Private</option></select></label>
+  <label>Find an event <input type="search" name="q" maxlength="150" value="{{ q }}" placeholder="Event, venue or booking"></label>
+  <button class="btn primary">View day</button>{% if q or focus or event_filter!='all' %}<a class="btn" href="{{ url_for('event_day_dashboard',date=selected.isoformat()) }}">Clear filters</a>{% endif %}
 </form>
 {% if allowed('admin_daily_handovers') %}<p><a class="btn primary" href="{{ url_for('admin_daily_handovers', date=selected.isoformat()) }}">Daily handover for this date</a></p>{% endif %}
-<section class="panel">
-  <h2>Scheduled events</h2>
-  <div class="client-grid">
+<section class="panel management-event-list">
+  <h2>Scheduled events <span class="dashboard-tag">{{ rows|length }} shown</span></h2>
+  <div class="management-event-grid">
     {% for row in rows %}
     {% set event = row.event %}
     {% set booking = row.booking %}
     {% set check = equipment_checks.get(booking.id) if booking else none %}
-    <article class="panel event-day-card">
+    <article class="panel event-day-card management-event-card" data-event-kind="{{ 'public' if row.public else 'private' }}" id="workspace-{{ row.event_key|replace(':','-') }}">
       <span class="dashboard-tag">{{ 'Public event' if row.public else 'Private event' }} &middot; {{ event.status if event else booking.status }}</span>
       <h3>{{ event.name if event else booking.first_name ~ ' ' ~ booking.last_name }}</h3>
       {% if booking %}<p>{{ booking.public_reference }} &middot; {{ row.details.event_type }}</p>{% endif %}
-      {% if row.details.start_time %}<p>{{ row.details.start_time }}&ndash;{{ row.details.finish_time }} (UK time)</p>{% endif %}
+      {% if row.details.start_time %}<p>{{ row.details.start_time }}&ndash;{{ row.details.finish_time }} (UK time)</p>{% elif event and event.start_time %}<p>{{ event.start_time.strftime('%H:%M') }}{% if event.finish_time %}&ndash;{{ event.finish_time.strftime('%H:%M') }}{% endif %} (UK time)</p>{% endif %}
+      {% if row.timing.get('start') %}<p><time class="dashboard-tag dashboard-countdown management-event-clock" data-workspace-start="{{ row.timing.start }}" data-workspace-finish="{{ row.timing.finish }}">Event timing</time></p>{% endif %}
       {% if row.progress %}
         <p><strong>{{ row.progress.total }} painted</strong> &middot; {{ row.progress.automatic }} recorded{% if row.progress.adjustment %} &middot; {{ '%+d'|format(row.progress.adjustment) }} manual{% endif %}</p>
         {% if row.progress.history %}<details><summary>Recent painted count adjustments</summary><ol>
@@ -49,18 +56,38 @@
         <p>Latest check for {{ check.entry.category_name }} by <strong>{{ check.entry.recorded_by }}</strong> on <time datetime="{{ checked_at.isoformat() }}">{{ checked_at.strftime('%d %b %Y, %H:%M %Z') }}</time>.</p>
         {% else %}<p><span class="workspace-badge" data-tone="warning">Equipment checklist not saved</span></p>{% endif %}
       {% endif %}
-      <div class="event-day-actions">
+      {% if row.staff is not none or row.checks is not none or row.prep %}
+      <section class="management-subpanel"><h4>Preparation &amp; staff</h4>
+        {% if row.staff is not none %}<p><strong>{{ row.staff|length }} staff assigned</strong>{% if not row.staff %} · No current internal assignment recorded{% endif %}</p>
+        {% if row.staff %}<ul class="management-compact-list">{% for staff in row.staff %}<li><strong>{{ staff.name }}</strong>{% if staff.start and staff.finish %} · {{ staff.start }}–{{ staff.finish }}{% endif %}</li>{% endfor %}</ul>{% endif %}{% endif %}
+        {% if row.prep %}<p>Client preparation checklist: {% if row.prep.unpublished %}Not published{% else %}{{ row.prep.completed|length }} of {{ row.prep['items']|length }} completed{% endif %}</p>{% endif %}
+        {% if row.checks is not none %}
+          {% if row.checks %}<ul class="management-compact-list">{% for check in row.checks %}<li><strong>{{ check.name }} · {{ check.rule }}</strong> <span class="management-status" data-tone="{{ 'warning' if check.needs_attention else 'success' if check.status=='Ready' else 'neutral' }}">{{ check.status }}</span></li>{% endfor %}</ul>{% else %}<p class="muted">No active staff check responses recorded for this event.</p>{% endif %}
+          <a class="btn" href="{{ url_for('staff_check_rules') }}">Staff reminders &amp; responses</a>
+        {% endif %}
+      </section>{% endif %}
+      {% if row.payment or row.finance %}
+      <section class="management-subpanel"><h4>Payments &amp; till</h4>
+        {% if row.payment %}<p><strong>Booking balance: £{{ '%.2f'|format(row.payment.outstanding) }}</strong> outstanding · Paid £{{ '%.2f'|format(row.payment.paid) }}</p>{% endif %}
+        {% if row.finance %}
+          <div class="management-metrics"><div><span>Net till takings</span><strong>£{{ row.finance.net }}</strong></div><div><span>Cash after refunds</span><strong>£{{ row.finance.cash_net }}</strong></div><div><span>Card after refunds</span><strong>£{{ row.finance.card_net }}</strong></div><div><span>Outstanding card checks</span><strong>{{ row.finance.unresolved.count }} · £{{ row.finance.unresolved.amount }}</strong></div></div>
+          <p>{{ row.finance.cashup.scope }} · <strong>{{ row.finance.cashup.status }}</strong>{% if row.finance.cashup.variance is not none %} · Difference £{{ row.finance.cashup.variance }}{% endif %}</p>
+          <small>Confirmed till sales only; booking payments are separate.</small>
+          <div class="event-day-actions"><a class="btn" href="{{ url_for('pos_home',history_event=event.id,_anchor='pos-history') }}">View event till sales</a><a class="btn" href="{{ row.finance.cashup.url }}">Open cash-up</a></div>
+        {% endif %}
+      </section>{% endif %}
+      <div class="event-day-actions management-event-actions">
         {% if booking and allowed('admin_booking_detail') %}<a class="btn" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">Booking details</a>{% endif %}
         {% if allowed('admin_staff_timesheets') %}<a class="btn" href="{{ url_for('admin_staff_timesheets', event_key=row.event_key) }}">Staff timesheets</a>{% endif %}
         {% if booking and allowed('admin_equipment') %}<a class="btn" href="{{ url_for('admin_equipment', booking=booking.id, category=check.category_id if check else none) }}">Equipment checklist</a>{% endif %}
-        {% if booking and allowed('admin_booking_cashup') %}<a class="btn" href="{{ url_for('admin_booking_cashup', booking_id=booking.id, day=row.event_index) }}">Cash-up &amp; sharing</a>{% endif %}
+        {% if booking and allowed('admin_booking_cashup') and not row.finance %}<a class="btn" href="{{ url_for('admin_booking_cashup', booking_id=booking.id, day=row.event_index) }}">Cash-up &amp; sharing</a>{% endif %}
         {% if booking and allowed('admin_payments') %}<a class="btn" href="{{ url_for('admin_payments', booking_id=booking.id) }}">Payments</a>{% endif %}
         {% if booking and selected == today and allowed('pos_booking_extra_time') %}<a class="btn" href="{{ url_for('pos_booking_extra_time', booking_day=booking.id ~ ':' ~ row.event_index) }}">Add booking time</a>{% endif %}
         {% if event and allowed('admin_event_moodboard') %}<a class="btn" href="{{ url_for('admin_event_moodboard', event_id=event.id) }}">Event moodboard</a>{% endif %}
         {% if event and row.public %}
           {% if allowed('admin_event_waiver_print') %}<a class="btn" href="{{ url_for('admin_event_waiver_print', event_id=event.id) }}">Waiver QR &amp; print sign</a>{% endif %}
           {% if row.open and allowed('kiosk_setup') %}<a class="btn primary" href="{{ url_for('kiosk_setup', event_id=event.id) }}">Start waiver kiosk</a>{% endif %}
-          {% if row.open %}<a class="btn" href="{{ url_for('waiver_event', event_id=event.id) }}" target="_blank" rel="noopener">Open waiver</a>{% endif %}
+          {% if row.open %}<a class="btn" href="{{ url_for('waiver_event', event_id=event.id) }}" target="_blank" rel="noopener">Open waiver</a><button type="button" class="btn" data-copy-waiver="{{ url_for('waiver_event', event_id=event.id, _external=True) }}">Copy waiver link</button>{% endif %}
           {% if allowed('loyalty.check_in') %}<a class="btn" href="{{ url_for('loyalty.check_in', event_id=event.id) }}">Check in / find member</a>{% endif %}
           {% if allowed('loyalty.event_admin') %}<a class="btn" href="{{ url_for('loyalty.event_admin', event_id=event.id) }}">Loyalty visits &amp; QR</a>{% endif %}
         {% endif %}
@@ -70,7 +97,7 @@
         {% else %}<p>Create the loyalty QR from Loyalty visits &amp; QR before customers scan.</p>{% endif %}
       {% endif %}
     </article>
-    {% else %}<p>No events for this date.{% if allowed('admin_events') %} <a href="{{ url_for('admin_events') }}">Manage events</a>{% endif %}</p>{% endfor %}
+    {% else %}<p>{{ 'No events match these filters.' if q or focus or event_filter!='all' else 'No events for this date.' }}{% if allowed('admin_events') %} <a href="{{ url_for('admin_events') }}">Manage events</a>{% endif %}</p>{% endfor %}
   </div>
 </section>
 {% if allowed('connecteam_rota') %}
@@ -84,4 +111,6 @@
   <a class="btn" href="{{ url_for('connecteam_rota') }}">Open Staff rota</a>
 </section>
 {% endif %}
+<script src="{{ url_for('static', filename='event-countdown.js', v='20261226-workspace') }}" defer></script>
+<script src="{{ url_for('static', filename='management-workspace.js', v='20261226') }}" defer></script>
 {% endblock %}

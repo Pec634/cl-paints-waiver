@@ -28,7 +28,7 @@
 <section class="panel" id="product-sale-records">
   <h2>Sale records{% if month %} for {{ month }}{% endif %}</h2>
   {% if month %}<p><a href="{{ url_for('pos_product_history', product=selected) }}#product-sale-records">Show all dates</a></p>{% endif %}
-  {% if details %}<div class="product-history-table" role="region" aria-label="Sale records" tabindex="0"><table>
+  {% if details %}<div class="product-history-table" role="region" aria-label="Sale records" tabindex="0"><table data-admin-responsive-table>
     <thead><tr><th scope="col">Sold on</th><th scope="col">Product</th><th scope="col">Variation</th><th scope="col">Unit price at sale</th><th scope="col">Units</th></tr></thead>
     <tbody>{% for row in details %}<tr><td>{{ row.date.strftime('%d %b %Y, %H:%M') }}</td><td>{{ row.name }}</td>
       <td>{{ row.variation or '—' }}</td><td>&pound;{{ '%.2f'|format(row.price|float) }}</td><td>{{ row.quantity }}</td></tr>{% endfor %}</tbody>
@@ -42,7 +42,7 @@
 </section>
 <section class="panel">
   <h2>Product catalogue</h2>
-  <div class="product-history-table" role="region" aria-label="Product catalogue" tabindex="0"><table>
+  <div class="product-history-table" role="region" aria-label="Product catalogue" tabindex="0"><table data-admin-responsive-table>
     <thead><tr><th scope="col">Product</th><th scope="col">Status</th><th scope="col">Last saved prices</th><th scope="col">Total units sold</th></tr></thead>
     <tbody>{% for key, row in catalogue %}{% set product = row.product %}<tr>
       <th scope="row"><a href="{{ url_for('pos_product_history', product=key) }}#product-sales-chart">{{ row.name }}</a></th>

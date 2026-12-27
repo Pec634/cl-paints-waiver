@@ -38,6 +38,22 @@ class CommunicationsTest(unittest.TestCase):
         self.assertIn(b'Recorded update',page.data)
         self.assertNotIn(b'Recorded update',self.fixture.admin.get('/admin/communications/history?state=failed').data)
         self.assertEqual(self.fixture.admin.get('/admin/communications/history?source=campaigns').status_code,200)
+    def test_history_fragment_keeps_separated_records_and_details(self):
+        Notice=main.notification_models[1]
+        main.db.session.add_all([
+            Notice(email='sample@example.test',kind='booking',reference='SAMPLE-ACCEPTED',details='Recorded accepted update',email_sent=True),
+            Notice(email='sample@example.test',kind='reward',reference='SAMPLE-FAILED',details='Recorded failed update',email_sent=False)])
+        main.db.session.commit()
+        fragment=self.fixture.admin.get('/admin/communications/history',headers={'X-Email-History-Results':'1'})
+        self.assertEqual(fragment.status_code,200)
+        self.assertEqual(fragment.data.count(b'class="client-record admin-email-card"'),2)
+        self.assertIn(b'data-email-tone="info"',fragment.data)
+        self.assertIn(b'data-email-tone="danger"',fragment.data)
+        self.assertEqual(fragment.data.count(b'<summary>View recorded details</summary>'),2)
+        self.assertIn(b'Recorded accepted update',fragment.data)
+        self.assertIn(b'Recorded failed update',fragment.data)
+        self.assertTrue(fragment.cache_control.no_store)
+
     @unittest.skipUnless(browsers.EDGE.is_file(),'Microsoft Edge is not installed')
     def test_hub_mobile_sections(self):
         page=self.fixture.admin.get('/admin/communications/messages')

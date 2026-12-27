@@ -42,7 +42,7 @@
             </select></label>
             <label>Evidence reference <input name="reference" value="{{ fields.reference }}" maxlength="120" required></label>
             <label>Description <input name="description" value="{{ fields.description }}" maxlength="300" required></label>
-            <button type="submit" class="btn primary">Save record</button>
+            <button data-admin-sticky-save type="submit" class="btn primary">Save record</button>
         </form>
         {% endif %}
         {% if recent %}

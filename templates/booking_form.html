@@ -5,7 +5,7 @@
 {% endblock %}
 
 {% block body %}
-<main class="booking-public" id="portal-main" tabindex="-1">
+<main class="booking-public" id="portal-main" tabindex="-1"{% if admin_edit %} data-admin-edit-layout{% endif %}>
 {% if not admin_edit %}{% with notice_booking=editing_booking %}{% include '_booking_unconfirmed_notice.html' %}{% endwith %}{% endif %}
 {% if on_behalf %}<p class="client-booking-banner"><a href="{{ url_for('admin_bookings') }}">Back to admin bookings</a> · <strong>Admin: book on behalf of a client</strong>. The client will review and sign in their portal. You are entering details, not signing their agreement.</p>{% endif %}
 {% if kiosk_item %}<a class="btn" href="{{ url_for('kiosk_menu') }}">Back to kiosk forms</a>{% endif %}
@@ -439,7 +439,7 @@
 
             <p class="booking-payment-note">This form records your preferred payment arrangement only. It does not take payment or confirm a booking. CL Paints will calculate travel costs and contact you to confirm availability, final costs and payment.</p>
             {% endif %}
-            <button class="btn primary booking-submit" type="submit">{{ 'Save changes' if admin_edit else 'Save changes for CL Paints to review' if editing_booking else 'Create booking and request client signature' if on_behalf else 'Send booking request' }}</button>
+            <button class="btn primary booking-submit" type="submit"{% if admin_edit %} data-admin-sticky-save{% endif %}>{{ 'Save changes' if admin_edit else 'Save changes for CL Paints to review' if editing_booking else 'Create booking and request client signature' if on_behalf else 'Send booking request' }}</button>
         </section>
     </form>
     <dialog id="bookingReviewDialog" class="booking-review-dialog" aria-labelledby="bookingReviewTitle"><h2 id="bookingReviewTitle">{{ 'Review booking changes' if admin_edit else 'Review your booking request' }}</h2><p>{{ 'Check the updated details below before saving them for the client to acknowledge.' if admin_edit else 'Check the details below. Sending this request does not confirm availability or take payment.' }}</p><div id="bookingReviewContent"></div><div class="nav"><button class="btn" type="button" id="bookingReviewEdit">Back to editing</button><button class="btn primary" type="button" id="bookingReviewSend">{{ 'Save changes' if admin_edit else 'Confirm and send request' }}</button></div></dialog>

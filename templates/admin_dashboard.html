@@ -4,6 +4,7 @@
 <div class="admin">
     {% include '_admin_sidebar.html' %}
     <main id="portal-main" tabindex="-1" class="dashboard-main">
+        <link rel="stylesheet" href="{{ url_for('static', filename='management-workspace.css', v='20261226') }}">
         <header class="top"><div><small>CL PAINTS MANAGEMENT SYSTEM</small><h1>Dashboard</h1><p>Your daily overview, with the next steps ready to hand.</p></div><div class="dashboard-date"><span id="dashboardDate">{{ today.strftime('%A, %d %B %Y') }}</span><time id="dashboardClock" aria-label="Current UK time"></time></div></header>
         {% if passkeys_enabled and not owner_has_passkey %}<section class="panel admin-biometric-setup" aria-label="Biometric sign-in setup"><h2>Fingerprint / Face ID sign-in</h2><p>Set up biometric sign-in for your admin account on this device.</p><a class="btn primary" href="{{ passkey_management_url('owner') }}">Set up biometric sign-in</a></section>{% endif %}
         {% include '_dashboard_cash_warning.html' %}
@@ -38,15 +39,16 @@
             </div>
             {% endif %}<a href="{{ url_for('event_day_dashboard') }}"><strong>Today's events</strong><span>Check-in, waiver kiosk and loyalty tools</span></a><a href="{{ url_for('admin_reports', view='targets') }}"><strong>Company targets</strong><span>Financial-year progress and comparisons</span></a></nav>
         <div class="dashboard-grid dashboard-priority dashboard-work-row">
-            {% set actions = (dashboard_actions + admin_next_steps|default([]))|sort(attribute='priority')|sort(attribute='due') %}
-            <section class="panel dashboard-scroll-panel" tabindex="0" aria-labelledby="dashboard-attention-title">
+            {% set actions = (dashboard_actions + admin_next_steps|default([]))|sort(attribute='due')|sort(attribute='priority') %}
+            <section class="panel dashboard-scroll-panel dashboard-attention-panel" tabindex="0" aria-labelledby="dashboard-attention-title">
                 <div class="panel-heading"><h2 id="dashboard-attention-title">Needs attention</h2><span class="dashboard-count">{{ dashboard_action_total + admin_next_steps|default([])|length }}</span></div>
                 {% for item in actions[:15] %}
-                <a class="dashboard-item" href="{{ item.link }}"><div><h3>{{ item.label }}</h3><p>{{ item.detail }}</p></div><time datetime="{{ item.due.isoformat() }}">{{ item.due.strftime('%d %b') }}</time></a>
+                {% set tone = 'danger' if item.priority == 0 else 'warning' if item.priority <= 2 else 'neutral' %}
+                <a class="dashboard-item dashboard-action-item" data-tone="{{ tone }}" href="{{ item.link }}"><div><h3>{{ item.label }}</h3><p>{{ item.detail }}</p></div><div class="dashboard-action-meta"><span class="workspace-badge" data-tone="{{ tone }}">{{ 'Urgent' if tone == 'danger' else 'Action needed' if tone == 'warning' else 'To review' }}</span><time datetime="{{ item.due.isoformat() }}">{{ item.due.strftime('%d %b') }}</time></div></a>
                 {% else %}<p>No outstanding actions today.</p>{% endfor %}
                 {% if dashboard_action_total + admin_next_steps|default([])|length > 15 %}<p>Showing the first 15 actions. <a href="{{ url_for('admin_bookings', filter='review') }}">Booking reviews</a> &middot; <a href="{{ url_for('communications_messages') }}">Communications</a> &middot; <a href="{{ url_for('payments_overview', filter='follow_up') }}">Payment follow-up</a></p>{% endif %}
             </section>
-            <section class="panel dashboard-upcoming dashboard-scroll-panel" tabindex="0" aria-labelledby="dashboard-events-title">
+            <section class="panel dashboard-upcoming dashboard-scroll-panel dashboard-event-panel" tabindex="0" aria-labelledby="dashboard-events-title">
                 <div class="panel-heading"><h2 id="dashboard-events-title">Upcoming events</h2><a class="btn" href="{{ url_for('admin_calendar') }}">Open calendar</a></div>
                 {% for item in upcoming_bookings %}
                 {% set checklist = preparation_checklists.get(item.booking.id) %}
@@ -56,15 +58,39 @@
                         <div class="dashboard-booking-heading"><h3>{{ item.booking.first_name }} {{ item.booking.last_name }}</h3><time class="dashboard-tag dashboard-countdown" {% if item.starts %}datetime="{{ item.starts.isoformat() }}"{% endif %} data-event-countdown="{{ item.starts.isoformat() if item.starts else '' }}">{{ 'Today' if item.days_until == 0 else 'In 1 day' if item.days_until == 1 else 'In ' ~ item.days_until ~ ' days' }}</time></div>
                         <p>{{ item.event.event_type }} &middot; {{ item.event.start_time }}&ndash;{{ item.event.finish_time }}</p>
                         <p>{{ item.event.event_address or 'Venue details missing' }}</p>
-                        {% if item.days_until < 7 %}
-                        {% if not checklist %}<p>Checklist unpublished</p>{% elif checklist.completed|length < checklist['items']|length %}<p>Checklist incomplete</p>{% endif %}
-                        {% endif %}
+                        {% if checklist and checklist.completed|length >= checklist['items']|length %}<p><span class="workspace-badge" data-tone="success">Checklist complete</span></p>
+                        {% elif item.days_until < 7 %}<p><span class="workspace-badge" data-tone="warning">{{ 'Checklist unpublished' if not checklist else 'Checklist incomplete' }}</span></p>
+                        {% else %}<p><span class="workspace-badge" data-tone="neutral">{{ 'Checklist not published' if not checklist else 'Checklist in progress' }}</span></p>{% endif %}
                     </div>
-                </a>
+                </a><div class="management-dashboard-link"><a href="{{ url_for('event_day_dashboard', date=item.date.isoformat(), focus=item.event_key) }}">Open event workspace →</a></div>
                 {% else %}<p>No upcoming confirmed events.</p>{% endfor %}
             </section>
         </div>
         {% include '_daily_operations.html' %}
+        {% if not staff_portal and document_reviews is defined %}
+        <section class="panel" id="document-reviews">
+          <details {% if document_reviews['items'] %}open{% endif %}><summary><strong>Document review dates</strong> <span class="dashboard-tag">{{ document_reviews['items']|length }} tracked</span></summary>
+            <p>Track the next review or expiry of existing policies, risk assessments and insurance. No documents or dates are assumed. Due dates appear in Needs attention within 30 days.</p>
+            {% if document_reviews.error %}<p role="alert">Review dates could not be read. Your saved data has not been changed.</p>
+            {% else %}
+              {% for record in document_reviews['items'] %}
+              <form class="management-review-row" method="post" action="{{ url_for('admin_document_reviews') }}">
+                <input type="hidden" name="csrf_token" value="{{ review_csrf }}"><input type="hidden" name="version" value="{{ document_reviews.version }}"><input type="hidden" name="id" value="{{ record.id }}">
+                <label>Document<input name="title" value="{{ record.title }}" maxlength="120" required></label>
+                <label>Review / expiry date<input name="due" type="date" value="{{ record.due.isoformat() }}" required></label>
+                <span class="management-status" data-tone="{{ 'warning' if record.status!='Scheduled' else 'success' }}">{{ record.status }}</span>
+                <button class="btn" type="submit" name="action" value="save">Save</button><button class="btn" type="submit" name="action" value="remove" formnovalidate>Remove</button>
+              </form>
+              {% else %}<p class="muted">No document dates added yet.</p>{% endfor %}
+              <form class="management-filter" method="post" action="{{ url_for('admin_document_reviews') }}">
+                <input type="hidden" name="csrf_token" value="{{ review_csrf }}"><input type="hidden" name="version" value="{{ document_reviews.version }}">
+                <label>Document name<input name="title" maxlength="120" placeholder="e.g. Public liability insurance" required></label>
+                <label>Review / expiry date<input name="due" type="date" required></label><button type="submit" name="action" value="save" class="btn primary">Add date</button>
+              </form>
+            {% endif %}
+          </details>
+        </section>
+        {% endif %}
         <div class="dashboard-grid dashboard-tools-row">
             <section class="panel dashboard-upcoming dashboard-tools-panel"><details class="dashboard-tools-folder"><summary>Business tools</summary><div class="dashboard-tools">
                 <a class="dashboard-tool" href="{{ url_for('admin_calendar') }}"><strong>Availability calendar</strong><span>Check bookings, overlaps and unavailable time.</span></a>

@@ -18,9 +18,10 @@
     {% if management_page %}
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-workspace.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-navigation.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='admin-polish.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin-polish.css', v='20261227-gradient') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='editor-workspace.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-mobile.css', v='compact-1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin-layout.css', v='20261227-gradient') }}">
     <script src="{{ url_for('static', filename='editor-embed.js') }}"></script>
     {% endif %}
     {% if participant_photos_page %}<link rel="stylesheet" href="{{ url_for('static', filename='participant-photos.css') }}">{% endif %}
@@ -39,10 +40,12 @@
     <script src="{{ url_for('static', filename='portal-organisation.js') }}" defer></script>
     {% if management_page %}
     <script src="{{ url_for('static', filename='admin-mobile.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='admin-workspace.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='admin-status.js', v='20261226') }}" defer></script>
+    <script src="{{ url_for('static', filename='admin-workspace.js', v='20261226-layout') }}" defer></script>
     <script src="{{ url_for('static', filename='admin-usability.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='admin-navigation.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='admin-navigation.js', v='20261226-layout') }}" defer></script>
     <script src="{{ url_for('static', filename='admin-polish.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='admin-layout.js', v='20261226-email') }}" defer></script>
     {% endif %}
     {% if participant_photos_page %}<script src="{{ url_for('static', filename='participant-photos.js') }}" defer></script>{% endif %}
     {% endif %}

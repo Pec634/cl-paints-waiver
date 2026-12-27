@@ -100,14 +100,7 @@ def register(app,db,models,Sale,Waiver,access,ledger,BookingCashup=None):
         return [dict(name=event.name, event_id=event.id, ledger=ledger.summary(day, trading_event_id=event.id))
                 for event in events if public_event(event)]
 
-    @app.get('/admin/pos/event-summary/quick')
-    @access.required
-    def pos_quick_event_summary():
-        access.require_manager()
-        event_id = request.args.get('event_id', type=int)
-        if not event_id or not 1 <= event_id <= 2_147_483_647:
-            abort(400)
-        event = db.get_or_404(ledger.Event, event_id)
+    def quick_event_summary(event):
         if not event.event_date:
             abort(400)
         day = event.event_date
@@ -152,11 +145,24 @@ def register(app,db,models,Sale,Waiver,access,ledger,BookingCashup=None):
                     else:
                         cash['status']='Transactions changed since cash-up; review again'
         cash.setdefault('url',url_for('pos_reconcile',date=day.isoformat()))
-        response=jsonify(event_id=event.id,name=event.name,date=day.strftime('%d/%m/%Y'),painted=count,
+        return dict(event_id=event.id,name=event.name,date=day.strftime('%d/%m/%Y'),painted=count,
             gross=summary['gross'],net=summary['net'],refunds=summary['refunds'],
             cash_net=f"{Decimal(summary['cash_sales'])-Decimal(summary['cash_refunds']):.2f}",
             card_net=f"{Decimal(summary['card_sales'])-Decimal(summary['card_refunds']):.2f}",
             unresolved=unresolved,cashup=cash)
+
+
+    app.extensions['pos_quick_event_summary'] = quick_event_summary
+
+    @app.get('/admin/pos/event-summary/quick')
+    @access.required
+    def pos_quick_event_summary():
+        access.require_manager()
+        event_id = request.args.get('event_id', type=int)
+        if not event_id or not 1 <= event_id <= 2_147_483_647:
+            abort(400)
+        event = db.get_or_404(ledger.Event, event_id)
+        response=jsonify(**quick_event_summary(event))
         response.cache_control.no_store=True
         return response
 

@@ -103,8 +103,14 @@
   window.addEventListener('hashchange', revealAnchor);
   main.querySelectorAll('.dashboard-tag, .status-badge').forEach(badge => {
     const text = badge.textContent.trim();
+    // Preserve explicit server-assigned tones and live countdown colours.
+    if (!main.matches('.pos-main') && (badge.hasAttribute('data-tone') || badge.matches('[data-event-countdown],[data-workspace-start],[data-time-tone]'))) return;
     badge.classList.add('workspace-badge');
-    badge.dataset.tone = /Accepted|Open|Paid|Valid|Completed/.test(text) ? 'success' : /Declined|Cancelled|Overdue/.test(text) ? 'danger' : /review|pending|expiring|due/i.test(text) ? 'warning' : 'neutral';
+    if (!main.matches('.pos-main') && window.CLAdminStatusTone) {
+      badge.dataset.tone = window.CLAdminStatusTone(text);
+    } else {
+      badge.dataset.tone = /Accepted|Open|Paid|Valid|Completed/.test(text) ? 'success' : /Declined|Cancelled|Overdue/.test(text) ? 'danger' : /review|pending|expiring|due/i.test(text) ? 'warning' : 'neutral';
+    }
   });
   main.querySelectorAll('.waiver-table').forEach(table => {
     table.classList.add('workspace-card-table');

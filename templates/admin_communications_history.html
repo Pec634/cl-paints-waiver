@@ -4,7 +4,7 @@
 {% include '_communications_nav.html' %}
 <section class="panel">
     <h2>Email history</h2>
-    <form method="get" action="{{ url_for('communications_history') }}" class="client-form" data-email-history-search>
+    <form method="get" action="{{ url_for('communications_history') }}" class="client-form" data-admin-filter data-email-history-search>
         <div class="booking-fields">
             <label>Recipient email
                 <input type="search" name="recipient" value="{{ filters.recipient }}" maxlength="320"

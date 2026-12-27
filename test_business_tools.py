@@ -288,7 +288,7 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertRegex(calendar, rf'(?s)class="availability-day(?: outside)? past">\s*<time[^>]+datetime="{yesterday.isoformat()}"')
         dashboard = self.admin.get('/admin/dashboard').get_data(as_text=True)
         for label in ('Today', 'In 1 day', 'In 7 days'):
-            self.assertIn(f'class="dashboard-tag dashboard-countdown">{label}</span>', dashboard)
+            self.assertRegex(dashboard,rf'<time class="dashboard-tag dashboard-countdown"[^>]*>{label}</time>')
         self.assertEqual(dashboard.count('class="dashboard-tag dashboard-countdown"'), 3)
         self.assertIn('href="/admin/bookings?filter=upcoming"><span>Upcoming confirmed bookings</span><strong>1</strong>', dashboard)
         self.assertIn('href="/admin/bookings?filter=confirmed"><small>2 confirmed in total</small>', dashboard)

@@ -81,7 +81,7 @@
         <section class="panel" aria-labelledby="income-payment-breakdown-heading">
             <h2 id="income-payment-breakdown-heading">Payment breakdown</h2>
             <div class="admin-table-scroll" role="region" tabindex="0" aria-labelledby="income-payment-breakdown-heading">
-                <table>
+                <table data-admin-responsive-table>
                     <thead><tr><th scope="col">Method</th><th scope="col">Received</th><th scope="col">Refunds</th><th scope="col">Net</th></tr></thead>
                     <tbody>
                     {% for method, amounts in payment_breakdown.items() %}
@@ -113,7 +113,7 @@
             </div>
             {% if rows %}
             <div class="admin-table-scroll" role="region" tabindex="0" aria-label="Income transactions table">
-                <table>
+                <table data-admin-responsive-table>
                     <thead>
                         <tr>
                             <th scope="col">Date</th>

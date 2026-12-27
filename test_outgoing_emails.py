@@ -65,6 +65,26 @@ class OutgoingEmailsTest(unittest.TestCase):
         self.assertEqual(self.admin.get(path + '?from=invalid').status_code, 400)
         self.assertEqual(self.admin.get(path + '?from=2026-11-10&to=2026-11-01').status_code, 400)
 
+    def test_separate_cards_group_by_uk_date_without_changing_status(self):
+        for index, (stamp, status) in enumerate([
+            (datetime(2026, 7, 1, 23, 30), 'accepted'),
+            (datetime(2026, 7, 2, 12, 0), 'pending'),
+            (datetime(2026, 7, 1, 18, 0), 'failed')]):
+            main.db.session.add(main.OutgoingEmail(recipient='sample@example.test', sender='info@example.test',
+                subject=f'Sample email {index}', body_text=f'Sample body {index}', kind='booking',
+                trigger='automatic', status=status, created_at=stamp))
+        main.db.session.commit()
+        page = self.admin.get('/admin/communications/outgoing-emails')
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.data.count(b'class="client-record admin-email-card"'), 3)
+        self.assertEqual(page.data.count(b'class="admin-email-day"'), 2)
+        self.assertIn(b'>02/07/2026</h3>', page.data)
+        self.assertIn(b'>01/07/2026</h3>', page.data)
+        for tone in (b'info', b'warning', b'danger'):
+            self.assertIn(b'data-email-tone="'+tone+b'"', page.data)
+        self.assertEqual(page.data.count(b'<summary>View email message</summary>'), 3)
+        self.assertEqual(main.OutgoingEmail.query.count(), 3)
+
     def test_failure_missing_configuration_and_security_redaction(self):
         with patch.object(main, 'RESEND_API_KEY', 'test-key'), patch.object(main.resend.Emails, 'send', side_effect=RuntimeError('Provider refused')):
             self.assertFalse(send_email('client@example.com', 'Failed booking', 'Not sent'))

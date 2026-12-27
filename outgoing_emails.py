@@ -143,6 +143,11 @@ def register(app, db, Model, admin_required):
         if len(term) > 200 or state not in ('all', 'accepted', 'failed', 'pending') or kind not in ('all', *KINDS) or trigger not in ('all', 'admin', 'automatic', 'historical'):
             abort(400)
         records = Model.query
+        email_id = request.args.get('email_id',type=int)
+        if 'email_id' in request.args:
+            if not email_id or not 1 <= email_id <= 2147483647:
+                abort(400)
+            records = records.filter(Model.id == email_id)
         if term:
             match = '%' + term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
             records = records.filter(or_(*[column.ilike(match, escape='\\') for column in

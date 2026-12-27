@@ -1,1 +1,11 @@
-{% extends 'rewards/base.html' %}{% block content %}{% include '_communications_nav.html' %}<h2>Email delivery history</h2><a class="btn" href="{{ url_for('communications_history') }}">Search all email history &amp; campaign deliveries</a><p>Latest 100 booking and reward notifications. â€œAccepted for sendingâ€ means Resend accepted the request; check Resend for delivered, bounced or spam outcomes.</p>{% for notice in notices %}<article class="panel"><strong>{{ notice.email }} Â· {{ notice.reference }}</strong><p>{{ notice.created_at.strftime('%d/%m/%Y %H:%M') }} Â· {{ 'Accepted for sending' if notice.email_sent else 'Sending failed' }}</p><p class="client-message">{{ notice.details }}</p></article>{% else %}<p>No notification attempts yet.</p>{% endfor %}{% endblock %}
+{% extends 'rewards/base.html' %}{% block content %}{% include '_communications_nav.html' %}
+<h2>Email delivery history</h2><a class="btn" href="{{ url_for('communications_history') }}">Search all email history &amp; campaign deliveries</a>
+<p>Latest 100 booking and reward notifications. “Accepted for sending” means Resend accepted the request; check Resend for delivered, bounced or spam outcomes.</p>
+<div class="admin-email-list" aria-label="Email delivery records">
+{% for notice in notices %}{% set tone = 'info' if notice.email_sent else 'danger' %}
+<article class="panel admin-email-card" data-email-tone="{{ tone }}">
+<header class="admin-email-card-head"><div><p class="admin-email-type">{{ notice.kind|replace('_',' ')|capitalize }}</p><h3>{{ notice.reference }}</h3></div><span class="workspace-badge" data-tone="{{ tone }}">{{ 'Accepted for sending' if notice.email_sent else 'Sending failed' }}</span></header>
+<dl class="admin-email-meta"><dt>Recipient</dt><dd>{{ notice.email }}</dd><dt>Date &amp; time</dt><dd>{{ notice.created_at|booking_history_time }}</dd></dl>
+<details class="admin-email-disclosure"><summary>View recorded details</summary><p class="client-message admin-email-body">{{ notice.details }}</p></details>
+</article>{% else %}<p>No notification attempts yet.</p>{% endfor %}
+</div>{% endblock %}

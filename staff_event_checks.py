@@ -363,6 +363,50 @@ def register(app, db, models, staff_models, equipment_models, settings, send, ad
 
     app.extensions['clock_staff_checks'] = checks_for_staff
 
+    def workspace_readiness(event_keys=None, through=None, include_checks=True):
+        # Read only: never stage, enable, retry or send a reminder from a dashboard.
+        events = all_events()
+        assigned = db.session.query(Assignment, Staff).join(Staff, Staff.id == Assignment.staff_id).filter(
+            Assignment.enabled.is_(True), Staff.active.is_(True))
+        if event_keys is not None:
+            if not event_keys:
+                return {}
+            assigned=assigned.filter(Assignment.event_key.in_(event_keys))
+        if through is not None:
+            assigned=assigned.filter(Assignment.event_date>=app.extensions['staff_clock_local'](now()).date(),
+                                     Assignment.event_date<=through)
+        assignments=assigned.order_by(Staff.name,Assignment.id).all()
+        rows={}
+        current_ids={}
+        for assignment,staff in assignments:
+            event=events.get(assignment.event_key)
+            # An obsolete assignment must never be reported as current staff cover.
+            if not event or not event['can_clock'] or event['date']!=assignment.event_date or (event['venue'] or '')!=assignment.venue:
+                continue
+            row=rows.setdefault(assignment.event_key,dict(staff=[],checks=[]))
+            row['staff'].append(dict(name=staff.name,start=assignment.planned_start.strftime('%H:%M') if assignment.planned_start else None,
+                                    finish=assignment.planned_finish.strftime('%H:%M') if assignment.planned_finish else None))
+            if event.get('starts'):
+                current_ids[assignment.id]=(assignment.event_key,staff.name,start_of(event),staff.id)
+        if current_ids and include_checks:
+            checks=db.session.query(Run,Rule).join(Rule,Rule.id==Run.rule_id).filter(
+                Run.assignment_id.in_(current_ids),Run.revision==Rule.revision,Rule.archived.is_(False),
+                Run.status.in_(('Accepted','Queued','Failed','Bad portal link'))).order_by(Run.due_at,Run.id)
+            for run,rule in checks:
+                key,name,starts,staff_id=current_ids[run.assignment_id]
+                if run.starts_at!=starts or not allowed_staff(rule,staff_id):
+                    continue
+                label='Ready' if run.response=='Ready' else 'Issue reported' if run.response=='Issue' else (
+                    'Delivery needs review' if run.status in ('Failed','Bad portal link') else 'Awaiting response' if run.status=='Accepted' else 'Queued')
+                rows[key]['checks'].append(dict(name=name,rule=rule.title,status=label,due=run.due_at,starts=starts,
+                                                event_date=events[key]['date'],needs_attention=(
+                                                run.response=='Issue' or (not run.response and run.due_at<=now()
+                                                and run.status in ('Accepted','Failed','Bad portal link')))))
+        return rows
+
+    app.extensions['event_workspace_readiness'] = workspace_readiness
+
+
     @app.route('/staff/event-checks/<int:run_id>', methods=['GET', 'POST'])
     def staff_event_check(run_id):
         staff = app.extensions['current_clock_staff'](optional=True)

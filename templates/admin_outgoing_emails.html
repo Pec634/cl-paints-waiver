@@ -29,12 +29,29 @@
 <button class="btn primary">Search emails</button><a class="btn" href="{{ url_for('communications_outgoing') }}">Clear filters</a>
 </form>
 <p>{{ pagination.total }} matching email{{ '' if pagination.total==1 else 's' }}. Full email copies are recorded from this update onward. <a href="{{ url_for('communications_history') }}">Search earlier notification and campaign records</a>.</p>
-{% for item in pagination.items %}<article class="client-record">
-<h3>{{ item.subject }}</h3><p><strong>To:</strong> {{ item.recipient }}<br><strong>From:</strong> {{ item.sender }}</p>
-<p>{{ item.created_at|booking_history_time }} &middot; {{ kinds.get(item.kind,'Other emails') }} &middot; {{ 'Imported history (trigger unknown)' if item.trigger=='historical' else 'Admin action' if item.trigger=='admin' else 'Client action / automation' }} &middot; <strong>{{ 'Accepted for sending' if item.status=='accepted' else 'Failed / not sent' if item.status=='failed' else 'Sending / outcome not recorded' }}</strong></p>
-{% if item.provider_id %}<p>Provider reference: {{ item.provider_id }}</p>{% endif %}
-{% if item.failure %}<p>Sending error: {{ item.failure }}</p>{% endif %}
-<details><summary>View email message</summary>{% if item.trigger=='historical' %}<p>Imported from Resend. Attachments are not downloaded.</p>{% endif %}<p class="client-message" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ item.body_text }}</p>{% if item.attachments!='[]' %}<p>Attachments: {{ item.attachments }}</p>{% endif %}</details>
-</article>{% else %}<p>No outgoing emails match these filters.</p>{% endfor %}
+<div class="admin-email-list" aria-label="Outgoing email records">
+{% set group = namespace(day=None) %}
+{% for item in pagination.items %}
+{% set local_time = item.created_at|booking_history_time %}
+{% set local_day = local_time.split(' ')[0] %}
+{% if group.day != local_day %}<h3 class="admin-email-day">{{ local_day }}</h3>{% set group.day = local_day %}{% endif %}
+{% set tone = 'info' if item.status=='accepted' else 'danger' if item.status=='failed' else 'warning' %}
+<article class="client-record admin-email-card" data-email-tone="{{ tone }}">
+  <header class="admin-email-card-head">
+    <div><p class="admin-email-type">{{ kinds.get(item.kind,'Other emails') }}</p><h3>{{ item.subject }}</h3></div>
+    <span class="workspace-badge" data-tone="{{ tone }}">{{ 'Accepted for sending' if item.status=='accepted' else 'Failed / not sent' if item.status=='failed' else 'Sending / outcome not recorded' }}</span>
+  </header>
+  <dl class="admin-email-meta">
+    <dt>To</dt><dd>{{ item.recipient }}</dd>
+    <dt>From</dt><dd>{{ item.sender }}</dd>
+    <dt>Date &amp; time</dt><dd><time datetime="{{ item.created_at.isoformat() }}Z">{{ local_time }}</time></dd>
+    <dt>Trigger</dt><dd>{{ 'Imported history (trigger unknown)' if item.trigger=='historical' else 'Admin action' if item.trigger=='admin' else 'Client action / automation' }}</dd>
+  </dl>
+  {% if item.failure %}<p class="admin-email-failure"><strong>Sending error:</strong> {{ item.failure }}</p>{% endif %}
+  <details class="admin-email-disclosure"><summary>View email message</summary>{% if item.trigger=='historical' %}<p>Imported from Resend. Attachments are not downloaded.</p>{% endif %}<p class="client-message admin-email-body">{{ item.body_text }}</p>{% if item.attachments!='[]' %}<p>Attachments: {{ item.attachments }}</p>{% endif %}</details>
+  {% if item.provider_id %}<details class="admin-email-disclosure"><summary>Delivery reference</summary><p>Provider reference: {{ item.provider_id }}</p></details>{% endif %}
+</article>
+{% else %}<p>No outgoing emails match these filters.</p>{% endfor %}
+</div>
 {% if pagination.pages>1 %}<nav class="client-action-row" aria-label="Outgoing email pages">{% if pagination.has_prev %}<a href="{{ url_for('communications_outgoing',page=pagination.prev_num,**filters) }}">Previous</a>{% endif %}<span>Page {{ pagination.page }} of {{ pagination.pages }}</span>{% if pagination.has_next %}<a href="{{ url_for('communications_outgoing',page=pagination.next_num,**filters) }}">Next</a>{% endif %}</nav>{% endif %}
 </section>{% endblock %}

@@ -1,0 +1,242 @@
+/* Shared visual components for management screens. Existing POS, public
+   portal, runtime payment rules, print formats and editor canvases are unchanged. */
+.admin .admin-record-fold > summary,
+.admin .admin-filter-fold > summary,
+.admin .dashboard-daily-fold > summary {
+  min-height: 44px;
+  cursor: pointer;
+  padding: 10px 12px;
+  font-weight: 750;
+  line-height: 1.35;
+}
+.admin .admin-record-fold > summary { margin: -4px -4px 0; }
+.admin .admin-record-fold[open] > summary { border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+.admin .admin-filter-fold {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f7f9fc;
+  padding: 0 12px 0;
+  margin: 10px 0 12px;
+  min-width: 0;
+}
+.admin .admin-filter-fold[open] { padding-bottom: 12px; }
+.admin .admin-filter-fold > summary .workspace-badge { margin-left: 7px; }
+.admin .admin-filter-fold > form { margin: 6px 0; }
+.admin .admin-filter-fold > form label { min-width: 0; }
+.admin .admin-filter-fold > form :is(input,select) { max-width: 100%; box-sizing: border-box; }
+.admin .admin-layout-ready :is(.booking-admin-error,[role=alert].booking-error,.admin-field-error) {
+  color: #9c1839;
+}
+.admin .admin-layout-ready .admin-field-error {
+  display: block; font-size: .84rem; margin: 4px 0 8px; font-weight: 650;
+}
+.admin .admin-layout-ready :is(input,textarea,select)[aria-invalid=true] {
+  border-color: #bf2851; outline: 1px solid #bf2851;
+}
+.admin .dashboard-action-item { border-left: 3px solid #9da7b8; padding-left: 10px; }
+.admin .dashboard-action-item[data-tone=danger] { border-left-color: #df4b72; }
+.admin .dashboard-action-item[data-tone=warning] { border-left-color: #dfac57; }
+.admin .dashboard-action-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.admin .dashboard-action-meta time { white-space: nowrap; font-size: .82rem; }
+.admin .dashboard-daily-fold {
+  border: 1px solid var(--border); border-radius: 10px; margin: 8px 0;
+  padding: 0 10px; min-width: 0;
+}
+.admin .dashboard-daily-fold > summary { padding: 10px 0; }
+.admin .dashboard-daily-fold[open] { padding-bottom: 8px; }
+.admin .dashboard-daily-fold > summary .workspace-badge { margin: 4px 0 0 6px; }
+.admin .dashboard-daily-fold p { margin: 6px 0; line-height: 1.4; }
+@media screen and (max-width: 600px) {
+  .admin .admin-layout-ready:not(.dashboard-main) > :is(.top,.workspace-heading,.admin-clients-heading) {
+    padding: 10px 12px; gap: 8px; margin-bottom: 12px;
+  }
+  .admin .admin-layout-ready > :is(.top,.workspace-heading,.admin-clients-heading) :is(h1,p) { overflow-wrap: anywhere; }
+  .admin .admin-layout-ready :is(.client-action-row,.booking-card-actions,.workspace-pagination) { gap: 7px; }
+  .admin .admin-filter-fold { padding-inline: 9px; }
+  .admin .admin-filter-fold > form { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .admin .admin-filter-fold > form :is(label,input,select) { width: 100%; min-width: 0; }
+  .admin .admin-filter-fold > form :is(button,.btn) { min-height: 44px; }
+  .admin .admin-layout-ready [data-admin-sticky-save] {
+    position: sticky; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 8;
+    margin-top: 10px; min-height: 44px; box-shadow: 0 3px 12px #15203b30;
+  }
+  .admin .admin-layout-ready div[data-admin-sticky-save] {
+    background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 7px;
+  }
+  .admin .admin-layout-ready button[data-admin-sticky-save] { width: 100%; }
+  .admin .admin-responsive-table, .admin .admin-responsive-table :is(tbody,tfoot,tr,td,th) {
+    display: block; width: 100%; min-width: 0; max-width: none; white-space: normal; box-sizing: border-box;
+  }
+  .admin .admin-responsive-table thead {
+    position: absolute; clip: rect(0 0 0 0); clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap;
+  }
+  .admin .admin-responsive-table :is(tbody,tfoot)>tr {
+    background: white; border: 1px solid var(--border); border-radius: 10px; margin: 8px 0; padding: 8px 10px;
+  }
+  .admin .admin-responsive-table :is(td,th)[data-column-label] {
+    padding: 5px 0; border: 0; overflow-wrap: anywhere; text-align: left;
+  }
+  /* A cell can contain several linked or line-broken values: use a label
+     above the intact cell flow, never split its contents into separate columns. */
+  .admin .admin-responsive-table :is(td,th)[data-column-label] { display: block; }
+  .admin .admin-responsive-table :is(td,th)[data-column-label]::before {
+    display: block; content: attr(data-column-label); color: var(--muted); font-size: .72rem; font-weight: 700; margin-bottom: 3px;
+  }
+  .admin .admin-responsive-table tfoot>tr { border-top: 2px solid #536b91; }
+  .admin .workspace-card-table :is(tr,td) { padding: 7px; }
+  .admin .workspace-card-table td::before { margin-bottom: 2px; }
+
+  /* The three working sections share the management palette. */
+  .admin .dashboard-main :is(.dashboard-attention-panel,.dashboard-event-panel,.dashboard-daily-panel) {
+    padding: 12px; background: var(--workspace-tile,#fff);
+    color: var(--workspace-ink,#282235); border: 1px solid var(--workspace-edge,#e4dce8);
+    box-shadow: 0 4px 12px #341e4910; border-radius: 12px; max-height: none;
+  }
+  .admin .dashboard-main :is(.dashboard-attention-panel,.dashboard-event-panel,.dashboard-daily-panel) :is(h2,h3,strong) {
+    color: var(--workspace-ink,#282235);
+  }
+  .admin .dashboard-main :is(.dashboard-attention-panel,.dashboard-event-panel,.dashboard-daily-panel) :is(p,time,small) {
+    color: var(--workspace-muted,#5c5266);
+  }
+  .admin .dashboard-main :is(.dashboard-attention-panel,.dashboard-event-panel) .panel-heading {
+    margin-bottom: 6px; padding-bottom: 6px; gap: 6px;
+    border-bottom: 1px solid var(--workspace-edge,#e4dce8);
+  }
+  .admin .dashboard-main :is(.dashboard-attention-panel,.dashboard-event-panel) .panel-heading h2 { font-size: 1rem; }
+  .admin .dashboard-main .dashboard-action-item {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
+    padding: 9px 4px 9px 8px; gap: 7px; margin: 5px 0; border-bottom: 1px solid var(--workspace-edge,#e4dce8);
+  }
+  .admin .dashboard-main .dashboard-action-item h3,
+  .admin .dashboard-main .dashboard-booking h3 { font-size: .87rem; margin: 0; }
+  .admin .dashboard-main .dashboard-action-item p,
+  .admin .dashboard-main .dashboard-booking p { font-size: .76rem; margin: 3px 0; line-height: 1.35; }
+  .admin .dashboard-main .dashboard-action-meta .workspace-badge { font-size: .67rem; padding: 3px 7px; }
+  .admin .dashboard-main .dashboard-action-meta time { font-size: .72rem; }
+  .admin .dashboard-main .dashboard-item:hover { background: #f7effa; }
+  .admin .dashboard-main .dashboard-booking {
+    display: grid; grid-template-columns: 48px minmax(0,1fr); align-items: start; gap: 9px;
+    border-bottom: 0; padding: 9px 0 3px;
+  }
+  .admin .dashboard-main .dashboard-calendar { min-width: 0; width: 48px; padding: 6px 3px; }
+  .admin .dashboard-main .dashboard-calendar strong { font-size: 1.35rem; color: #17213b; }
+  .admin .dashboard-main .dashboard-calendar span { font-size: .64rem; }
+  .admin .dashboard-main .dashboard-booking-info { min-width: 0; }
+  .admin .dashboard-main .dashboard-event-panel .dashboard-countdown { color: #21468d; }
+  .admin .dashboard-main .management-dashboard-link {
+    padding: 5px 0 9px; border-bottom: 1px solid var(--workspace-edge,#e4dce8);
+  }
+  .admin .dashboard-main .management-dashboard-link a { color: #74228b; text-decoration: underline; }
+  .admin .dashboard-main .dashboard-daily-panel > .client-action-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+  .admin .dashboard-main .dashboard-daily-panel .client-action-row > .btn {
+    display: flex; justify-content: center; align-items: center; min-width: 0; min-height: 44px; padding: 5px; font-size: .72rem; text-align: center; white-space: normal; overflow-wrap: anywhere;
+  }
+  .admin .dashboard-main .dashboard-daily-fold {
+    border-color: var(--workspace-edge,#e4dce8);
+    background: #faf7fc; margin: 7px 0;
+  }
+  .admin .dashboard-main .dashboard-daily-fold > summary { font-size: .84rem; }
+  .admin .dashboard-main .dashboard-daily-fold a { color: #74228b; text-decoration: underline; }
+  .admin .dashboard-main .dashboard-daily-panel .booking-admin-notice { color: #17213b; }
+}
+
+/* Admin-only edit form uses the public booking visual style but not the
+   customer submission workflow. Retain the original review dialog. */
+main[data-admin-edit-layout] .admin-field-error {
+    display: block; font-size: .84rem; margin: 4px 0 8px; color: #9c1839; font-weight: 650;
+}
+main[data-admin-edit-layout] :is(input,select,textarea)[aria-invalid=true] { border-color: #bf2851; outline: 1px solid #bf2851; }
+@media screen and (max-width: 600px) {
+    main[data-admin-edit-layout] [data-admin-sticky-save] {
+        position: sticky; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 8;
+        min-height: 44px; box-shadow: 0 3px 12px #15203b30;
+    }
+}
+
+/* Email history is a scan-friendly stack of separate records, not a run of text.
+   Every card retains the original record, details and delivery semantics. */
+.admin .admin-email-list {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+    margin: 12px 0 20px;
+}
+.admin .admin-email-day {
+    margin: 6px 0 -5px;
+    padding: 6px 2px;
+    color: var(--muted);
+    font-size: .9rem;
+    letter-spacing: .015em;
+    border-bottom: 1px solid var(--border);
+}
+.admin .admin-email-card {
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e4dce8;
+    border-left: 4px solid #8292aa;
+    border-radius: 12px;
+    box-shadow: 0 4px 12px #10213f0b;
+    padding: 16px;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.admin .admin-email-card[data-email-tone=info] { border-left-color: #5a8bd6; }
+.admin .admin-email-card[data-email-tone=warning] { border-left-color: #dba344; }
+.admin .admin-email-card[data-email-tone=danger] { border-left-color: #d24569; }
+.admin .admin-email-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin: 0 0 11px;
+    padding: 0;
+    background: transparent;
+}
+.admin .admin-email-card-head > div { flex: 1 1 180px; min-width: 0; }
+.admin .admin-email-card-head h3 { margin: 3px 0 0; font-size: 1.08rem; line-height: 1.3; color: var(--navy); }
+.admin .admin-email-card-head .admin-email-type { margin: 0; color: var(--muted); font-size: .76rem; font-weight: 700; }
+.admin .admin-email-card-head > .workspace-badge { max-width: 100%; white-space: normal; }
+.admin .admin-email-meta {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    gap: 7px 14px;
+    margin: 0;
+    padding: 12px 0;
+    border-block: 1px solid #e4e9f0;
+    font-size: .9rem;
+}
+.admin .admin-email-meta dt { color: var(--muted); font-weight: 650; }
+.admin .admin-email-meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.admin .admin-email-disclosure {
+    margin: 9px 0 0;
+    border: 1px solid #d8e1ef;
+    border-radius: 8px;
+    background: #f7f9fc;
+    padding: 0 11px;
+}
+.admin .admin-email-disclosure > summary {
+    min-height: 44px;
+    display: list-item;
+    padding: 12px 0;
+    color: #273e65;
+    cursor: pointer;
+    font-size: .88rem;
+    font-weight: 700;
+    line-height: 1.4;
+}
+.admin .admin-email-disclosure[open] { padding-bottom: 10px; }
+.admin .admin-email-disclosure > summary:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+.admin .admin-email-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+.admin .admin-email-failure { color: #9c1839; background: #fff0f3; padding: 9px; border-radius: 8px; }
+.admin .admin-email-context { font-size: .85rem; color: var(--muted); margin: 9px 0; }
+.admin .admin-email-record-link { margin-top: 10px; }
+@media screen and (max-width: 600px) {
+    .admin .admin-email-list { gap: 16px; }
+    .admin .admin-email-card { padding: 12px; }
+    .admin .admin-email-card-head { gap: 7px; }
+    .admin .admin-email-card-head > div { flex-basis: 100%; }
+    .admin .admin-email-card-head h3 { font-size: 1rem; }
+    .admin .admin-email-meta { gap: 8px 10px; grid-template-columns: minmax(65px, 27%) minmax(0,1fr); font-size: .82rem; }
+    .admin .admin-email-record-link { width: 100%; text-align: center; }
+}

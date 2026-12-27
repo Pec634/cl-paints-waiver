@@ -97,6 +97,7 @@ class AdminClientProfilesTest(unittest.TestCase):
         dashboard=self.admin.get('/admin/dashboard')
         self.assertIn(b'Review order and send invoice',dashboard.data)
 
+    @unittest.skipUnless(browsers.EDGE.is_file(), "Microsoft Edge is not installed")
     def test_admin_navigation_browser(self):
         browsers.NativeFormBrowserTest().browser(self.admin.get('/admin/clients').data, '''
             const star=document.querySelector('.admin-pin');

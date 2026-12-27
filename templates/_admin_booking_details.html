@@ -6,8 +6,8 @@
 {% if booking_checklists is defined %}{% with checklist_progress=booking_checklists.get(booking.id) %}{% include '_admin_checklist_progress.html' %}{% endwith %}{% endif %}
 {% if row.readiness %}
 {% set checklist = booking_checklists.get(booking.id) %}
-<section class="panel">
-    <h2>Event readiness</h2>
+<details class="panel admin-record-fold" open>
+    <summary>Event readiness</summary>
     <dl class="calendar-details">
         <dt>Venue</dt><dd>{{ 'Ready' if row.readiness.venue else 'Venue details missing' }}{% if not row.readiness.venue and (not staff_portal or staff_can('admin_edit_booking')) %} &middot; <a href="{{ url_for('admin_edit_booking', booking_id=booking.id) }}">Edit venue</a>{% endif %}</dd>
         <dt>Staff</dt><dd>{{ 'Assigned' if row.readiness.staff else 'Assignment needed' }}{% if not row.readiness.staff and (not staff_portal or staff_can('admin_staff_timesheets')) %} &middot; <a href="{{ url_for('admin_staff_timesheets', assign_booking=booking.id) }}">Assign staff</a>{% endif %}</dd>
@@ -19,7 +19,7 @@
             {% if (not checklist or checklist.completed|length < checklist['items']|length) and (not staff_portal or staff_can('admin_booking_pack')) %} &middot; <a href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Open event pack</a>{% endif %}
         </dd>
     </dl>
-</section>
+</details>
 {% endif %}
 {% if booking.business_name %}<p><strong>Business name</strong> {{ booking.business_name }}</p>{% endif %}
 <div class="booking-card-actions booking-detail-shortcuts" role="group" aria-label="Booking shortcuts" data-income-detail-hide>
@@ -35,8 +35,8 @@
 {% set source_label = booking_sources.get(source_intake.get('booking_source')) %}
 {% if source_label %}<p><strong>How they heard about CL Paints:</strong> {{ source_label }}{% if source_intake.get('booking_source') == 'other' and source_intake.get('booking_source_detail') %}: {{ source_intake.booking_source_detail }}{% endif %}</p>{% endif %}
 {% if row.payment is defined and (not staff_portal or staff_can('admin_payments')) %}
-<section aria-label="Booking finances">
-    <h4>Booking finances</h4>
+<details class="panel admin-record-fold" {% if row.payment.outstanding > 0 or income_preview %}open{% endif %}>
+    <summary>Booking finances &amp; payments</summary>
     <dl class="calendar-details">
         <dt>Agreed total</dt><dd>&pound;{{ '%.2f'|format(row.payment.total) }}</dd>
         <dt>Received after refunds</dt><dd>&pound;{{ '%.2f'|format(row.payment.paid) }}</dd>
@@ -46,8 +46,9 @@
             {% if row.payment.balance_due %}<dt>Balance due</dt><dd>{{ row.payment.balance_due.strftime('%d %b %Y') }}</dd>{% endif %}
         {% endif %}
     </dl>
-</section>
+</details>
 {% endif %}
+<details class="panel admin-record-fold" {% if income_preview %}open{% endif %}><summary>Event &amp; client information</summary>
                                     <dl class="calendar-details">
                                         <dt>Internal notes</dt><dd>{{ booking.internal_notes or "None" }}</dd><dt>Request type</dt><dd>{{ "Availability" if booking.request_type == "availability" else "Booking" }}</dd>
                                         <dt>Scheduled hours</dt><dd>{{ "%.2f"|format(row.total_hours) }} hours</dd>
@@ -87,6 +88,7 @@
                                         <dt>Client signature</dt><dd>{{ booking.signature }}</dd>
                                         <dt>CL Paints signature</dt><dd>{{ booking.company_signature or "Not signed" }}</dd>
                                     </dl>
+</details>
 {% include '_booking_cashup_summary.html' %}
 {% if not staff_portal or staff_can('admin_staff_timesheets') %}<p><a class="btn" href="{{ url_for('admin_staff_timesheets') }}">Assign staff &amp; review timesheets</a></p>{% endif %}
 {% include '_booking_extra_time_sales.html' %}
@@ -97,7 +99,7 @@
 {% if row.payment is defined and (not staff_portal or staff_can('admin_payments')) %}
 {% set proof_ids = booking_payment_proofs(booking.id) %}
 {% endif %}
-<section class="panel"><h2>Invoices and receipts</h2>
+<details class="panel admin-record-fold" {% if income_preview %}open{% endif %}><summary>Invoices and receipts</summary>
     {% for invoice in invoice_records %}
     <p>Invoice {{ invoice.reference }} &middot; {{ invoice.purpose }} &middot; &pound;{{ '%.2f'|format(invoice.amount) }} &middot; Due {{ invoice.due_date.strftime('%d/%m/%Y') }}
         <a href="{{ invoice.payment_url }}" target="_blank" rel="noopener noreferrer">View invoice in SumUp</a></p>
@@ -115,5 +117,5 @@
     {% endfor %}
     {% endif %}
     {% if not invoice_records and not invoice_files and not proof_ids %}<p>No invoices or receipts attached.</p>{% endif %}
-</section>
+</details>
 {% endif %}

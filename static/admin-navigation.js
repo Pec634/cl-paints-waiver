@@ -46,9 +46,11 @@
   // Keep the return path when a detail page saves a form and redirects to itself.
   document.addEventListener('submit', event => {
     const form = event.target;
-    if (event.defaultPrevented || form.method.toLowerCase() !== 'post' || (form.target && form.target !== '_self')) return;
-    const target = localUrl(form.action);
-    if (!target || new URL(form.action).pathname !== location.pathname) return;
+    if (event.defaultPrevented || (form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+    const formTarget = form.getAttribute('target');
+    if (formTarget && formTarget !== '_self') return;
+    const target = localUrl(form.getAttribute('action') || location.href);
+    if (!target || new URL(target, location.href).pathname !== location.pathname) return;
     try { sessionStorage.setItem(key, JSON.stringify({ target, trail })); } catch { /* Forms still submit normally. */ }
   });
 
