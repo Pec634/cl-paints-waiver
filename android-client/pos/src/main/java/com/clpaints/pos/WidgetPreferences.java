@@ -8,9 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class WidgetPreferences {
-    static final String[] ROUTES = {"till","waiver","event_day","staff_home"};
-    static final String[] LABELS = {"Open till","Find waiver","Event day","Staff home"};
-    static final String[] SHORT = {"Till","Waiver","Event day","Staff"};
+    static final String[] ROUTES = {"till","waiver","event_day","staff_home","checklists","incident"};
+    static final String[] LABELS = {"Open till","Find waiver","Event day","Staff home","Checklists","Report incident"};
+    static final String[] SHORT = {"Till","Waiver","Event day","Staff","Checks","Incident"};
     static final String[] FIELDS = {"event_kind","date","checklists","directions","refresh","sync"};
     static final String[] FIELD_LABELS = {"Event type","Date and time","Checklist totals","Event & directions button","Refresh button","Last sync time"};
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("staff_widget_layout", Context.MODE_PRIVATE); }
@@ -19,7 +19,7 @@ final class WidgetPreferences {
         return WidgetLayout.order(prefs(c).getString(id+":order",String.join(",",ROUTES)));
     }
     static void clear(Context c,int id) {
-        SharedPreferences.Editor e=prefs(c).edit().remove(id+":order");
+        SharedPreferences.Editor e=prefs(c).edit().remove(id+":order").remove(id+":module");
         for(String field:FIELDS)e.remove(id+":"+field);
         e.apply();
     }

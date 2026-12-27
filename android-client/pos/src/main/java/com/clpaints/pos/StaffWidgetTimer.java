@@ -6,7 +6,8 @@ final class StaffWidgetTimer {
     static final long SESSION_LIMIT = 30 * MINUTE;
     static final long REFRESH_INTERVAL = 10 * MINUTE;
     final String state, eventKind;
-    final boolean detailsAvailable;
+    final boolean detailsAvailable, checklistAttention;
+    final long[] upcomingStarts;
     final int checklistsCompleted, checklistsOutstanding;
     final long server, expiry, start, finish, receivedElapsed, receivedWall;
 
@@ -23,6 +24,13 @@ final class StaffWidgetTimer {
     StaffWidgetTimer(String state, long server, long expiry, long start, long finish,
                      long receivedElapsed, long receivedWall, String eventKind, boolean detailsAvailable,
                      int completed, int outstanding) {
+        this(state,server,expiry,start,finish,receivedElapsed,receivedWall,eventKind,detailsAvailable,completed,outstanding,false,new long[0]);
+    }
+
+    StaffWidgetTimer(String state,long server,long expiry,long start,long finish,long receivedElapsed,long receivedWall,
+                     String eventKind,boolean detailsAvailable,int completed,int outstanding,boolean attention,long[] upcoming) {
+        this.checklistAttention=detailsAvailable&&attention;
+        this.upcomingStarts=StaffModulePolicy.safeUpcoming(upcoming,server);
         boolean known = detailsAvailable && completed >= 0 && outstanding >= 0
             && completed <= 100000 && outstanding <= 100000 && completed + outstanding > 0;
         this.checklistsCompleted = known ? completed : -1;

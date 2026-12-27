@@ -35,6 +35,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/staff_shortcuts_info" />
         </receiver>
+        <receiver android:name=".StaffModuleWidget" android:exported="false" android:label="CL Paints Staff module">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/staff_module_info" />
+        </receiver>
         <receiver android:name=".StaffCountdownWidget" android:exported="false" android:label="@string/widget_event_countdown">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/staff_countdown_info" />

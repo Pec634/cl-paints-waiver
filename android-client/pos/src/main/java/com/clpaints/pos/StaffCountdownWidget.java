@@ -25,7 +25,7 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
 
     static boolean enabled(Context context) {
         return AppWidgetManager.getInstance(context).getAppWidgetIds(
-            new ComponentName(context, StaffCountdownWidget.class)).length > 0;
+            new ComponentName(context, StaffCountdownWidget.class)).length > 0 || StaffModuleWidget.enabled(context);
     }
 
     private static PendingIntent trigger(Context context, String action, int code) {
@@ -51,7 +51,7 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
     @Override public void onDeleted(Context context,int[] ids){for(int id:ids)WidgetPreferences.clear(context,id);}
 
     @Override public void onDisabled(Context context) {
-        StaffWidgetSync.clear(context);
+        if(!enabled(context))StaffWidgetSync.clear(context);
     }
 
     static void cancelAlarm(Context context) {
@@ -62,7 +62,18 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
     static void render(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, StaffCountdownWidget.class));
-        if (ids.length == 0) { cancelAlarm(context); return; }
+        StaffModuleWidget.render(context);
+        if (ids.length == 0) {
+            if (!StaffModuleWidget.enabled(context)) { cancelAlarm(context); return; }
+            StaffWidgetTimer snapshot=StaffWidgetSync.read(context);
+            long elapsed=SystemClock.elapsedRealtime();
+            if(snapshot==null||!snapshot.valid(elapsed,System.currentTimeMillis())){
+                StaffWidgetSync.discardExpired(context);cancelAlarm(context);return;
+            }
+            AlarmManager alarms=context.getSystemService(AlarmManager.class);
+            if(alarms!=null)alarms.set(AlarmManager.ELAPSED_REALTIME,Math.max(elapsed+1000,snapshot.nextUpdate(elapsed)),trigger(context,BOUNDARY,806));
+            return;
+        }
         for (int id : ids) {
         int height=WidgetPreferences.height(manager,id);
         boolean expanded=WidgetLayout.expanded(height);

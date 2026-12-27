@@ -19,7 +19,7 @@ def party_progress(checklist):
 
 
 def new_readiness():
-    return dict(completed=None, outstanding=None, groups=[])
+    return dict(completed=None, outstanding=None, groups=[], attention=False)
 
 
 def add_group(summary, label, *, completed=None, outstanding=None, message='', href=None, countable=True):
@@ -44,6 +44,7 @@ def readiness(app, db, equipment_models, Booking, detail, *, allowed, include_li
         getter = app.extensions.get('event_workspace_readiness')
         if getter:
             checks = getter({key}, include_checks=True).get(key, {}).get('checks', [])
+            summary['attention'] = any(check.get('needs_attention') for check in checks)
             valid = [check for check in checks if check.get('checklist_complete') is not None]
             done = sum(check['checklist_complete'] is True for check in valid)
             pending = len(valid) - done

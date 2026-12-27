@@ -15,6 +15,14 @@ final class StaffWidgetPolicy {
             case "waiver": return PortalPolicy.HOME + "#pos-waiver-panel";
             case "event_day": return ORIGIN + "/admin/event-day";
             case "event_details": return ORIGIN + "/admin/pos/widget-event-details";
+            case "module_readiness": return ORIGIN+"/admin/pos/widget-workspace/readiness";
+            case "module_rota": return ORIGIN+"/admin/pos/widget-workspace/rota";
+            case "module_performance": return ORIGIN+"/admin/pos/widget-workspace/performance";
+            case "module_upcoming": return ORIGIN+"/admin/pos/widget-workspace/upcoming";
+            case "module_travel": return ORIGIN+"/admin/pos/widget-workspace/travel";
+            case "module_alerts": return ORIGIN+"/admin/pos/widget-workspace/alerts";
+            case "checklists": return ORIGIN+"/admin/pos/widget-event-details";
+            case "incident": return ORIGIN+"/admin/staff-reports/new/incident";
             case "staff_home": return ORIGIN + "/admin/dashboard"; // PIN staff redirect to their assigned workspace.
             default: return null;
         }

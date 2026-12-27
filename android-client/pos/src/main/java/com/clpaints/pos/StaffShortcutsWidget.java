@@ -30,7 +30,7 @@ public final class StaffShortcutsWidget extends AppWidgetProvider {
                 String route=order.get(n);int k=java.util.Arrays.asList(WidgetPreferences.ROUTES).indexOf(route);
                 views.setViewVisibility(slots[n],android.view.View.VISIBLE);
                 views.setTextViewText(slots[n],grid?WidgetPreferences.LABELS[k]:WidgetPreferences.SHORT[k]);
-                views.setOnClickPendingIntent(slots[n],open(context,route,801+k));
+                views.setOnClickPendingIntent(slots[n],open(context,route,820+k));
             }
             manager.updateAppWidget(id,views);
         }

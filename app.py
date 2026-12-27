@@ -3842,6 +3842,10 @@ def widget_checklists(detail, *, include_links=False):
 register_staff_widgets(app, admin_required, widget_today_catalog, widget_future_catalog, widget_event_detail,
                        widget_checklists)
 
+from staff_widget_modules import register as register_widget_modules
+register_widget_modules(app, admin_required, widget_today_catalog, widget_future_catalog, widget_event_detail,
+                        widget_checklists, widget_allowed, pos_access, db, Event)
+
 from event_progress import define_model as define_event_progress, register as register_event_progress
 EventProgress, EventPaintAdjustment = define_event_progress(db)
 register_event_progress(app, db, EventProgress, EventPaintAdjustment, Event, Booking, PosSale, loyalty_models[2],

@@ -6,11 +6,12 @@ import java.util.Arrays;
 final class WidgetLayout {
     static List<String> order(String raw) {
         List<String> result=new ArrayList<>();
-        List<String> allowed=Arrays.asList("till","waiver","event_day","staff_home");
-        if(raw!=null)for(String item:raw.split(","))if(allowed.contains(item)&&!result.contains(item))result.add(item);
+        List<String> allowed=Arrays.asList("till","waiver","event_day","staff_home","checklists","incident");
+        if(raw!=null)for(String item:raw.split(","))if(result.size()<4&&allowed.contains(item)&&!result.contains(item))result.add(item);
         if(result.isEmpty())result.add("till");
         return result;
     }
+    static boolean compactModule(int width,int height){return width<225 || height<175;}
     static boolean expanded(int height){return height>=210;}
     static boolean checklistFits(int height,boolean date,boolean sync) {
         return height >= 126+(date?19:0)+(sync?16:0)+25;

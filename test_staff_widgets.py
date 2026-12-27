@@ -17,7 +17,7 @@ main = fixtures.main
 URL = '/admin/pos/widget-summary'
 HEADERS = {'Accept': 'application/json'}
 UK = ZoneInfo('Europe/London')
-FIELDS = {'state', 'server_ms', 'valid_until_ms', 'start_ms', 'finish_ms', 'event_kind', 'details_available', 'checklists_completed', 'checklists_outstanding'}
+FIELDS = {'state', 'server_ms', 'valid_until_ms', 'start_ms', 'finish_ms', 'event_kind', 'details_available', 'checklists_completed', 'checklists_outstanding','checklist_attention','upcoming_starts'}
 DETAILS = '/admin/pos/widget-event-details'
 
 

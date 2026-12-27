@@ -108,6 +108,16 @@ def register(app, admin_required, today_catalog, future_catalog, detail_lookup, 
             detail = detail_lookup(row, include_address=False) if row else None
             kind = detail.get('kind') if detail else ('booking' if row and row.get('_record_kind') == 'booking' else 'event')
             checklists = checklist_lookup(detail, include_links=False) if detail else {}
+            # Only anonymous dates, no titles or record IDs, for next-three widget.
+            catalog=today_catalog(now.astimezone(UK).date())
+            upcoming=[]; seen=set()
+            for candidate in [*catalog['trading'].values(),*catalog['bookings'],*future_catalog(now.astimezone(UK).date())]:
+                candidate_timing=_timing(candidate)
+                if not candidate_timing or candidate_timing[0]<=now:continue
+                candidate_detail=detail_lookup(candidate,include_address=False)
+                if not candidate_detail or candidate_detail.get('_event_key') in seen:continue
+                seen.add(candidate_detail.get('_event_key'))
+                upcoming.append(int(candidate_timing[0].timestamp()*1000))
             # Fixed category and permission flag only. The launcher must never
             # receive an address, customer/event name or even the record ID.
             response = jsonify(
@@ -118,7 +128,8 @@ def register(app, admin_required, today_catalog, future_catalog, detail_lookup, 
                 event_kind=kind if kind in EVENT_KINDS else 'event',
                 details_available=bool(detail),
                 checklists_completed=checklists.get('completed'),
-                checklists_outstanding=checklists.get('outstanding'))
+                checklists_outstanding=checklists.get('outstanding'),
+                checklist_attention=bool(checklists.get('attention')), upcoming_starts=sorted(upcoming)[:3])
         response.headers['Cache-Control'] = 'private, no-store'
         return response
 

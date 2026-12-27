@@ -12,7 +12,8 @@ import java.util.List;
 
 public final class WidgetSettingsActivity extends Activity {
     private int id;
-    private boolean countdown;
+    private boolean countdown,module;
+    private String moduleType="readiness";
     private LinearLayout body;
     private final List<String> order=new ArrayList<>();
     private final List<CheckBox> fields=new ArrayList<>();
@@ -27,7 +28,9 @@ public final class WidgetSettingsActivity extends Activity {
         android.appwidget.AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
         if(info==null){finish();return;}
         countdown=info.provider.equals(new ComponentName(this,StaffCountdownWidget.class));
-        if(!countdown&&!info.provider.equals(new ComponentName(this,StaffShortcutsWidget.class))){finish();return;}
+        module=info.provider.equals(new ComponentName(this,StaffModuleWidget.class));
+        moduleType=StaffModuleWidget.type(this,id);
+        if(!countdown&&!module&&!info.provider.equals(new ComponentName(this,StaffShortcutsWidget.class))){finish();return;}
         ScrollView scroll=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(16*getResources().getDisplayMetrics().density);body.setPadding(pad,pad,pad,pad);
         scroll.addView(body);setContentView(scroll);
@@ -35,11 +38,15 @@ public final class WidgetSettingsActivity extends Activity {
     }
     private void draw(){
         body.removeAllViews();fields.clear();
-        TextView heading=new TextView(this);heading.setText(countdown?"Countdown widget settings":"Staff shortcuts settings");
+        TextView heading=new TextView(this);heading.setText(module?"Staff module settings":countdown?"Countdown widget settings":"Staff shortcuts settings");
         heading.setTextSize(23);body.addView(heading);
-        TextView tip=new TextView(this);tip.setText(countdown?"Choose information for this widget. Resize on your home screen to show more. Essential timer and sign-in status stay visible. On a compact widget, tap the timer for event details when directions are enabled.":"Choose shortcuts and use the arrows to change their order. Changes apply only to this widget.");
+        TextView tip=new TextView(this);tip.setText(module?"Choose one module for this widget. Add another instance for more modules. Private details require sign-in.":countdown?"Choose information for this widget. Resize on your home screen to show more. Essential timer and sign-in status stay visible. On a compact widget, tap the timer for event details when directions are enabled.":"Choose shortcuts and use the arrows to change their order. Changes apply only to this widget.");
         body.addView(tip);
-        if(countdown){
+        if(module){
+            RadioGroup group=new RadioGroup(this);
+            for(int n=0;n<StaffModulePolicy.TYPES.length;n++){RadioButton b=new RadioButton(this);b.setId(n+1);b.setText(StaffModulePolicy.LABELS[n]);group.addView(b);if(StaffModulePolicy.TYPES[n].equals(moduleType))group.check(n+1);}
+            group.setOnCheckedChangeListener((g,checked)->{if(checked>0&&checked<=StaffModulePolicy.TYPES.length)moduleType=StaffModulePolicy.TYPES[checked-1];});body.addView(group);
+        }else if(countdown){
             for(int n=0;n<WidgetPreferences.FIELDS.length;n++){
                 CheckBox box=new CheckBox(this);box.setText(WidgetPreferences.FIELD_LABELS[n]);box.setChecked(WidgetPreferences.show(this,id,WidgetPreferences.FIELDS[n]));body.addView(box);fields.add(box);
             }
@@ -55,10 +62,11 @@ public final class WidgetSettingsActivity extends Activity {
                 Button down=new Button(this);down.setText("↓");down.setContentDescription("Move "+ WidgetPreferences.LABELS[n]+" down");
                 down.setOnClickListener(v->{int pos=order.indexOf(route);if(pos+1<order.size()){java.util.Collections.swap(order,pos,pos+1);draw();}});row.addView(down);body.addView(row);
             }
-            for(int n=0;n<WidgetPreferences.ROUTES.length;n++){final String route=WidgetPreferences.ROUTES[n];if(order.contains(route))continue;CheckBox box=new CheckBox(this);box.setText(WidgetPreferences.LABELS[n]);body.addView(box);box.setOnCheckedChangeListener((b,on)->{if(on){order.add(route);draw();}});}
+            for(int n=0;n<WidgetPreferences.ROUTES.length;n++){final String route=WidgetPreferences.ROUTES[n];if(order.contains(route))continue;CheckBox box=new CheckBox(this);box.setText(WidgetPreferences.LABELS[n]);body.addView(box);box.setOnCheckedChangeListener((b,on)->{if(on){if(order.size()<4){order.add(route);draw();}else{box.setChecked(false);Toast.makeText(this,"Choose up to four shortcuts.",Toast.LENGTH_SHORT).show();}}});}
         }
         Button save=new Button(this);save.setText("Save widget");body.addView(save);save.setOnClickListener(v->{
-            if(countdown){android.content.SharedPreferences.Editor e=WidgetPreferences.prefs(this).edit();for(int n=0;n<fields.size();n++)e.putBoolean(id+":"+WidgetPreferences.FIELDS[n],fields.get(n).isChecked());e.apply();StaffCountdownWidget.render(this);}
+            if(module){WidgetPreferences.prefs(this).edit().putString(id+":module",moduleType).apply();StaffCountdownWidget.render(this);}
+            else if(countdown){android.content.SharedPreferences.Editor e=WidgetPreferences.prefs(this).edit();for(int n=0;n<fields.size();n++)e.putBoolean(id+":"+WidgetPreferences.FIELDS[n],fields.get(n).isChecked());e.apply();StaffCountdownWidget.render(this);}
             else {WidgetPreferences.prefs(this).edit().putString(id+":order",String.join(",",order)).apply();new StaffShortcutsWidget().onUpdate(this,AppWidgetManager.getInstance(this),new int[]{id});}
             finish();
         });

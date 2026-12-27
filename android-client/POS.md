@@ -449,3 +449,42 @@ verification. Consult the Android Developer Console's official requirements
 for private distribution, including the limited distribution account where
 appropriate. Owner-managed key setup, hosting configuration, certificate
 association, first production install and device validation are prerequisites.
+
+
+### Modular staff widgets (0.3.8)
+
+Add **CL Paints Staff module** from the Android widget picker. Open its gear
+and choose Event readiness, Today's rota, Event performance, Upcoming bookings,
+Travel assistant, or Staff alerts. Add multiple independent instances in any
+launcher arrangement. Existing countdown and shortcut choices are preserved.
+The shortcuts widget now offers up to four of six actions, including checklist
+and incident-report links. All actions use the existing authentication and
+active-payment guard.
+
+Readiness uses only authorised recorded checklist totals: green means no
+outstanding *counted* checklists, amber means some remain, and red means a
+verified overdue check or reported issue requires attention. This is not a
+general safety clearance. Equipment saves are not proof of completed checks;
+view existing details for equipment status. Upcoming dates show next three
+authorised event times only, with approximate countdowns updated on sync.
+No names, addresses, staff identity, individual shifts, or revenue appear on
+the launcher. Authenticated details resolve permission grants again; manager
+performance also needs the existing reports grant. Staff rota and clocking
+require a separately authenticated personal clocking identity; the POS PIN
+account is not silently matched to a clocking account. Alerts use the actual
+current checklist evidence and existing notifications page with its grants.
+Travel opens the existing authorised destination and Google Maps only on tap.
+No location tracking or speculative ETA/departure time; current journey
+information comes from Maps, not an unconfigured routing API.
+
+
+On a 5×5 home screen, new countdown widgets request a wide 5×2 default
+(Android 12+), staff modules request 3×2, and the shortcuts widget remains
+4×2. Smaller module placements may be resized toward 2×2 where supported:
+short labels and a tappable status replace the large action button, while the
+48dp gear and status targets remain; open the workspace to see the full
+next-three dates and all detail. Enlarge a module for the full layout.
+Actual cell sizes, padding, font scaling and available resize steps depend on
+the launcher, so the app cannot guarantee these precise grid dimensions.
+Older launchers use dp defaults. Existing widget instances retain their
+placement and settings; resize or remove/re-add if desired.
