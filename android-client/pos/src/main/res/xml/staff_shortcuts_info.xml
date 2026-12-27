@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="250dp" android:minHeight="144dp" android:minResizeWidth="250dp" android:minResizeHeight="144dp"
+    android:minWidth="250dp" android:minHeight="116dp" android:minResizeWidth="250dp" android:minResizeHeight="116dp"
     android:targetCellWidth="4" android:targetCellHeight="2" android:resizeMode="horizontal|vertical"
     android:initialLayout="@layout/staff_shortcuts_widget" android:previewLayout="@layout/staff_shortcuts_widget"
     android:updatePeriodMillis="0" android:widgetCategory="home_screen"

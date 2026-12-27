@@ -18,12 +18,23 @@ public final class StaffShortcutsWidget extends AppWidgetProvider {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    @Override public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.staff_shortcuts_widget);
-        views.setOnClickPendingIntent(R.id.widget_till, open(context, "till", 801));
-        views.setOnClickPendingIntent(R.id.widget_waiver, open(context, "waiver", 802));
-        views.setOnClickPendingIntent(R.id.widget_event_day, open(context, "event_day", 803));
-        views.setOnClickPendingIntent(R.id.widget_staff_home, open(context, "staff_home", 804));
-        manager.updateAppWidget(ids, views);
+    @Override public void onUpdate(Context context, AppWidgetManager manager,int[] ids){
+        int[] slots={R.id.widget_shortcut_0,R.id.widget_shortcut_1,R.id.widget_shortcut_2,R.id.widget_shortcut_3};
+        for(int id:ids){
+            java.util.List<String> order=WidgetPreferences.order(context,id);
+            boolean grid=WidgetLayout.grid(WidgetPreferences.width(manager,id),WidgetPreferences.height(manager,id),order.size());
+            RemoteViews views=new RemoteViews(context.getPackageName(),grid?R.layout.staff_shortcuts_grid:R.layout.staff_shortcuts_widget);
+            views.setOnClickPendingIntent(R.id.widget_settings,WidgetSettingsActivity.open(context,id));
+            for(int n=0;n<slots.length;n++){
+                if(n>=order.size()){views.setViewVisibility(slots[n],android.view.View.GONE);continue;}
+                String route=order.get(n);int k=java.util.Arrays.asList(WidgetPreferences.ROUTES).indexOf(route);
+                views.setViewVisibility(slots[n],android.view.View.VISIBLE);
+                views.setTextViewText(slots[n],grid?WidgetPreferences.LABELS[k]:WidgetPreferences.SHORT[k]);
+                views.setOnClickPendingIntent(slots[n],open(context,route,801+k));
+            }
+            manager.updateAppWidget(id,views);
+        }
     }
+    @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,android.os.Bundle options){onUpdate(c,m,new int[]{id});}
+    @Override public void onDeleted(Context c,int[] ids){for(int id:ids)WidgetPreferences.clear(c,id);}
 }

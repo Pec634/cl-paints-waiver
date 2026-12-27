@@ -47,6 +47,9 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
         render(context);
     }
 
+    @Override public void onAppWidgetOptionsChanged(Context context,AppWidgetManager manager,int id,android.os.Bundle options){render(context);}
+    @Override public void onDeleted(Context context,int[] ids){for(int id:ids)WidgetPreferences.clear(context,id);}
+
     @Override public void onDisabled(Context context) {
         StaffWidgetSync.clear(context);
     }
@@ -60,7 +63,16 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, StaffCountdownWidget.class));
         if (ids.length == 0) { cancelAlarm(context); return; }
+        for (int id : ids) {
+        int height=WidgetPreferences.height(manager,id);
+        boolean expanded=WidgetLayout.expanded(height);
+        boolean showDate=WidgetPreferences.show(context,id,"date"), showSync=WidgetPreferences.show(context,id,"sync");
+        boolean showChecks=WidgetPreferences.show(context,id,"checklists") && WidgetLayout.checklistFits(height,showDate,showSync);
+        boolean showDirections=WidgetPreferences.show(context,id,"directions") && WidgetLayout.directionsFit(height,showDate,showSync,showChecks);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.staff_countdown_widget);
+        views.setOnClickPendingIntent(R.id.widget_settings, WidgetSettingsActivity.open(context,id));
+        views.setViewVisibility(R.id.widget_refresh, WidgetPreferences.show(context,id,"refresh") ? View.VISIBLE : View.GONE);
+        views.setTextViewTextSize(R.id.widget_clock, android.util.TypedValue.COMPLEX_UNIT_SP, expanded ? 36 : 28);
         views.setOnClickPendingIntent(R.id.widget_countdown_root, StaffShortcutsWidget.open(context, "till", 805));
         views.setOnClickPendingIntent(R.id.widget_refresh, trigger(context, REFRESH, 807));
         views.setOnClickPendingIntent(R.id.widget_directions, StaffShortcutsWidget.open(context, "event_details", 808));
@@ -112,11 +124,15 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
                     status = "No upcoming event"; detail = "Open the till for your schedule";
             }
             if ("event".equals(snapshot.state) || "no_time".equals(snapshot.state)) {
-                status = snapshot.eventLabel() + " · " + status;
+                if(WidgetPreferences.show(context,id,"event_kind"))status = snapshot.eventLabel() + " · " + status;
                 if (snapshot.detailsAvailable) {
-                    views.setViewVisibility(R.id.widget_directions, View.VISIBLE);
-                    views.setViewVisibility(R.id.widget_checklists, View.VISIBLE);
+                    views.setViewVisibility(R.id.widget_directions, showDirections ? View.VISIBLE : View.GONE);
+                    views.setViewVisibility(R.id.widget_checklists, showChecks ? View.VISIBLE : View.GONE);
                     views.setTextViewText(R.id.widget_checklists, snapshot.checklistsLabel());
+                    if (WidgetPreferences.show(context,id,"directions") && !showDirections) {
+                        // In a small placement the timer itself opens the authorized details.
+                        views.setOnClickPendingIntent(R.id.widget_countdown_root, StaffShortcutsWidget.open(context,"event_details",808));
+                    }
                 }
             }
             views.setTextViewText(R.id.widget_status, status);
@@ -135,7 +151,12 @@ public final class StaffCountdownWidget extends AppWidgetProvider {
             if (alarms != null) alarms.set(AlarmManager.ELAPSED_REALTIME,
                 Math.max(elapsed + 1000, snapshot.nextUpdate(elapsed)), trigger(context, BOUNDARY, 806));
         }
-        manager.updateAppWidget(ids, views);
+        if(snapshot!=null && snapshot.valid(elapsed,System.currentTimeMillis())){
+            views.setViewVisibility(R.id.widget_event_time, showDate || !"event".equals(snapshot.state) ? View.VISIBLE : View.GONE);
+            views.setViewVisibility(R.id.widget_updated, showSync ? View.VISIBLE : View.GONE);
+        }
+        manager.updateAppWidget(id, views);
+        }
     }
 
     private static String dayLabel(StaffWidgetTimer snapshot, long elapsed) {

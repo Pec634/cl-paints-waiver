@@ -378,3 +378,18 @@ coordinates. The location and address go to Google Maps, not CL Paints storage;
 Hide map removes the iframe. Continuous navigation runs in Google Maps instead.
 Android POS uses external Maps because its WebView has no location permission.
 Install POS 0.3.5 or later for the larger native widget/counts.
+
+
+### Flexible widget arrangement (POS 0.3.6)
+
+Open the gear on either native widget to edit that instance. Countdown controls
+allow event category, date/time, checklist totals, directions, refresh and sync
+time to be shown/hidden. The timer and sign-in/no-event state remain available.
+In a small placement the directions action opens the authorized event screen
+when the timer itself is tapped; larger placements show a dedicated button.
+Resize the widget on the launcher to show optional content that does not fit.
+Shortcuts settings allow selecting and ordering the four existing staff routes
+with arrows, with a compact row or grid depending on the available space.
+Preferences contain only fixed route choices and display flags, not event data.
+They are cleared when that widget is deleted. No new permission is granted.
+Existing launcher placements may need resizing after the APK update.
