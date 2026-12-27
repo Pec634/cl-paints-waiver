@@ -18,33 +18,62 @@
 {% endmacro %}
 <h1>Event pack · {{ booking.public_reference }}</h1>
 <p>{{ booking.first_name }} {{ booking.last_name }}</p>
+<p data-workspace-status>{% if pack_review %}Ready for publish review{% elif draft %}Draft saved{% elif published %}{{ 'Pack hidden' if published.unpublished else 'Pack published' }}{% else %}New event pack{% endif %}</p>
 <div class="nav">
+    <a class="btn" href="{{ url_for('admin_event_pack_workspace') }}">All event packs</a>
     <a class="btn" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">Back to booking</a>
-    <a class="btn" href="{{ url_for('admin_booking_pack_library', booking_id=booking.id) }}">Use event pack library</a>
+    <a class="btn" href="{{ url_for('admin_booking_pack_library', booking_id=booking.id) }}">Manage library</a>
+    {% if draft and not pack_review %}<a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, review='yes', _anchor='publish-review') }}">Review saved draft</a>{% endif %}
 </div>
-<section class="panel">
-    <h2>Draft pack</h2>
-    <p>Include the insurance certificate you want the client to see. The pack includes booking details and instructions to request DBS verification.</p>
-    <form method="post" enctype="multipart/form-data" class="client-form">
+{% if library %}
+<details class="panel">
+    <summary>Choose items from the library</summary>
+    <p>Selected items replace the corresponding contents in this booking’s draft.</p>
+    <form method="post" class="client-form">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        {% if draft %}<p>Insurance document: {{ draft.insurance_filename }}</p>{% endif %}
-        <label>{{ 'Replace insurance document' if draft else 'Insurance document' }}
-            <input type="file" name="insurance" accept=".pdf,.jpg,.jpeg,.png,.webp" {% if not draft %}required{% endif %}>
+        <label><input type="checkbox" name="library_parts" value="insurance"> Insurance · {{ library.insurance_filename }}</label>
+        <label><input type="checkbox" name="library_parts" value="checklist"> Party checklist · {{ party_checklist_rows(library.checklist or default_checklist)|selectattr('0', 'equalto', 'task')|list|length }} tasks</label>
+        <button class="btn" name="action" value="copy_library">Copy selected items to draft</button>
+    </form>
+</details>
+{% endif %}
+<section class="panel">
+    <h2>Edit pack</h2>
+    <p>Booking details are always included. Choose the other documents the client should receive.</p>
+    <form method="post" enctype="multipart/form-data" class="client-form" data-workspace-draft>
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <input type="hidden" name="document_options" value="yes">
+        {% if source and source.insurance_filename %}<p>Insurance document: {{ source.insurance_filename }}</p>{% endif %}
+        <label>{{ 'Replace insurance document' if source and source.insurance_filename else 'Add insurance document' }}
+            <input type="file" name="insurance" accept=".pdf,.jpg,.jpeg,.png,.webp">
         </label>
-        <label><input type="checkbox" name="include_checklist" value="yes" {% if draft and draft.include_checklist %}checked{% endif %}> Include the party checklist</label>
+        {% if source and source.insurance_filename %}<label><input type="checkbox" name="remove_insurance" value="yes"> Remove the current insurance document</label>{% endif %}
+        <label><input type="checkbox" name="include_dbs" value="yes" {% if not source or source.include_dbs %}checked{% endif %}> Include DBS verification instructions</label>
+        <label><input type="checkbox" name="include_checklist" value="yes" {% if source and source.include_checklist %}checked{% endif %}> Include the party checklist</label>
+        <details{% if source and source.include_checklist %} open{% endif %}>
+        <summary>Edit checklist content and design</summary>
         {% include '_party_checklist_designer.html' %}
-        <button class="btn primary" name="action" value="save">Save draft</button>
+        </details>
+        <div class="nav">
+            <button class="btn" name="action" value="save" data-workspace-action="Save draft">Save draft</button>
+            <button class="btn primary" name="action" value="save_review" data-workspace-action="Save and review">Save and review</button>
+        </div>
     </form>
     {% if draft %}
         <h3>Draft preview</h3>
         {{ preview_files(draft_files) }}
         <p><a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='draft') }}">Download draft ZIP</a></p>
-        {% if not pack_review %}<a class="btn primary" href="{{ url_for('admin_booking_pack', booking_id=booking.id, review='yes', _anchor='publish-review') }}">Review and publish</a>{% endif %}
     {% endif %}
 </section>
 {% if pack_review %}
         <section id="publish-review" class="panel" aria-labelledby="publish-review-title">
             <h3 id="publish-review-title">Review before publishing</h3>
+            <h4>What the client will receive</h4>
+            {{ preview_files(review_files) }}
+            {% if published and pack_review.document_changes %}
+            <h4>Document changes</h4>
+            <ul>{% for label in pack_review.document_changes %}<li>{{ label }}</li>{% endfor %}</ul>
+            {% endif %}
             <p>Completed ticks carry over for tasks whose wording stays the same. Added or edited tasks start unchecked.</p>
             {% for key, heading in [('added', 'Added tasks'), ('edited', 'Edited tasks'), ('removed', 'Removed tasks')] %}
             {% if pack_review[key] %}

@@ -1,0 +1,31 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Event packs | CL Paints{% endblock %}
+{% block content %}
+<h1>Event packs</h1>
+<div class="nav">
+    <a class="btn" href="{{ url_for('admin_booking_pack_library') }}">Edit shared library</a>
+</div>
+{% if bookings %}
+<section class="panel">
+    <h2>Booking packs</h2>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th scope="col">Booking</th><th scope="col">Event date</th><th scope="col">Pack status</th><th scope="col">Action</th></tr></thead>
+            <tbody>
+                {% for booking in bookings %}
+                {% set state = pack_states.get(booking.id, {}) %}
+                <tr>
+                    <th scope="row">{{ booking.public_reference }} · {{ booking.first_name }} {{ booking.last_name }}</th>
+                    <td>{{ booking.event_date.strftime('%d %b %Y') if booking.event_date else 'Date pending' }}</td>
+                    <td>{% if true in state %}{{ 'Hidden' if state[true] else 'Published' }}{% if false in state %} · Draft saved{% endif %}{% elif false in state %}Draft{% else %}No pack yet{% endif %}</td>
+                    <td><a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}" aria-label="{{ 'Preview and edit' if state else 'Create pack for' }} {{ booking.public_reference }}">{{ 'Preview and edit' if state else 'Create pack' }}</a></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% else %}
+<p>Booking packs will appear here when a booking is ready for a pack.</p>
+{% endif %}
+{% endblock %}

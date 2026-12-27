@@ -180,6 +180,39 @@ class ClientPortalTest(unittest.TestCase):
         self.assertNotRegex(updated, r'value="[02]"\s+checked')
         self.assertIn('1 of 3 tasks complete', admin.get('/admin/bookings').get_data(as_text=True))
 
+    def test_event_pack_copies_selected_library_items_and_reviews_before_publish(self):
+        booking = self.booking(self.signup().email, status='Accepted')
+        main.db.session.add(main.BookingPackLibrary(id=1, insurance_filename='library.pdf',
+            insurance=b'library', include_checklist=False, checklist='Library task'))
+        main.db.session.add(main.BookingPreparationPack(booking_id=booking.id, published=True,
+            insurance_filename='booking.pdf', insurance=b'booking', include_checklist=False, include_dbs=False))
+        main.db.session.commit()
+
+        admin = main.app.test_client()
+        with admin.session_transaction() as state:
+            state['admin_authenticated'] = True
+        editor = f'/admin/bookings/{booking.id}/event-pack'
+        self.assertEqual(admin.get(editor).status_code, 200)
+        csrf = self.csrf(admin)
+        self.assertEqual(admin.post(editor, data=dict(action='copy_library', csrf_token=csrf,
+            library_parts='checklist')).status_code, 302)
+        draft = main.db.session.get(main.BookingPreparationPack, (booking.id, False))
+        self.assertEqual(draft.insurance_filename, 'booking.pdf')
+        self.assertTrue(draft.include_checklist)
+        self.assertFalse(draft.include_dbs)
+        review = admin.post(editor, data=dict(action='save_review', csrf_token=csrf,
+            include_checklist='yes', document_options='yes', remove_insurance='yes'), follow_redirects=True)
+        self.assertIn(b'What the client will receive', review.data)
+        self.assertIn(b'Library task', review.data)
+        published = main.db.session.get(main.BookingPreparationPack, (booking.id, True))
+        self.assertEqual(published.insurance_filename, 'booking.pdf')
+        token = re.search(rb'name="publish_token" value="([^"]+)"', review.data).group(1).decode()
+        self.assertEqual(admin.post(editor, data=dict(action='publish', csrf_token=csrf,
+            publish_token=token)).status_code, 302)
+        main.db.session.refresh(published)
+        self.assertEqual(published.insurance_filename, '')
+        self.assertTrue(published.include_checklist)
+
     def test_admin_clients_newest_joined_sort(self):
         older = main.ClientAccount(email='older@example.com', first_name='Zoe', last_name='Older',
                                    created_at=datetime(2025, 1, 1))

@@ -194,6 +194,12 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                             if identity in before and before[identity] != label],
                     reordered=[identity for identity in before if identity in shared] !=
                               [identity for identity in after if identity in shared],
+                    document_changes=[label for label, changed in (
+                        ('Insurance document', published is None or
+                         (draft.insurance_filename, draft.insurance) != (published.insurance_filename, published.insurance)),
+                        ('DBS verification instructions', published is None or draft.include_dbs != published.include_dbs),
+                        ('Party checklist', published is None or draft.include_checklist != published.include_checklist),
+                    ) if changed],
                     layout_changed=bool(published and draft.include_checklist and published.include_checklist and
                         ([row for row in checklist_rows(draft.checklist or DEFAULT_CHECKLIST) if row[0] != 'task'] !=
                          [row for row in checklist_rows(published.checklist or DEFAULT_CHECKLIST) if row[0] != 'task']
@@ -295,6 +301,20 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
 
     app.extensions['publish_confirmation_pack'] = publish_confirmation_pack
 
+    @app.get('/admin/bookings/event-packs')
+    @admin_required
+    def admin_event_pack_workspace():
+        from payment_workflow import ACTIVE_PAYMENT_STATUSES
+
+        states = defaultdict(dict)
+        for booking_id, published, unpublished in db.session.execute(
+                db.select(Pack.booking_id, Pack.published, Pack.unpublished)):
+            states[booking_id][published] = unpublished
+        bookings = Booking.query.filter(db.or_(
+            Booking.status.in_(ACTIVE_PAYMENT_STATUSES), Booking.id.in_(db.select(Pack.booking_id))
+        )).order_by(Booking.event_date.desc(), Booking.id.desc()).all()
+        return render_template('admin_event_pack_workspace.html', bookings=bookings, pack_states=states)
+
     @app.route('/admin/bookings/event-pack-library', methods=['GET', 'POST'])
     @admin_required
     def admin_booking_pack_library():
@@ -352,14 +372,33 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         booking = (query.with_for_update() if request.method == 'POST' else query).first_or_404()
         draft = db.session.get(Pack, (booking_id, False))
         published = db.session.get(Pack, (booking_id, True))
+        source = draft or published
         candidate = draft or (published if published and published.unpublished else None)
         csrf = csrf_token()
         if request.method == 'POST':
             action = request.form.get('action')
-            if action == 'save':
+            if action == 'copy_library':
+                library = db.session.get(Library, 1)
+                selections = set(request.form.getlist('library_parts'))
+                if not library or not selections or not selections <= {'insurance', 'checklist'}:
+                    flash('Choose at least one available library item.', 'error')
+                    return redirect(url_for('admin_booking_pack', booking_id=booking_id))
+                insurance_source = library if 'insurance' in selections else source
+                checklist_source = library if 'checklist' in selections else source
+                checklist = checklist_source.checklist if checklist_source else None
+                ids = match_task_ids(checklist_tasks(checklist or DEFAULT_CHECKLIST), pack_tasks(source))
+                db.session.merge(Pack(booking_id=booking_id, published=False,
+                    insurance_filename=insurance_source.insurance_filename if insurance_source else '',
+                    insurance=insurance_source.insurance if insurance_source else b'',
+                    include_checklist='checklist' in selections or bool(source and source.include_checklist),
+                    include_dbs=source.include_dbs if source else True,
+                    checklist=checklist, checklist_design=checklist_source.checklist_design if checklist_source else None,
+                    checklist_task_ids=json.dumps(ids)))
+                flash('Selected library items copied into the draft.', 'success')
+            elif action in ('save', 'save_review'):
                 try:
-                    checklist = read_checklist(draft.checklist if draft else None)
-                    design = checklist_design(draft.checklist_design if draft else None, request.form)
+                    checklist = read_checklist(source.checklist if source else None)
+                    design = checklist_design(source.checklist_design if source else None, request.form)
                     hints = json.loads(request.form.get('checklist_task_ids') or '[]')
                     if not isinstance(hints, list):
                         raise ValueError('Reload the checklist editor before saving.')
@@ -373,13 +412,16 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
                     if insurance is None:
                         return redirect(url_for('admin_booking_pack', booking_id=booking_id))
                     filename, _, content = insurance
-                elif draft:
-                    filename, content = draft.insurance_filename, draft.insurance
+                elif request.form.get('remove_insurance') == 'yes':
+                    filename, content = '', b''
+                elif source:
+                    filename, content = source.insurance_filename, source.insurance
                 else:
-                    flash('Upload the insurance certificate to save this draft.', 'error')
-                    return redirect(url_for('admin_booking_pack', booking_id=booking_id))
+                    filename, content = '', b''
                 db.session.merge(Pack(booking_id=booking_id, published=False, insurance_filename=filename,
                                       insurance=content, include_checklist=request.form.get('include_checklist') == 'yes',
+                                      include_dbs=request.form.get('include_dbs') == 'yes' if 'document_options' in request.form
+                                      else (source.include_dbs if source else True),
                                       checklist=checklist, checklist_design=json.dumps(design), checklist_task_ids=json.dumps(ids)))
                 flash('Draft saved.', 'success')
             elif action == 'publish' and candidate:
@@ -397,6 +439,8 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
             else:
                 abort(400)
             db.session.commit()
+            if action == 'save_review':
+                return redirect(url_for('admin_booking_pack', booking_id=booking_id, review='yes', _anchor='publish-review'))
             return redirect(url_for('admin_booking_pack', booking_id=booking_id))
         if request.args.get('preview') == 'draft' and draft:
             return download(booking, draft)
@@ -405,12 +449,15 @@ def register(app, db, Pack, Library, Booking, admin_required, current_client):
         details = booking_details(booking) if draft or published else None
         reviewing = candidate and request.args.get('review') == 'yes'
         response = app.make_response(render_template('admin_booking_pack.html', booking=booking, draft=draft,
-            published=published, csrf=csrf, checklist=draft.checklist if draft and draft.checklist is not None else DEFAULT_CHECKLIST,
-            task_ids=[identity for identity, _ in pack_tasks(draft)],
+            published=published, source=source, library=db.session.get(Library, 1), csrf=csrf,
+            default_checklist=DEFAULT_CHECKLIST,
+            checklist=source.checklist if source and source.checklist is not None else DEFAULT_CHECKLIST,
+            task_ids=[identity for identity, _ in pack_tasks(source)],
             pack_review=review_pack(candidate, published) if reviewing else None,
             publish_token=publish_token(candidate, published) if reviewing else None,
             checklist_progress=checklist_state(published),
-            design=checklist_design(draft.checklist_design if draft else None),
+            design=checklist_design(source.checklist_design if source else None),
+            review_files=pack_files(details, candidate) if reviewing else [],
             draft_files=pack_files(details, draft) if draft else [],
             published_files=pack_files(details, published) if published else []))
         response.headers['Cache-Control'] = 'private, no-store'

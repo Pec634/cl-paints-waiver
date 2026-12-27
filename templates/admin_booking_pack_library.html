@@ -1,7 +1,12 @@
 {% extends 'rewards/base.html' %}
 {% block content %}
 <h1>Event pack library</h1>
-<p><a class="btn" href="{{ url_for('admin_bookings') }}">Back to bookings</a></p>
+<div class="nav">
+    <a class="btn" href="{{ url_for('admin_event_pack_workspace') }}">All event packs</a>
+    {% if selected_booking %}<a class="btn" href="{{ url_for('admin_booking_pack', booking_id=selected_booking) }}">Back to booking pack</a>{% endif %}
+    <a class="btn" href="{{ url_for('admin_bookings') }}">Back to bookings</a>
+    {% if library and bookings %}<a class="btn" href="#assign-pack">Choose a booking</a>{% endif %}
+</div>
 <section class="panel">
     <h2>Shared pack contents</h2>
     <p>Upload a client-shareable insurance certificate once. Each pack adds the selected booking’s details and instructions for requesting DBS verification.</p>
@@ -18,7 +23,7 @@
     </form>
 </section>
 {% if library and bookings %}
-<section class="panel">
+<section class="panel" id="assign-pack">
     <h2>Assign to a booking</h2>
     <p>Assigning copies the library into a draft you can preview and publish for that client.</p>
     <form method="post" class="client-form">

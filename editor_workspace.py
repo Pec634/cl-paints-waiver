@@ -24,6 +24,9 @@ TOOLS = (
         ('event_printables', 'Event printables'),
         ('admin_qr_analytics', 'QR codes & signs'),
     )),
+    ('Event packs', (
+        ('admin_event_pack_workspace', 'Event packs'),
+    )),
     ('Moodboards', (
         ('event_moodboard_editor', 'Event moodboards'),
         ('admin_moodboard', 'Design library & prices'),
@@ -31,6 +34,8 @@ TOOLS = (
 )
 
 RELATED_EDITORS = {
+    'admin_booking_pack': 'admin_event_pack_workspace',
+    'admin_booking_pack_library': 'admin_event_pack_workspace',
     'email_preview': 'communications_templates',
     'marketing_campaign': 'marketing_dashboard',
     'marketing_email_preview': 'marketing_dashboard',
