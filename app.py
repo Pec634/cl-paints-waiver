@@ -65,7 +65,7 @@ def admin_required(view_function):
                 return {'error':'Your admin session has expired. Sign in again, then retry.'}, 401
             remember_passkey_return('admin')
             return redirect(url_for('admin_login', expired=1))
-        if request.endpoint != 'pos_widget_summary' and (request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1'):
+        if request.endpoint not in ('pos_widget_summary','pos_app_update_manifest','pos_app_update_download') and (request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1'):
             session['admin_last_activity'] = now
         return view_function(*args, **kwargs)
 
@@ -3760,6 +3760,8 @@ register_pos(app, db, PosSale, Waiver, Participant, pos_access.required, PosProd
 # the device launcher. Event/venue information requires a separate authorised
 # page because the booking publicity label does not certify a public venue.
 from event_countdown import timing_payload
+from pos_app_updates import register as register_pos_app_updates
+register_pos_app_updates(app, admin_required)
 from staff_widgets import register as register_staff_widgets
 from staff_widget_readiness import readiness as widget_readiness
 

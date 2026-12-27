@@ -41,6 +41,7 @@ import org.json.JSONTokener;
 
 public class MainActivity extends ComponentActivity {
     private WebView web;
+    private PosUpdater updater;
     private ProgressBar progress;
     private LinearLayout errorPanel;
     private TextView errorText;
@@ -75,6 +76,7 @@ public class MainActivity extends ComponentActivity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        updater = new PosUpdater(this, this::safeUpdateScreen);
         if (state != null) {
             String payment = state.getString("pendingPayment");
             pendingPayment = payment == null ? null : Uri.parse(payment);
@@ -184,6 +186,7 @@ public class MainActivity extends ComponentActivity {
                     web.setVisibility(View.VISIBLE); errorPanel.setVisibility(View.GONE);
                     openPreparedPayment(view, url);
                     if (StaffWidgetPolicy.canRefresh(url)) StaffWidgetSync.portalNavigationCompleted(MainActivity.this);
+                    if (updater != null) updater.check(false);
                 }
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError error) {
@@ -242,7 +245,13 @@ public class MainActivity extends ComponentActivity {
             SumUpAPI.logout(); toast("Signed out of SumUp. Your staff sign-in is unchanged."); return true;
         });
         menu.getMenu().add("Open in browser").setOnMenuItemClickListener(item -> { external(currentUrl()); return true; });
+        menu.getMenu().add("Check for updates").setOnMenuItemClickListener(item -> { updater.check(true); return true; });
         menu.show();
+    }
+    private boolean safeUpdateScreen() {
+        return web != null && !failed && progress != null && progress.getVisibility() != View.VISIBLE
+            && pendingPayment == null && lastBrowserAuthUrl == null && PosUpdatePolicy.safeScreen(web.getUrl())
+            && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED);
     }
     private void download(String url, String agent, String disposition, String mime) {
         if (!PortalPolicy.trusted(url)) { toast("Open this document in your browser to download it."); return; }
@@ -498,11 +507,13 @@ public class MainActivity extends ComponentActivity {
         super.onResume();
         if (web != null) {
             web.onResume();
+            if (updater != null) updater.check(false);
             if (StaffWidgetPolicy.canRefresh(web.getUrl())) StaffWidgetSync.refresh(this, false, null);
         }
     }
     @Override protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
+        if (updater != null) updater.close();
         web.destroy(); super.onDestroy();
     }
 }

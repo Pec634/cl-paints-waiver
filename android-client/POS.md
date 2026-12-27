@@ -393,3 +393,59 @@ with arrows, with a compact row or grid depending on the available space.
 Preferences contain only fixed route choices and display flags, not event data.
 They are cleared when that widget is deleted. No new permission is granted.
 Existing launcher placements may need resizing after the APK update.
+
+
+## Private signed staff POS releases (0.3.7 onward)
+
+**More → Check for updates** is available in the native POS. Finish till work,
+return to Staff home or Dashboard and be signed in. An hourly-throttled check
+on that screen can show an in-app update notice. It does not run in the
+background, during payment or sign-in, or extend the portal session. Download
+requires a tap, and installation requires Android's explicit system prompt.
+Nothing installs silently, and a failed integrity check cannot open the installer.
+Only stable com.clpaints.pos builds can receive these updates. Debug previews
+(com.clpaints.pos.preview) cannot upgrade to the production package; install the
+first signed production app separately and confirm staff sign-in/reader on a
+device before retiring the preview. The production signing certificate must
+also be authorized in the existing passkey association configuration before
+testing passkey login; that certificate change is a separate controlled step.
+
+### Owner-controlled release workflow
+
+1. Keep the production signing keystore with the owner, securely backed up.
+   Reuse the same production signing key for future releases. Never commit a
+   private key, password or base64 keystore to Git, transfer it via chat, or use
+   the ephemeral runner debug key. Configure the GitHub Actions environment
+   pos-private-release with secrets POS_RELEASE_KEYSTORE_BASE64,
+   POS_RELEASE_KEYSTORE_PASSWORD, POS_RELEASE_KEY_ALIAS, POS_RELEASE_KEY_PASSWORD;
+   set its public POS_RELEASE_CERT_SHA256 variable to the trusted signing
+   certificate's SHA-256 fingerprint. These are owner-managed; no values are
+   created or changed by this feature.
+2. On the reviewed main branch, explicitly run Android POS private signed
+   release. It tests/lints, aligns, signs, verifies the package name/signing
+   certificate and creates the artifact ZIP with pos-release.apk and release.json.
+   No public GitHub release is created, no deployment runs automatically.
+   Download the artifact privately and test the APK on a staff device.
+3. Once approved, place both verified files together in a private, read-only
+   release directory outside source/static files on the existing portal's
+   authorized persistent storage. Configure POS_RELEASE_DIRECTORY to the
+   absolute directory path and POS_RELEASE_CERT_SHA256 to that public
+   fingerprint in the server environment. Use a new immutable directory per
+   release and switch the configured path only after both files are ready.
+   If storage/configuration is unavailable, leave the channel disabled.
+   The portal advertises the current artifact only after package metadata,
+   pinned certificate fingerprint, actual length and SHA-256 match. Both
+   manifest and APK require the existing staff POS or owner sign-in. The
+   updater downloads from the fixed HTTPS origin, refuses redirects and checks
+   length, digest, package, version and APK signing certificate against the
+   installed app before asking Android to install. Android performs its own
+   signature/install checks too.
+4. For rollback, disable the manifest (remove configured release directory)
+   or replace it with a later signed corrective build; downgrade installs are
+   rejected. Do not change the signing key or reuse version codes.
+
+This isn't a Play Store release or an exemption from Android developer
+verification. Consult the Android Developer Console's official requirements
+for private distribution, including the limited distribution account where
+appropriate. Owner-managed key setup, hosting configuration, certificate
+association, first production install and device validation are prerequisites.
