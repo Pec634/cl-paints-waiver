@@ -12,6 +12,8 @@ final class WidgetLayout {
         return result;
     }
     static boolean compactModule(int width,int height){return width<225 || height<175;}
+    static int displayHeight(int min,int max,boolean portrait){return portrait?Math.max(min,max):min;}
+    static int displayWidth(int min,int max,boolean portrait){return portrait?min:Math.max(min,max);}
     static boolean expanded(int height){return height>=210;}
     static boolean checklistFits(int height,boolean date,boolean sync) {
         return height >= 126+(date?19:0)+(sync?16:0)+25;

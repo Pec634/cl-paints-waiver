@@ -90,21 +90,21 @@ def register(app, admin_required, today_catalog, future_catalog, detail_lookup, 
         day = now.astimezone(UK).date()
         return select_candidate(today_catalog(day), session.get('pos_till_event') or {}, future_catalog(day), now)
 
-    @app.get('/admin/pos/widget-summary')
-    @admin_required
-    def pos_widget_summary():
-        now = datetime.now(timezone.utc)
-        # The endpoint does not extend the existing session's idle timeout.
-        if session.get('pos_staff_id'):
-            expiry = min(session.get('pos_last_activity', 0) + 1800,
-                         session.get('pos_signed_in_at', 0) + 28800)
-        else:
-            expiry = session.get('admin_last_activity', 0) + 1800
+    def build_summary(now,expiry,linked,device_mode=False):
         if expiry <= now.timestamp():
             response = jsonify(error='Sign in to CL Paints POS again.')
             response.status_code = 401
         else:
-            state, timing, row = selection(now)
+            day=now.astimezone(UK).date()
+            current=today_catalog(day)
+            future=list(future_catalog(day))
+            if device_mode:
+                # Device grants must authorise the underlying event type, not
+                # merely membership in the POS till.
+                current={'trading':{k:v for k,v in current['trading'].items() if detail_lookup(v,include_address=False)},
+                         'bookings':[v for v in current['bookings'] if detail_lookup(v,include_address=False)]}
+                future=[v for v in future if detail_lookup(v,include_address=False)]
+            state,timing,row=select_candidate(current,linked,future,now)
             detail = detail_lookup(row, include_address=False) if row else None
             kind = detail.get('kind') if detail else ('booking' if row and row.get('_record_kind') == 'booking' else 'event')
             checklists = checklist_lookup(detail, include_links=False) if detail else {}
@@ -132,6 +132,18 @@ def register(app, admin_required, today_catalog, future_catalog, detail_lookup, 
                 checklist_attention=bool(checklists.get('attention')), upcoming_starts=sorted(upcoming)[:3])
         response.headers['Cache-Control'] = 'private, no-store'
         return response
+
+    app.extensions['staff_widget_build_summary']=build_summary
+
+    @app.get('/admin/pos/widget-summary')
+    @admin_required
+    def pos_widget_summary():
+        now=datetime.now(timezone.utc)
+        if session.get('pos_staff_id'):
+            expiry=min(session.get('pos_last_activity',0)+1800,session.get('pos_signed_in_at',0)+28800)
+        else:
+            expiry=session.get('admin_last_activity',0)+1800
+        return build_summary(now,expiry,session.get('pos_till_event') or {})
 
     @app.get('/admin/pos/widget-event-details')
     @admin_required

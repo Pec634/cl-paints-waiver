@@ -22,7 +22,7 @@ public final class StaffShortcutsWidget extends AppWidgetProvider {
         int[] slots={R.id.widget_shortcut_0,R.id.widget_shortcut_1,R.id.widget_shortcut_2,R.id.widget_shortcut_3};
         for(int id:ids){
             java.util.List<String> order=WidgetPreferences.order(context,id);
-            boolean grid=WidgetLayout.grid(WidgetPreferences.width(manager,id),WidgetPreferences.height(manager,id),order.size());
+            boolean grid=WidgetLayout.grid(WidgetPreferences.width(context,manager,id),WidgetPreferences.height(context,manager,id),order.size());
             RemoteViews views=new RemoteViews(context.getPackageName(),grid?R.layout.staff_shortcuts_grid:R.layout.staff_shortcuts_widget);
             views.setOnClickPendingIntent(R.id.widget_settings,WidgetSettingsActivity.open(context,id));
             for(int n=0;n<slots.length;n++){

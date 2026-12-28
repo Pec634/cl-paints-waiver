@@ -246,6 +246,18 @@ public class MainActivity extends ComponentActivity {
         });
         menu.getMenu().add("Open in browser").setOnMenuItemClickListener(item -> { external(currentUrl()); return true; });
         menu.getMenu().add("Check for updates").setOnMenuItemClickListener(item -> { updater.check(true); return true; });
+        menu.getMenu().add(WidgetDeviceStore.enabled(this)?"Disable background widgets":"Authorise background widgets").setOnMenuItemClickListener(item -> {
+            if(WidgetDeviceStore.enabled(this))new android.app.AlertDialog.Builder(this).setTitle("Disable background widgets?")
+                .setMessage("This clears anonymous widget data on this device and requests server revocation. If offline, revoke it in Manage widget devices when connected.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Disable",(d,w)->WidgetDeviceAuthorisation.disable(this)).show();
+            else WidgetDeviceAuthorisation.enable(this,this::safeUpdateScreen);
+            return true;
+        });
+        menu.getMenu().add("Manage widget devices").setOnMenuItemClickListener(item -> {
+            if(safeUpdateScreen())load("https://my.clpaints.com/admin/pos/widget-devices");
+            else toast("Finish payment or sign-in, then open Staff home or Dashboard.");
+            return true;
+        });
         menu.show();
     }
     private boolean safeUpdateScreen() {

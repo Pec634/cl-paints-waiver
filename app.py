@@ -65,7 +65,7 @@ def admin_required(view_function):
                 return {'error':'Your admin session has expired. Sign in again, then retry.'}, 401
             remember_passkey_return('admin')
             return redirect(url_for('admin_login', expired=1))
-        if request.endpoint not in ('pos_widget_summary','pos_app_update_manifest','pos_app_update_download') and (request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1'):
+        if request.endpoint not in ('pos_widget_summary','pos_app_update_manifest','pos_app_update_download','pos_widget_device_prepare','pos_widget_device_authorise','pos_widget_device_identity') and (request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1'):
             session['admin_last_activity'] = now
         return view_function(*args, **kwargs)
 
@@ -3766,6 +3766,10 @@ from staff_widgets import register as register_staff_widgets
 from staff_widget_readiness import readiness as widget_readiness
 
 def widget_allowed(endpoint):
+    if hasattr(g,'widget_device_grants'):
+        if endpoint=='staff_check_rules' and g.widget_device_owner:return True
+        from staff_permissions import required_area
+        return required_area(endpoint,app.view_functions.get(endpoint)) in g.widget_device_grants
     return not session.get('pos_staff_id') or pos_access.allowed(endpoint)
 
 def widget_today_catalog(day):
@@ -3841,6 +3845,10 @@ def widget_checklists(detail, *, include_links=False):
 
 register_staff_widgets(app, admin_required, widget_today_catalog, widget_future_catalog, widget_event_detail,
                        widget_checklists)
+
+from staff_widget_devices import define_model as define_widget_device, register as register_widget_devices
+StaffWidgetDevice=define_widget_device(db)
+register_widget_devices(app,db,StaffWidgetDevice,pos_access,admin_required,app.extensions['staff_widget_build_summary'])
 
 from staff_widget_modules import register as register_widget_modules
 register_widget_modules(app, admin_required, widget_today_catalog, widget_future_catalog, widget_event_detail,
@@ -4163,6 +4171,7 @@ register_migrations(app, db, (
     # The participant photo model may have been introduced after older installations
     # already completed 0001/0002 (the only create_all revisions).
     ('0015_participant_photos', lambda: ParticipantPhoto.__table__.create(db.engine, checkfirst=True)),
+    ('0016_staff_widget_devices', lambda: StaffWidgetDevice.__table__.create(db.engine, checkfirst=True)),
 ))
 
 

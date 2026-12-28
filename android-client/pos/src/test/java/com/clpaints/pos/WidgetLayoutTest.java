@@ -7,6 +7,13 @@ public class WidgetLayoutTest {
         assertEquals(Arrays.asList("waiver","till"), WidgetLayout.order("waiver,https://invalid.test,till,waiver"));
         assertEquals(Arrays.asList("till"), WidgetLayout.order(""));
     }
+    @Test public void orientationUsesActualLauncherBounds(){
+        assertEquals(220,WidgetLayout.displayHeight(112,220,true));
+        assertEquals(112,WidgetLayout.displayHeight(112,220,false));
+        assertEquals(250,WidgetLayout.displayWidth(250,450,true));
+        assertEquals(450,WidgetLayout.displayWidth(250,450,false));
+        assertTrue(WidgetLayout.directionsFit(WidgetLayout.displayHeight(130,250,true),true,true,true));
+    }
     @Test public void layoutUsesAvailableSize(){
         assertFalse(WidgetLayout.expanded(144));
         assertTrue(WidgetLayout.expanded(250));

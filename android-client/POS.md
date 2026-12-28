@@ -488,3 +488,38 @@ Actual cell sizes, padding, font scaling and available resize steps depend on
 the launcher, so the app cannot guarantee these precise grid dimensions.
 Older launchers use dp defaults. Existing widget instances retain their
 placement and settings; resize or remove/re-add if desired.
+
+
+## Personal device background widgets (0.3.9)
+
+Sign in and open Staff home or Dashboard, then More → Authorise background
+widgets. Confirm only on your personal/trusted device. Existing POS plus an
+event, booking or event-day grant is required for staff opt-in. Authorised
+devices receive anonymous time and permitted checklist totals for up to 30
+days; never addresses, names, financial amounts, or a portal sign-in session.
+The opaque random credential is encrypted with a non-exportable Android
+Keystore AES-GCM key; only a SHA-256 hash and scoped principal/grants are stored
+server-side. Credential rotation requires explicit authorisation; revoked,
+expired or changed staff permissions/PINs invalidate the token. Device refresh
+does not extend the ordinary portal session. JobScheduler requests network
+refresh roughly every 15 minutes, subject to Android battery/scheduling;
+no foreground service or guaranteed interval. A local timer uses the last
+verified clock; stale after 20 minutes and hidden when the 30-minute snapshot
+expires. An offline device cannot receive revocation until its next network
+request, so cached data has a strict validity window.
+
+Ordinary sign-out leaves authorised anonymous background sync separate;
+signing into a different account triggers revocation/clear on the next
+authenticated portal navigation. Private details and every action still
+require normal sign-in. More → Disable background widgets clears the local
+credential and snapshots immediately and requests server revocation; if
+offline, revoke from the management page once connected. More → Manage
+widget devices lists a staff member's own device authorisations, or all
+authorisations for the owner. Revoke a lost device here. Staff grants are
+rechecked on every token request; no permission is enlarged. Device settings
+are never shared with the client app. Removing the last data widget stops
+periodic refresh; adding one restarts it until authorisation expires.
+The countdown uses portrait/landscape launcher size bounds and always
+provides a visible directions action when details are allowed and that
+preference is enabled: a full button where it fits, a compact header action
+otherwise. No private address appears on the launcher.

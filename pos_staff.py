@@ -81,9 +81,9 @@ class PosAccess:
             remember_passkey_return('admin')
             login = 'admin_login' if not request.path.startswith('/admin/pos') and 'admin_login' in self.app.view_functions else 'pos_staff_login'
             return redirect(url_for(login,expired=1))
-        if request.endpoint not in ('pos_widget_summary','pos_app_update_manifest','pos_app_update_download') and (request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1'):
+        if request.endpoint not in ('pos_widget_summary','pos_app_update_manifest','pos_app_update_download','pos_widget_device_prepare','pos_widget_device_authorise','pos_widget_device_identity') and (request.endpoint not in ('pos_stock', 'pos_waiver_search', 'admin_participants') or request.headers.get('X-Portal-Refresh') != '1'):
             session['pos_last_activity']=now
-        if request.endpoint not in ('pos_widget_summary','pos_app_update_manifest','pos_app_update_download'):
+        if request.endpoint not in ('pos_widget_summary','pos_app_update_manifest','pos_app_update_download','pos_widget_device_prepare','pos_widget_device_authorise','pos_widget_device_identity'):
             session.setdefault('client_csrf',secrets.token_urlsafe(32))
         return None
 
@@ -208,6 +208,9 @@ class PosAccess:
                         duplicate=Staff.query.filter(Staff.pin_digest==digest).first()
                         if duplicate and duplicate.id!=identity:
                             raise ValueError('That PIN is already allocated to another staff member.')
+                    if identity and (pin or not request.form.get('enabled')=='yes' or selected!=permissions(staff)):
+                        revoke=app.extensions.get('revoke_staff_widget_devices')
+                        if revoke:revoke(identity)
                     staff.username,staff.name,staff.role = username,name,role
                     staff.permissions_json=json.dumps(sorted(selected))
                     staff.enabled = request.form.get('enabled')=='yes'

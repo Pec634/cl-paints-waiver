@@ -21,7 +21,7 @@ final class StaffWidgetSync {
     private static final String PREFS = "staff_widget_anonymous_timer";
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static int generation, activeGeneration = -1;
+    private static final WidgetRefreshFence FENCE=new WidgetRefreshFence();
     private static long lastAttempt;
 
     private static SharedPreferences prefs(Context context) {
@@ -48,13 +48,13 @@ final class StaffWidgetSync {
             StaffWidgetTimer timer = read(context);
             if (timer != null && !timer.valid(SystemClock.elapsedRealtime(), System.currentTimeMillis())) {
                 boolean blocked = prefs(context).getBoolean("session_blocked", false);
-                prefs(context).edit().clear().putBoolean("session_blocked", blocked).apply();
+                prefs(context).edit().clear().putBoolean("session_blocked", blocked).putBoolean("identity_pending",prefs(context).getBoolean("identity_pending",false)).apply();
             }
         }
     }
 
     private static void write(Context context, StaffWidgetTimer timer) {
-        prefs(context).edit().clear().putString("state", timer.state).putLong("server", timer.server)
+        prefs(context).edit().clear().putBoolean("identity_pending",prefs(context).getBoolean("identity_pending",false)).putString("state", timer.state).putLong("server", timer.server)
             .putLong("expiry", timer.expiry).putLong("start", timer.start).putLong("finish", timer.finish)
             .putLong("elapsed", timer.receivedElapsed).putLong("wall", timer.receivedWall)
             .putString("event_kind", timer.eventKind).putBoolean("details_available", timer.detailsAvailable)
@@ -69,11 +69,14 @@ final class StaffWidgetSync {
         reset(context, prefs(context).getBoolean("session_blocked", false));
     }
 
-    static void suspendSession(Context context) { reset(context, true); }
+    static void suspendSession(Context context) {
+        reset(context,true);
+        if(WidgetDeviceStore.enabled(context)){prefs(context).edit().putBoolean("identity_pending",true).apply();WidgetDeviceJob.schedule(context);refreshDevice(context,null);}
+    }
 
     private static void reset(Context context, boolean blocked) {
         synchronized (StaffWidgetSync.class) {
-            generation++;
+            FENCE.invalidate();
             lastAttempt = 0;
             prefs(context).edit().clear().putBoolean("session_blocked", blocked).apply();
         }
@@ -82,53 +85,73 @@ final class StaffWidgetSync {
 
     static void portalNavigationCompleted(Context context) {
         synchronized (StaffWidgetSync.class) {
-            if (prefs(context).getBoolean("session_blocked", false)) {
-                prefs(context).edit().remove("session_blocked").apply();
-                lastAttempt = 0;
+            // Invalidate any older in-flight device response on a newly loaded
+            // authenticated page, especially after a sign-in transition.
+            if(WidgetDeviceStore.enabled(context)){
+                FENCE.invalidate();lastAttempt=0;
+                if(prefs(context).getBoolean("identity_pending",false))
+                    prefs(context).edit().clear().apply();
             }
+            prefs(context).edit().remove("session_blocked").remove("identity_pending").apply();
         }
-        refresh(context, false, null);
+        StaffCountdownWidget.render(context);
+        WidgetDeviceJob.schedule(context);
+        refresh(context, true, null);
     }
 
-    static void refresh(Context raw, boolean force, Runnable finished) {
+    static void refresh(Context raw,boolean force,Runnable finished){refresh(raw,force,false,finished);}
+    static void refreshDevice(Context raw,Runnable finished){refresh(raw,true,true,finished);}
+    private static void refresh(Context raw, boolean force, boolean deviceOnly,Runnable finished) {
         Context context = raw.getApplicationContext();
-        final int requestedGeneration;
+        final long requestedGeneration;
         synchronized (StaffWidgetSync.class) {
-            if (!StaffCountdownWidget.enabled(context) || prefs(context).getBoolean("session_blocked", false)
-                || activeGeneration == generation ||
-                (!force && lastAttempt > 0 && SystemClock.elapsedRealtime() - lastAttempt < 20_000)) {
-                if (finished != null) finished.run();
-                return;
+            // Only dispatch bookkeeping under the cache monitor. In particular
+            // do not call the completion callback, CookieManager or HTTPS here.
+            if (!StaffCountdownWidget.enabled(context) || (prefs(context).getBoolean("session_blocked", false) && !WidgetDeviceStore.enabled(context))
+                || (deviceOnly&&!WidgetDeviceStore.enabled(context))
+                || (!force && lastAttempt > 0 && SystemClock.elapsedRealtime() - lastAttempt < 20_000)) {
+                requestedGeneration=-1;
+            }else{
+                requestedGeneration=FENCE.begin();
+                if(requestedGeneration>=0)lastAttempt=SystemClock.elapsedRealtime();
             }
-            requestedGeneration = generation;
-            activeGeneration = generation;
-            lastAttempt = SystemClock.elapsedRealtime();
         }
+        if(requestedGeneration<0){if(finished!=null)finished.run();return;}
         WORKER.execute(() -> {
             StaffWidgetTimer candidate = null;
-            boolean invalidSession = false;
+            boolean invalidSession = false, invalidDevice=false;
             HttpsURLConnection connection = null;
             try {
-                synchronized (StaffWidgetSync.class) {
-                    if (requestedGeneration != generation) return;
+                // The worker never takes the cache monitor for network I/O.
+                // Recheck the generation before each request; completion below
+                // fences results against sign-out, disable and account switches.
+                if(!FENCE.current(requestedGeneration))return;
+                boolean hadDevice=WidgetDeviceStore.enabled(context);
+                String device=WidgetDeviceStore.token(context);
+                String cookie=deviceOnly?null:CookieManager.getInstance().getCookie(StaffWidgetPolicy.SUMMARY);
+                if(hadDevice&&device==null){invalidSession=true;invalidDevice=true;}
+                if(device!=null&&!deviceOnly){
+                    if(!FENCE.current(requestedGeneration))return;
+                    int identity=WidgetDeviceAuthorisation.checkIdentity(device,cookie);
+                    if(!FENCE.current(requestedGeneration))return;
+                    if(identity==403||identity==409){invalidSession=true;invalidDevice=true;WidgetDeviceAuthorisation.revoke(device);}
+                    else if(identity!=200&&identity!=401)throw new java.io.IOException();
                 }
-                String cookie = CookieManager.getInstance().getCookie(StaffWidgetPolicy.SUMMARY);
-                if (cookie == null || cookie.isEmpty()) {
-                    invalidSession = true;
-                } else {
-                    // TLS and hostname verification stay at the Android defaults;
-                    // a redirected request must never carry this authenticated cookie.
-                    connection = (HttpsURLConnection) new URL(StaffWidgetPolicy.SUMMARY).openConnection();
-                    connection.setInstanceFollowRedirects(false);
-                    connection.setConnectTimeout(2500);
-                    connection.setReadTimeout(2500);
-                    connection.setUseCaches(false);
-                    connection.setRequestProperty("Accept", "application/json");
-                    connection.setRequestProperty("Cache-Control", "no-store");
-                    connection.setRequestProperty("Cookie", cookie);
+                if(!FENCE.current(requestedGeneration))return;
+                if(!invalidSession){
+                    if(device!=null){
+                        // Device sync never attaches a portal session cookie.
+                        connection=WidgetDeviceAuthorisation.connect(WidgetDeviceAuthorisation.SUMMARY,"GET",device,null,null);
+                    }else if(cookie==null||cookie.isEmpty()){
+                        invalidSession=true;
+                    }else{
+                        connection=WidgetDeviceAuthorisation.connect(StaffWidgetPolicy.SUMMARY,"GET",null,cookie,null);
+                    }
+                }
+                if(connection!=null){
                     int status = connection.getResponseCode();
                     if (status == 401 || status == 403 || (status >= 300 && status < 400)) {
-                        invalidSession = true;
+                        invalidSession = true; invalidDevice=device!=null;
                     } else if (status == 200 && connection.getContentType() != null
                         && connection.getContentType().startsWith("application/json")) {
                         long deadline = SystemClock.elapsedRealtime() + 4000;
@@ -157,12 +180,13 @@ final class StaffWidgetSync {
             } finally {
                 if (connection != null) connection.disconnect();
                 final boolean signedOut = invalidSession;
+                final boolean revokeDevice=invalidDevice;
                 final StaffWidgetTimer verified = candidate;
                 MAIN.post(() -> {
                     try {
                         synchronized (StaffWidgetSync.class) {
-                            if (activeGeneration == requestedGeneration) activeGeneration = -1;
-                            if (requestedGeneration != generation) return;
+                            if(!FENCE.finish(requestedGeneration))return;
+                            if(revokeDevice){WidgetDeviceStore.clear(context);WidgetDeviceJob.cancel(context);}
                             if (signedOut) prefs(context).edit().clear().putBoolean("session_blocked", true).apply();
                             else if (verified != null && StaffCountdownWidget.enabled(context)) write(context, verified);
                         }

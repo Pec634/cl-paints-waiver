@@ -23,11 +23,13 @@ final class WidgetPreferences {
         for(String field:FIELDS)e.remove(id+":"+field);
         e.apply();
     }
-    static int height(AppWidgetManager m,int id) {
-        Bundle options=m.getAppWidgetOptions(id);
-        return options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,200);
+    static boolean portrait(Context c){return c.getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;}
+    static int height(Context c,AppWidgetManager m,int id) {
+        Bundle o=m.getAppWidgetOptions(id);int min=o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,200);
+        return WidgetLayout.displayHeight(min,o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,min),portrait(c));
     }
-    static int width(AppWidgetManager m,int id) {
-        return m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,250);
+    static int width(Context c,AppWidgetManager m,int id) {
+        Bundle o=m.getAppWidgetOptions(id);int min=o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,250);
+        return WidgetLayout.displayWidth(min,o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,min),portrait(c));
     }
 }

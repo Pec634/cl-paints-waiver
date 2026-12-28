@@ -17,9 +17,9 @@ public final class StaffModuleWidget extends AppWidgetProvider {
         boolean valid=timer!=null&&timer.valid(SystemClock.elapsedRealtime(),System.currentTimeMillis());
         for(int id:m.getAppWidgetIds(new ComponentName(c,StaffModuleWidget.class))){
             String type=type(c,id);
-            boolean compact=WidgetLayout.compactModule(WidgetPreferences.width(m,id),WidgetPreferences.height(m,id));
+            boolean compact=WidgetLayout.compactModule(WidgetPreferences.width(c,m,id),WidgetPreferences.height(c,m,id));
             RemoteViews v=new RemoteViews(c.getPackageName(),compact?R.layout.staff_module_compact:R.layout.staff_module_widget);
-            v.setTextViewText(R.id.module_title,compact?StaffModulePolicy.compactLabel(type):StaffModulePolicy.label(type));
+            v.setTextViewText(R.id.module_title,(valid&&SystemClock.elapsedRealtime()-timer.receivedElapsed>20*60_000L?"Stale · ":"")+(compact?StaffModulePolicy.compactLabel(type):StaffModulePolicy.label(type)));
             v.setTextViewText(R.id.module_status,compact?StaffModulePolicy.compactStatus(type,timer,valid,SystemClock.elapsedRealtime()):StaffModulePolicy.status(type,timer,valid,SystemClock.elapsedRealtime()));
             v.setTextColor(R.id.module_status,StaffModulePolicy.colour(type,timer,valid));
             // Any route still goes through staff sign-in, grants and active-sale guard.
@@ -28,8 +28,8 @@ public final class StaffModuleWidget extends AppWidgetProvider {
             m.updateAppWidget(id,v);
         }
     }
-    @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){StaffCountdownWidget.render(c);PendingResult result=goAsync();StaffWidgetSync.refresh(c,true,result::finish);}
+    @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){StaffCountdownWidget.render(c);WidgetDeviceJob.schedule(c);PendingResult result=goAsync();StaffWidgetSync.refresh(c,true,result::finish);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,android.os.Bundle options){render(c);}
     @Override public void onDeleted(Context c,int[] ids){for(int id:ids)WidgetPreferences.clear(c,id);}
-    @Override public void onDisabled(Context c){if(!StaffCountdownWidget.enabled(c))StaffWidgetSync.clear(c);}
+    @Override public void onDisabled(Context c){if(!StaffCountdownWidget.enabled(c)){WidgetDeviceJob.cancel(c);StaffWidgetSync.clear(c);}}
 }
