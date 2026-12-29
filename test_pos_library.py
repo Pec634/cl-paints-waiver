@@ -127,6 +127,7 @@ class PosLibraryTest(unittest.TestCase):
         self.Handover = daily_handovers.define_model(self.db)
         self.Movement = cash_journal.define_model(self.db)
         self.TillCount = cash_journal.define_till_count_model(self.db)
+        self.FloatOutcome = cash_journal.define_event_float_outcome_model(self.db)
         class BusinessSetting(self.db.Model):
             key = self.db.Column(self.db.String(100),primary_key=True)
             value = self.db.Column(self.db.Text)
@@ -149,8 +150,8 @@ class PosLibraryTest(unittest.TestCase):
         self.reader = Mock()
         register_refunds(self.app, self.db, self.Sale, self.Refund, self.access.required, self.reader,self.mail)
         pos_operations.register(self.app,self.db,self.operation_models,self.Sale,Waiver,self.access,self.ledger)
-        cash_journal.register(self.app,self.db,self.Movement,self.Cashup,BusinessSetting,self.TillCount,staff_only,Event,
-            Booking,PaymentEntry)
+        cash_journal.register(self.app,self.db,self.Movement,self.Cashup,BusinessSetting,self.TillCount,self.FloatOutcome,staff_only,Event,
+            Booking,PaymentEntry,lambda booking:[])
         daily_handovers.register(self.app,self.db,self.Handover,Booking,lambda booking:[],staff_only,self.Cashup)
         for endpoint in ('event_day_dashboard','connecteam_rota','payments_overview'):
             self.app.add_url_rule('/test/'+endpoint,endpoint,lambda:'Test')

@@ -300,22 +300,31 @@ class ParticipantPhotosTest(unittest.TestCase):
             assert(input.files[0]?.name === 'photo.jpg', 'captured image is selected for upload');
             assert(!control.querySelector('[data-photo-preview]').hidden, 'selected image preview');
             assert(control.querySelector('[data-photo-status]').textContent.includes('photo.jpg'), 'selected filename');
-            window.fetch = async (_, options) => {
+            let requestDestination;
+            window.fetch = async (url, options) => {
+                requestDestination = url;
                 if (options.body.get('image').name !== 'photo.jpg') throw Error('Missing photo in upload');
                 return new Response('Forbidden', {status:403});
             };
             control.querySelector('form').requestSubmit();
             await new Promise(resolve => setTimeout(resolve, 50));
+            assert(requestDestination === control.querySelector('form').getAttribute('action'), 'upload must target the participant URL, not the hidden action input');
             assert(control.querySelector('[data-photo-status]').textContent.includes('permission to upload'), 'permission denial has actionable message');
             assert(dialog.open && input.files.length === 1, 'permission denial retains the selected image');
-            window.fetch = async (_, options) => {
-                if (options.body.get('image').name !== 'photo.jpg') throw Error('Missing photo in upload');
+            const deviceFiles = new DataTransfer();
+            deviceFiles.items.add(new File([image], 'selected-device.jpg', {type:'image/jpeg'}));
+            input.files = deviceFiles.files;
+            change(input);
+            window.fetch = async (url, options) => {
+                requestDestination = url;
+                if (options.body.get('image').name !== 'selected-device.jpg') throw Error('Missing photo in upload');
                 return new Response(JSON.stringify({error:'Choose a smaller photograph.'}), {
                     status:400, headers:{'Content-Type':'application/json'}
                 });
             };
             control.querySelector('form').requestSubmit();
             await new Promise(resolve => setTimeout(resolve, 50));
+            assert(requestDestination === control.querySelector('form').getAttribute('action'), 'device upload must target the participant URL');
             assert(dialog.open && input.files.length === 1, 'failed upload keeps selected file');
             assert(!control.querySelector('[data-photo-preview]').hidden, 'failed upload keeps preview');
             assert(control.querySelector('[data-photo-status]').textContent === 'Choose a smaller photograph.', 'server error appears in dialog');
