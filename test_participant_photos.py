@@ -60,6 +60,23 @@ class ParticipantPhotosTest(unittest.TestCase):
         self.assertIn('using their waiver email', unlinked.json['error'])
         self.assertEqual(main.ParticipantPhoto.query.count(), 1)
 
+    def test_iphone_heic_is_saved_as_private_jpeg(self):
+        image = BytesIO()
+        exif = Image.Exif()
+        exif[270] = 'PRIVATE CAMERA METADATA'
+        Image.new('RGB', (90, 60), 'purple').save(image, format='HEIF', exif=exif)
+        image.seek(0)
+        response = self.upload(self.admin, self.admin_path, headers={'Accept':'application/json'},
+                               image=(image, 'IMG_0001.HEIC', 'application/octet-stream'))
+        self.assertEqual(response.status_code, 200, response.data)
+        photo = main.ParticipantPhoto.query.one()
+        self.assertEqual(photo.client_id, self.account.id)
+        with Image.open(BytesIO(photo.content)) as saved:
+            self.assertEqual(saved.format, 'JPEG')
+            self.assertNotIn(270, saved.getexif())
+        self.assertEqual(self.client.get(f'/participant-photos/{photo.id}/image').status_code, 200)
+        self.assertEqual(main.app.test_client().get(f'/participant-photos/{photo.id}/image').status_code, 401)
+
     def test_unlinked_participant_search_does_not_offer_an_upload_that_cannot_save(self):
         self.person.waiver.responsible_email = 'unlinked-photo@example.com'
         main.db.session.commit()
@@ -320,6 +337,18 @@ class ParticipantPhotosTest(unittest.TestCase):
             assert(!control.querySelector('[data-photo-preview]').hidden, 'failed upload keeps preview');
             assert(control.querySelector('[data-photo-status]').textContent === 'Choose a smaller photograph.', 'server error appears in dialog');
             assert(!control.querySelector('[data-photo-save]').disabled, 'failed upload can be retried');
+            camera.files = files.files;
+            window.DataTransfer = class { constructor() { throw new Error('Unsupported'); } };
+            change(camera);
+            assert(!input.required, 'capture fallback can submit without a device selection');
+            let uploaded;
+            window.fetch = async (_, options) => {
+                uploaded = options.body.get('image');
+                return new Response('{}', {status:400, headers:{'Content-Type':'application/json'}});
+            };
+            control.querySelector('form').requestSubmit();
+            await new Promise(resolve => setTimeout(resolve, 50));
+            assert(uploaded?.name === 'photo.jpg', 'camera upload works without DataTransfer');
             control.querySelector('[data-photo-close]').click();
             assert(!dialog.open, 'cancel closes the dialog');
             dialog.dispatchEvent(new Event('close'));

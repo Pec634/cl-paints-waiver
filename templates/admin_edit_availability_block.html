@@ -10,8 +10,16 @@
     <label>Ends (UK time)<input type="datetime-local" name="ends_at" step="1" value="{{ request.form.get('ends_at', block.ends_at.isoformat(timespec='seconds')) }}" required></label>
   </div>
   <label>Internal notes (optional)<textarea name="reason" maxlength="200" rows="3">{{ request.form.get('reason', block.reason) }}</textarea></label>
+  {% if overlaps %}
+  <div class="booking-admin-notice" role="status">
+    <strong>These dates overlap accepted bookings</strong>
+    <ul>{% for row in overlaps %}<li>{{ row.booking.public_reference }} &middot; {{ row.start.strftime('%d %b %Y %H:%M') }} to {{ row.end.strftime('%d %b %Y %H:%M') }}</li>{% endfor %}</ul>
+    <label><input type="checkbox" name="confirm_overlap" value="yes"> Save despite these overlaps</label>
+  </div>
+  {% elif checked %}<p role="status">No accepted bookings overlap the proposed dates.</p>{% endif %}
   <div class="client-action-row">
-    <button class="btn primary" type="submit">Save changes</button>
+    <button class="btn primary" type="submit" name="action" value="save">Save changes</button>
+    <button class="btn" type="submit" name="action" value="preview">Check overlaps</button>
     <a class="btn" href="{{ url_for('admin_calendar', month=block.starts_at.strftime('%Y-%m')) }}">Cancel</a>
     <button class="btn danger" type="submit" formnovalidate
             formaction="{{ url_for('delete_availability_block', block_id=block.id) }}"

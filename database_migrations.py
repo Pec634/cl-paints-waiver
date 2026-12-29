@@ -85,14 +85,32 @@ def register(app, db, revisions):
         updated = list(upgrade())
         click.echo('Applied ' + ', '.join(updated) if updated else 'Database is up to date.')
 
-    @app.cli.command('db-check')
-    def db_check():
-        """Check migration status without altering the database."""
+    def check_schema():
         applied = applied_revisions(db.engine)
         pending = [revision for revision, _ in revisions if revision not in applied]
         if pending:
             raise click.ClickException('Pending database revisions: ' + ', '.join(pending))
+
+    @app.cli.command('db-check')
+    def db_check():
+        """Check migration status without altering the database."""
+        check_schema()
         click.echo('Database is up to date.')
+
+    @app.cli.command('release-check')
+    def release_check():
+        """Check the migrated database and smoke-test the admin cash pages."""
+        check_schema()
+        if not inspect(db.engine).has_table('participant_photo'):
+            raise click.ClickException('The participant photo table is missing from the release database.')
+        client = app.test_client()
+        with client.session_transaction() as state:
+            state['admin_authenticated'] = True
+        for path in ('/admin/dashboard', '/admin/cash-movements'):
+            response = client.get(path)
+            if response.status_code != 200 or b'id="event-float-outcome"' not in response.data:
+                raise click.ClickException(f'Release smoke check failed for {path} (HTTP {response.status_code}).')
+            click.echo(f'{path} passed.')
 
     # Standalone in-memory applications, including fixtures, have no persisted state to migrate.
     with app.app_context():

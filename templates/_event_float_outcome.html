@@ -5,6 +5,7 @@
   {% set transfers_due = till_float.fresh and till_float.target and ((till_float.rows|selectattr('short')|first) or (till_float.rows|selectattr('surplus')|first)) %}
   <details class="panel dashboard-event-float" id="event-float-outcome"{% if transfers_due %} data-transfer-due{% endif %}{% if event_float.selected_key or messages %} open{% endif %}>
     <summary>Record event denominations{% if transfers_due %} <span class="dashboard-float-alert">Transfers due</span>{% endif %}</summary>
+    <p><a href="{{ url_for('admin_cash_movements', preflight=1, _anchor='till-float') }}">Open pre-event float check</a></p>
     {% if transfers_due %}<p><a href="#dashboard-cash-heading">See denominations and transfer directions</a></p>{% endif %}
     {% for category, message in messages %}
       {% set is_error = category == 'event-float-error' %}
@@ -12,7 +13,7 @@
     {% endfor %}
 {% else %}
   <section class="panel" id="event-float-outcome" aria-labelledby="event-float-heading">
-    <h2 id="event-float-heading">Event cash denominations</h2>
+    <h2 id="event-float-heading">{{ 'Decision to go ahead with a shortage' if event_float.planning else 'Event cash denominations' }}</h2>
 {% endif %}
   {% if event_float.choices %}
       {% if event_float.selected_record %}
@@ -20,7 +21,7 @@
       {% endif %}
       <form class="client-form" method="post" action="{{ url_for('admin_event_float_outcome') }}">
         <input type="hidden" name="csrf_token" value="{{ event_float.csrf }}">
-        <input type="hidden" name="return_to" value="{{ 'dashboard' if on_dashboard else 'cash' }}">
+        <input type="hidden" name="return_to" value="{{ 'preflight' if event_float.planning else 'dashboard' if on_dashboard else 'cash' }}">
         <div class="client-grid">
           <label>Event
             <select name="event_key" required>
@@ -30,19 +31,23 @@
               {% endfor %}
             </select>
           </label>
+          {% if event_float.planning %}
+          <input type="hidden" name="outcome" value="plan_short">
+          {% else %}
           <label>Denomination outcome
             <select name="outcome" required>
               <option value="">Choose the outcome</option>
-              {% for value, label in event_float.labels.items() %}
+              {% for value, label in event_float.labels.items() if value != 'plan_short' %}
               <option value="{{ value }}">{{ label }}</option>
               {% endfor %}
             </select>
           </label>
+          {% endif %}
         </div>
         <label>Notes (optional)
           <textarea name="note" rows="2" maxlength="1000"></textarea>
         </label>
-        <div><button class="btn primary" type="submit">Save denomination outcome</button></div>
+        <div><button class="btn primary" type="submit">{{ 'Record decision' if event_float.planning else 'Save denomination outcome' }}</button></div>
       </form>
   {% else %}
     <p>No events are available to record.</p>

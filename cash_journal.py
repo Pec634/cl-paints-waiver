@@ -14,6 +14,7 @@ PAYMENT_LOCATIONS = dict(LOCATIONS, sumup='SumUp bank account')
 FLOAT_OUTCOMES = {
     'short': 'Went ahead without the required denominations',
     'met': 'Went ahead with the required denominations',
+    'plan_short': 'Decision to go ahead with a denomination shortage',
 }
 
 
@@ -180,8 +181,9 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
             return f'b:{event.booking_id}:{event.booking_day_number - 1}:{event.event_date.isoformat()}'
         return f'e:{event.id}'
 
-    def event_float_choices(today):
-        saved_events = Event.query.filter(db.or_(Event.event_date.is_(None), Event.event_date <= today))
+    def event_float_choices(today, planning=False):
+        saved_events = Event.query.filter(Event.event_date >= today if planning else
+            db.or_(Event.event_date.is_(None), Event.event_date <= today))
         choices = {}
         for event in saved_events:
             key = event_float_key(event)
@@ -192,28 +194,28 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
                     day = date.fromisoformat(event.get('date', ''))
                 except (TypeError, ValueError):
                     continue
-                if day <= today:
+                if (day >= today if planning else day <= today):
                     label = event.get('event_type') or 'Booking'
                     name = f'{label} · {booking.public_reference} · Day {index + 1}'
                     key = f'b:{booking.id}:{index}:{day.isoformat()}'
                     choices.setdefault(key, dict(key=key, name=name, date=day))
         choices = list(choices.values())
         choices.sort(key=lambda choice: choice['name'].casefold())
-        choices.sort(key=lambda choice: choice['date'] or date.min, reverse=True)
+        choices.sort(key=lambda choice: choice['date'] or date.min, reverse=not planning)
         return choices
 
     def latest_outcome(event_key):
         return FloatOutcome.query.filter_by(event_key=event_key).order_by(FloatOutcome.revision.desc()).first()
 
-    def event_float_view(today, *, selected_key='', show_recent=False):
-        choices = event_float_choices(today)
+    def event_float_view(today, *, selected_key='', show_recent=False, planning=False):
+        choices = event_float_choices(today, planning)
         choice_keys = {choice['key'] for choice in choices}
         selected_key = selected_key if selected_key in choice_keys else ''
         recent = []
         if show_recent:
             latest = db.session.query(db.func.max(FloatOutcome.id)).group_by(FloatOutcome.event_key)
             recent = FloatOutcome.query.filter(FloatOutcome.id.in_(latest)).order_by(FloatOutcome.id.desc()).limit(5).all()
-        return dict(choices=choices, choice_keys=choice_keys, recent=recent, labels=FLOAT_OUTCOMES,
+        return dict(choices=choices, choice_keys=choice_keys, recent=recent, labels=FLOAT_OUTCOMES, planning=planning,
                     selected_key=selected_key, selected_record=latest_outcome(selected_key) if selected_key else None,
                     csrf=session.setdefault('cash_journal_csrf', secrets.token_urlsafe(32)))
 
@@ -226,18 +228,25 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
         if not csrf or not secrets.compare_digest(csrf, request.form.get('csrf_token', '')):
             abort(400)
         dashboard = request.form.get('return_to') == 'dashboard'
+        planning = request.form.get('return_to') == 'preflight'
         event_key = request.form.get('event_key', '')
         outcome = request.form.get('outcome', '')
         note = request.form.get('note', '').strip()
         today = datetime.now(ZoneInfo('Europe/London')).date()
-        event = next((choice for choice in event_float_choices(today) if choice['key'] == event_key), None)
+        event = next((choice for choice in event_float_choices(today, planning) if choice['key'] == event_key), None)
         try:
             if not event:
-                raise ValueError('Choose an event scheduled for today or earlier.')
-            if outcome not in FLOAT_OUTCOMES or len(note) > 1000:
+                raise ValueError('Choose an upcoming event.' if planning else 'Choose an event scheduled for today or earlier.')
+            if outcome not in (('plan_short',) if planning else ('short', 'met')) or len(note) > 1000:
                 raise ValueError('Choose a denomination outcome and keep the note within 1,000 characters.')
             lock()
+            if planning:
+                view = till_view()
+                if not view['target'] or not view['fresh'] or not view['short_total']:
+                    raise ValueError('Save a current till count that shows a denomination shortage before recording this decision.')
             previous = latest_outcome(event_key)
+            if planning and previous and previous.outcome != 'plan_short':
+                raise ValueError('An outcome has already been recorded for this event.')
             if not previous or (previous.outcome, previous.note) != (outcome, note):
                 db.session.add(FloatOutcome(event_key=event_key, revision=previous.revision + 1 if previous else 1,
                     event_name=event['name'], event_date=event['date'], outcome=outcome, note=note,
@@ -249,7 +258,8 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
             message = 'The event outcome changed. Review it and try again.' if isinstance(exc, IntegrityError) else str(exc)
             flash(message, 'event-float-error' if dashboard else 'error')
         return redirect(url_for('admin_dashboard' if dashboard else 'admin_cash_movements',
-                                float_event=event['key'] if event else None, _anchor='event-float-outcome'))
+                                preflight=1 if planning else None, float_event=event['key'] if event else None,
+                                _anchor='event-float-outcome'))
 
     @app.post('/admin/cash-movements/till-count')
     @admin_required
@@ -282,6 +292,8 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
         except (ValueError, IntegrityError) as exc:
             db.session.rollback()
             flash(str(exc) if not isinstance(exc, IntegrityError) else 'The count changed. Reload before saving.', 'error')
+        if request.args.get('preflight') == '1':
+            return redirect(url_for('admin_cash_movements', preflight=1, _anchor='till-float'))
         return redirect(url_for('admin_cash_movements'))
 
     @app.route('/admin/cash-movements', methods=['GET', 'POST'])
@@ -289,6 +301,7 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
     def admin_cash_movements():
         closed_event = None
         linked_event = None
+        preflight = request.args.get('preflight') == '1' and not request.args.get('closed_event')
         if request.args.get('event_id'):
             linked_event = db.get_or_404(Event, request.args.get('event_id', type=int))
         if request.args.get('closed_event'):
@@ -435,13 +448,13 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
                     return redirect(url_for('admin_cash_movements', show_float=1, _anchor='till-float'))
                 if action in ('denomination_transfer', 'float_transfer'):
                     anchor = 'float-denomination-' + str(request.form.get('pence', type=int)) if action == 'float_transfer' else 'till-float'
-                    return redirect(url_for('admin_cash_movements', show_float=1, _anchor=anchor))
+                    return redirect(url_for('admin_cash_movements', show_float=1, preflight=1 if preflight else None, _anchor=anchor))
                 return redirect(url_for('admin_cash_movements'))
             except (ValueError, IntegrityError) as exc:
                 db.session.rollback()
                 flash(str(exc) if not isinstance(exc, IntegrityError) else 'This movement was already saved. Reload the journal.', 'error')
                 if action == 'float_transfer':
-                    return redirect(url_for('admin_cash_movements', show_float=1))
+                    return redirect(url_for('admin_cash_movements', show_float=1, preflight=1 if preflight else None))
         state = position()
         float_view = till_view(state)
         direction = request.args.get('direction')
@@ -506,7 +519,8 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
             till_float=float_view, fee_counts=fee_counts, denominations=DENOMINATIONS,
             suggested_counts=suggested_counts,
             transfer_counts_by_id=transfer_counts_by_id,
-            event_float=event_float_view(datetime.now(zone).date(), selected_key=selected_float_event),
+            preflight=preflight, event_float=event_float_view(datetime.now(zone).date(), selected_key=selected_float_event,
+                                                            planning=preflight),
             closed_event=closed_event, linked_event=linked_event,
             event_names={event.id: event.name for event in Event.query.all()},
             payment_events=Event.query.order_by(Event.event_date.desc(), Event.id.desc()).all()))

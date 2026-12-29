@@ -64,5 +64,5 @@ jobs:
               connection.exec_driver_sql("DELETE FROM portal_schema_revision WHERE revision = '0002_operational_records'")
           PY
           python -m flask --app app db-upgrade
-      - run: python -m flask --app app db-check
+      - run: python -m flask --app app release-check
       - run: python -m flask --app app db-upgrade

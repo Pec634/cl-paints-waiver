@@ -16,6 +16,34 @@ main = fixtures.main
 class CashJournalTest(unittest.TestCase):
     browser = browsers.NativeFormBrowserTest.browser
 
+    def test_pre_event_decision_requires_current_shortage_and_is_saved_in_history(self):
+        day = datetime.now(ZoneInfo('Europe/London')).date() + timedelta(days=1)
+        event = main.Event(name='Tomorrow market', event_date=day)
+        main.db.session.add(event)
+        main.db.session.commit()
+        page = self.admin.get(self.path, query_string={'preflight': '1'}).data
+        self.assertIn(b'Tomorrow market', page)
+        self.assertIn(b'Pre-event float check', page)
+        data = dict(csrf_token=self.form()['csrf_token'], return_to='preflight',
+                    event_key=f'e:{event.id}', outcome='plan_short', note='Bring extra pound coins if available')
+        endpoint = self.path + '/event-float-outcome'
+        missing = self.admin.post(endpoint, data=data, follow_redirects=True)
+        self.assertIn(b'Save a current till count', missing.data)
+        self.opening()
+        self.denominations('target', denom_till_100='10')
+        self.denominations('count', denom_till_2000='1')
+        movement = dict(self.form(), action='float_transfer', pence='100', counted='0', target='10',
+                        quantity='5', moved='yes')
+        result = self.admin.post(self.path + '?preflight=1', data=movement)
+        self.assertIn('preflight=1', result.location)
+        view = main.app.extensions['till_float_view']()
+        self.assertEqual(view['short_total'], Decimal('5'))
+        saved = self.admin.post(endpoint, data=data, follow_redirects=True)
+        self.assertIn(b'Event denomination outcome saved.', saved.data)
+        history = self.admin.get(self.path).data.split(b'id="money-history"', 1)[1]
+        self.assertIn(b'Decision to go ahead with a denomination shortage', history)
+        self.assertIn(data['note'].encode(), history)
+
     def setUp(self):
         self.fixture = fixtures.BusinessToolsTest()
         self.fixture.setUp()

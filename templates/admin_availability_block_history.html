@@ -1,0 +1,22 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Unavailable time history | CL Paints{% endblock %}
+{% block content %}
+<h1>Unavailable time history</h1>
+<p><a class="btn" href="{{ url_for('admin_calendar') }}">Back to calendar</a></p>
+<section class="panel" aria-label="Calendar changes">
+  {% for change in changes.items %}
+  <article class="client-record">
+    <h2>{{ change.action }} &middot; {{ (change.after or change.before).label }}</h2>
+    <p>{{ change.actor }} &middot; {{ change.recorded_at.strftime('%d %b %Y %H:%M') }} UTC</p>
+    {% for label, snapshot in [('Previous', change.before), ('Saved', change.after)] if snapshot %}
+    <p><strong>{{ label }}</strong> {{ snapshot.starts }} to {{ snapshot.ends }} (UK time)</p>
+    {% if snapshot.reason %}<p>{{ snapshot.reason }}</p>{% endif %}
+    {% endfor %}
+  </article>
+  {% else %}<p>No unavailable time changes recorded yet.</p>{% endfor %}
+  <nav class="client-action-row" aria-label="History pages">
+    {% if changes.has_prev %}<a class="btn" href="{{ url_for('availability_block_history', page=changes.prev_num) }}">Previous</a>{% endif %}
+    {% if changes.has_next %}<a class="btn" href="{{ url_for('availability_block_history', page=changes.next_num) }}">Next</a>{% endif %}
+  </nav>
+</section>
+{% endblock %}

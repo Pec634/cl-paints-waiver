@@ -60,11 +60,16 @@ The app uses `DATABASE_URL` when configured and otherwise uses a local SQLite da
 ### Database updates and scheduled work
 
 Run `python -m flask --app app db-upgrade` against the deployment database before
-starting workers for a new release. Run `python -m flask --app app db-check` to
-verify the applied revisions. The same commands work against local SQLite and
-the deployed PostgreSQL database. Run the upgrade in the pre-deploy step or once
-from the deployment environment, using the same database configuration as the
-web service.
+starting workers for a new release. Chain the upgrade and release check in the
+pre-deploy step so a failure prevents the web service from starting the new build.
+
+```sh
+python -m flask --app app db-upgrade && python -m flask --app app release-check
+```
+
+Use the same database configuration as the web service. The release check verifies
+the migration revisions and loads Dashboard and Cash movements using an in-process
+test session. For a schema-only check, use `python -m flask --app app db-check`.
 
 Download and verify local SQLite snapshots from **Backup & recovery**. Rehearse
 restoring a copy with `python -m unittest test_database_migrations -q`. For

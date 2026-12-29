@@ -16,6 +16,29 @@ main=loyalty_tests.main
 Plan, Entry, Block, Workflow, Reminder, Correction, _ = main.tool_models
 
 class BusinessToolsTest(unittest.TestCase):
+    def test_moving_unavailable_time_previews_overlap_and_audits_edit_and_delete(self):
+        day = self.booking.event_date.isoformat()
+        self.booking.status = 'Accepted'
+        self.booking.event_schedule = json.dumps(dict(events=[dict(date=day, start_time='10:00', finish_time='12:00')]))
+        block = Block(starts_at=datetime.fromisoformat(day + 'T07:00'),
+                      ends_at=datetime.fromisoformat(day + 'T08:00'), reason='Original notes')
+        main.db.session.add(block)
+        main.db.session.commit()
+        path = f'/admin/calendar/blocks/{block.id}'
+        self.assertEqual(self.admin.get(path + '/edit').status_code, 200)
+        with self.admin.session_transaction() as state:
+            token = state['client_csrf']
+        data = dict(csrf_token=token, starts_at=day + 'T10:30', ends_at=day + 'T11:30', reason='Updated notes')
+        preview = self.admin.post(path + '/edit', data=dict(data, action='preview'))
+        self.assertIn(self.booking.public_reference.encode(), preview.data)
+        self.assertEqual(block.reason, 'Original notes')
+        self.assertEqual(self.admin.post(path + '/edit', data=data).status_code, 200)
+        self.assertEqual(self.admin.post(path + '/edit', data=dict(data, confirm_overlap='yes')).status_code, 302)
+        self.assertEqual(self.admin.post(path + '/delete', data={'csrf_token': token}).status_code, 302)
+        history = self.admin.get('/admin/calendar/blocks/history').data
+        for expected in (b'Original notes', b'Updated notes', b'Edited', b'Deleted', b'Portal administrator'):
+            self.assertIn(expected, history)
+
     def test_calendar_today_shortcut(self):
         today = datetime.now(ZoneInfo('Europe/London')).date()
         other_month = self.admin.get('/admin/calendar?month=2099-01')

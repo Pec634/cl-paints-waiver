@@ -18,6 +18,7 @@
 </header>
 {% include '_bookings_calendar_nav.html' %}
 <p>UK times. Accepted bookings and unavailable periods reserve time. Pending requests are shown for planning.</p>
+<p><a class="btn" href="{{ url_for('availability_block_history') }}">Unavailable time history</a></p>
 {% set selected_month = month.strftime('%Y-%m') %}
 {% set can_open_bookings = not staff_portal or staff_can('admin_bookings') %}
 <div class="calendar-workspace">

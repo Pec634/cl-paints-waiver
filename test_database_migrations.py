@@ -28,6 +28,7 @@ class DatabaseMigrationTest(unittest.TestCase):
             self.assertNotEqual(pending.returncode, 0)
             self.assertIn('Pending database revisions', pending.stderr)
             self.assertFalse(database.exists())
+            self.assertNotEqual(command('release-check').returncode, 0)
             first = command('db-upgrade')
             self.assertEqual(first.returncode, 0, first.stderr)
 
@@ -84,6 +85,10 @@ class DatabaseMigrationTest(unittest.TestCase):
             self.assertIn('0014_pos_order_cancellation', upgrade.stdout)
             current = command('db-check')
             self.assertEqual(current.returncode, 0, current.stderr)
+            release = command('release-check')
+            self.assertEqual(release.returncode, 0, release.stderr)
+            self.assertIn('/admin/dashboard passed.', release.stdout)
+            self.assertIn('/admin/cash-movements passed.', release.stdout)
 
             with closing(sqlite3.connect(database)) as connection, closing(sqlite3.connect(snapshot)) as copy:
                 self.assertIn('event_id', {column[1] for column in connection.execute('PRAGMA table_info(waiver)')})

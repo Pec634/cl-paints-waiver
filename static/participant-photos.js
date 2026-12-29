@@ -15,6 +15,7 @@
       const opener = control.querySelector('[data-photo-open]');
       let previewUrl;
       let saving = false;
+      let capturedFile;
       function clearPreview() {
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         previewUrl = null;
@@ -24,7 +25,8 @@
       function selected() {
         clearPreview();
         input.setCustomValidity('');
-        const file = input.files[0];
+        input.required = !capturedFile;
+        const file = capturedFile || input.files[0];
         if (!file) { status.textContent = ''; return; }
         if (file.size > limitMb * 1_000_000) {
           input.setCustomValidity(`Choose a photograph up to ${limitMb} MB.`);
@@ -47,6 +49,8 @@
       dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
       dialog.addEventListener('close', () => {
         form.reset();
+        capturedFile = undefined;
+        input.required = true;
         clearPreview();
         input.setCustomValidity('');
         status.textContent = '';
@@ -60,20 +64,26 @@
         camera.click();
       });
       camera.addEventListener('change', () => {
-        if (!camera.files.length) return;
+        const photo = camera.files[0];
+        if (!photo) return;
         try {
           const files = new DataTransfer();
-          files.items.add(camera.files[0]);
+          files.items.add(photo);
           input.files = files.files;
-          selected();
+          capturedFile = undefined;
         } catch (_) {
-          status.textContent = 'Please select your saved photo using Choose from device.';
+          input.value = '';
+          capturedFile = photo;
         }
+        selected();
       });
-      input.addEventListener('change', selected);
+      input.addEventListener('change', () => {
+        capturedFile = undefined;
+        selected();
+      });
       preview.addEventListener('error', () => {
         preview.hidden = true;
-        status.textContent = 'A preview is unavailable. Save to check the file, or choose a JPG, PNG or WebP photograph.';
+        status.textContent = 'A preview is unavailable in this browser. You can still save the photograph.';
       });
       form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -84,8 +94,10 @@
         status.textContent = 'Uploading your photograph. Please keep this page open.';
         let navigating = false;
         try {
+          const body = new FormData(form);
+          if (capturedFile) body.set('image', capturedFile, capturedFile.name);
           const response = await fetch(form.action, {
-            method: 'POST', body: new FormData(form), headers: {Accept: 'application/json'}
+            method: 'POST', body, headers: {Accept: 'application/json'}
           });
           if (response.redirected || response.status === 401) {
             status.textContent = 'Your session may have expired. Sign in again before retrying.';

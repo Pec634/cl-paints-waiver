@@ -14,6 +14,8 @@ import tempfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from flask import abort, flash, redirect, render_template, request, session, url_for, send_file
+from staff_permissions import recorded_actor
+from hashlib import sha256
 from sqlalchemy.exc import IntegrityError
 import click
 from payment_workflow import BOOKING_RECEIPT_METHODS, BOOKING_RECEIPT_REFERENCE_LIMIT, booking_receipt_reference, standard_deposit
@@ -168,6 +170,24 @@ def define_models(db):
 def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loyalty_models, notification_models,
                    current_client, admin_required, settings, send_email, schedule, Checkout):
     Plan, Entry, Block, Workflow, Reminder, Correction, Proof = models
+    class CalendarBlockChange(db.Model):
+        id = db.Column(db.Integer, primary_key=True)
+        block_id = db.Column(db.Integer, nullable=False)
+        action = db.Column(db.String(12), nullable=False)
+        before = db.Column(db.JSON)
+        after = db.Column(db.JSON)
+        actor = db.Column(db.String(255), nullable=False)
+        recorded_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    app.extensions['calendar_block_change_model'] = CalendarBlockChange
+
+    def block_snapshot(block):
+        return dict(starts=block.starts_at.isoformat(sep=' '), ends=block.ends_at.isoformat(sep=' '),
+                    reason=block.reason, label=block.calendar_label)
+
+    def log_block_change(block, action, before=None, after=None):
+        db.session.add(CalendarBlockChange(block_id=block.id, action=action, before=before, after=after,
+                     actor=recorded_actor('Portal administrator')))
     app.extensions['booking_payment_proof_model'] = Proof
     _, Balance, Visit, Custodian, _ = loyalty_models
     _, Notice = notification_models
@@ -593,7 +613,10 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                     abort(403)
                 if kind == 'client_hold' and (client_id is None or db.session.get(Account, client_id) is None):
                     raise ValueError('Choose the client account this date is held for.')
-                db.session.add(Block(starts_at=start,ends_at=end,reason=reason,kind=kind,client_id=client_id))
+                block = Block(starts_at=start, ends_at=end, reason=reason, kind=kind, client_id=client_id)
+                db.session.add(block)
+                db.session.flush()
+                log_block_change(block, 'Added', after=block_snapshot(block))
                 db.session.commit()
                 flash('Unavailable time added.', 'success')
             except ValueError as error:
@@ -662,12 +685,22 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         ))
         response.headers['Cache-Control'] = 'private, no-store'
         return response
+    @app.get('/admin/calendar/blocks/history')
+    @admin_required
+    def availability_block_history():
+        page = max(1, request.args.get('page', 1, type=int))
+        changes = CalendarBlockChange.query.order_by(CalendarBlockChange.id.desc()).paginate(
+            page=page, per_page=25, error_out=False)
+        return render_template('admin_availability_block_history.html', changes=changes)
+
     @app.route('/admin/calendar/blocks/<int:block_id>/edit', methods=['GET', 'POST'])
     @admin_required
     def edit_availability_block(block_id):
         if request.method == 'POST':
             check()
         block = db.get_or_404(Block, block_id)
+        overlaps = []
+        checked = False
         if request.method == 'POST':
             try:
                 start, end, reason = read_block_details()
@@ -676,11 +709,28 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             except ValueError as error:
                 flash(str(error), 'error')
             else:
-                block.starts_at, block.ends_at, block.reason = start, end, reason
-                db.session.commit()
-                flash('Unavailable time updated.', 'success')
-                return redirect(url_for('admin_calendar', month=start.strftime('%Y-%m')))
-        return render_template('admin_edit_availability_block.html', block=block, client_csrf=csrf())
+                checked = True
+                if (start, end) != (block.starts_at, block.ends_at):
+                    overlaps = [row for row in calendar_rows(start, end)
+                                if row['booking'] and row['booking'].status == 'Accepted']
+                matches = sorted((row['booking'].id, row['day'], row['start'].isoformat(), row['end'].isoformat())
+                                 for row in overlaps)
+                preview = sha256(repr((block.id, start, end, matches)).encode()).hexdigest()
+                if request.form.get('action') == 'preview' or (overlaps and (
+                        request.form.get('confirm_overlap') != 'yes' or session.get('block_overlap_preview') != preview)):
+                    session['block_overlap_preview'] = preview
+                else:
+                    session.pop('block_overlap_preview', None)
+                    before = block_snapshot(block)
+                    block.starts_at, block.ends_at, block.reason = start, end, reason
+                    after = block_snapshot(block)
+                    if before != after:
+                        log_block_change(block, 'Edited', before=before, after=after)
+                    db.session.commit()
+                    flash('Unavailable time updated.', 'success')
+                    return redirect(url_for('admin_calendar', month=start.strftime('%Y-%m')))
+        return render_template('admin_edit_availability_block.html', block=block, client_csrf=csrf(),
+                               overlaps=overlaps, checked=checked)
 
     @app.post('/admin/calendar/blocks/<int:block_id>/delete')
     @admin_required
@@ -689,6 +739,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         block=db.session.get(Block,block_id)
         if block:
             month = block.starts_at.strftime('%Y-%m')
+            log_block_change(block, 'Deleted', before=block_snapshot(block))
             db.session.delete(block)
             db.session.commit()
             flash('Unavailable time deleted.', 'success')

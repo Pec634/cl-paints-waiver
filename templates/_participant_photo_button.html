@@ -21,9 +21,9 @@
       <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
       <input type="hidden" name="action" value="upload">
       <div class="client-action-row"><button type="button" class="btn" data-photo-camera>Take photo</button><button type="button" class="btn" data-photo-device>Choose from device</button></div>
-      <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-photo-camera-input hidden>
-      <label>Photo (JPG, PNG or WebP, up to {{ participant_photo_upload_limit_mb }} MB)<input type="file" name="image" accept="image/jpeg,image/png,image/webp" data-photo-input data-photo-limit-mb="{{ participant_photo_upload_limit_mb }}" required></label>
-      <p>On phones without camera support, choose an existing photo. Export HEIC photos as JPG first.</p>
+      <input type="file" accept="image/*" capture="environment" data-photo-camera-input hidden>
+      <label>Photo ({{ participant_photo_input_formats }}, up to {{ participant_photo_upload_limit_mb }} MB)<input type="file" name="image" accept="{{ participant_photo_input_types }}" data-photo-input data-photo-limit-mb="{{ participant_photo_upload_limit_mb }}" required></label>
+      <p><a class="client-text-link" href="{{ url_for(endpoint, participant_id=person.id, upload=1) }}">Use the standard upload form</a></p>
       <img data-photo-preview class="participant-photo-preview" alt="Selected photograph preview" hidden>
       <p data-photo-status role="status" aria-live="polite"></p>
       <div class="client-action-row"><button class="btn primary" type="submit" data-photo-save>{{ 'Save private photo' if admin else 'Save photo and continue' }}</button><button class="btn" type="button" data-photo-close>Cancel</button></div>

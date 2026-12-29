@@ -4177,6 +4177,7 @@ register_migrations(app, db, (
     ('0015_participant_photos', lambda: ParticipantPhoto.__table__.create(db.engine, checkfirst=True)),
     ('0016_staff_widget_devices', lambda: StaffWidgetDevice.__table__.create(db.engine, checkfirst=True)),
     ('0017_event_float_outcomes', lambda: EventFloatOutcome.__table__.create(db.engine, checkfirst=True)),
+    ('0018_calendar_block_history', lambda: app.extensions['calendar_block_change_model'].__table__.create(db.engine, checkfirst=True)),
 ))
 
 

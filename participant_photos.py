@@ -6,11 +6,14 @@ import warnings
 
 from flask import abort, flash, jsonify, redirect, render_template, request, session, url_for, send_file
 from PIL import Image, ImageOps, UnidentifiedImageError
+from pillow_heif import register_heif_opener
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import defer
 
 PHOTO_UPLOAD_LIMIT_MB = 15
 PHOTO_UPLOAD_LIMIT_BYTES = PHOTO_UPLOAD_LIMIT_MB * 1_000_000
+PHOTO_INPUT_TYPES = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif'
+PHOTO_INPUT_FORMATS = 'JPG, PNG, WebP or HEIC/HEIF'
 
 
 def define_model(db):
@@ -32,7 +35,10 @@ def lock_photo_query(db, Photo, query):
 
 
 def register(app, db, Photo, Participant, Account, Custodian, current_client, admin_required):
+    register_heif_opener(thumbnails=False, depth_images=False, aux_images=False)
     app.jinja_env.globals['participant_photo_upload_limit_mb'] = PHOTO_UPLOAD_LIMIT_MB
+    app.jinja_env.globals.update(participant_photo_input_types=PHOTO_INPUT_TYPES,
+                                participant_photo_input_formats=PHOTO_INPUT_FORMATS)
 
     @app.context_processor
     def photo_context():
@@ -141,8 +147,8 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
                 with warnings.catch_warnings():
                     warnings.simplefilter('error', Image.DecompressionBombWarning)
                     with Image.open(BytesIO(raw)) as source:
-                        if source.format not in ('JPEG', 'MPO', 'PNG', 'WEBP'):
-                            raise ValueError('Choose a JPG, PNG or WebP photograph. Export HEIC photos as JPG first.')
+                        if source.format not in ('JPEG', 'MPO', 'PNG', 'WEBP', 'HEIF'):
+                            raise ValueError(f'Choose a {PHOTO_INPUT_FORMATS} photograph.')
                         if source.width * source.height > 25_000_000:
                             raise ValueError('Choose a photograph with no more than 25 megapixels.')
                         image = ImageOps.exif_transpose(source)
@@ -167,7 +173,7 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
                 return redirect(destination)
             except (ValueError, UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning) as problem:
                 db.session.rollback()
-                error = str(problem) if isinstance(problem, ValueError) else 'This photograph could not be read. Choose a JPG, PNG or WebP image.'
+                error = str(problem) if isinstance(problem, ValueError) else f'This photograph could not be read. Choose a {PHOTO_INPUT_FORMATS} image.'
                 if json_upload:
                     return upload_error(error, 400)
             except SQLAlchemyError as problem:
