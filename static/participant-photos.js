@@ -5,6 +5,9 @@
       control.dataset.initialized = 'true';
       const dialog = control.querySelector('dialog');
       const form = control.querySelector('[data-photo-form]');
+      // The hidden field named "action" shadows HTMLFormElement.action in browsers.
+      // Read the form's actual URL attribute instead of the named form control.
+      const uploadUrl = form.getAttribute('action');
       const input = control.querySelector('[data-photo-input]');
       const limitMb = Number(input.dataset.photoLimitMb);
       const camera = control.querySelector('[data-photo-camera-input]');
@@ -96,7 +99,7 @@
         try {
           const body = new FormData(form);
           if (capturedFile) body.set('image', capturedFile, capturedFile.name);
-          const response = await fetch(form.action, {
+          const response = await fetch(uploadUrl, {
             method: 'POST', body, headers: {Accept: 'application/json'}
           });
           if (response.redirected || response.status === 401) {
