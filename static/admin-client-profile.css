@@ -1,0 +1,272 @@
+.client-profile {
+  max-width: 1440px;
+  margin-inline: auto;
+  --profile-gap: clamp(12px, 2vw, 22px);
+}
+
+.client-profile-workflow nav,
+.client-profile-header,
+.client-profile-links,
+.client-profile .client-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.client-profile-workflow nav {
+  margin-bottom: 12px;
+}
+
+.client-profile-header {
+  justify-content: space-between;
+  gap: 16px;
+  padding: clamp(18px, 3vw, 36px);
+  border-radius: 16px;
+  background: var(--admin-header-gradient, #572477);
+  color: #fff;
+}
+
+.client-profile-header h1 {
+  margin: 0;
+  font-size: clamp(1.65rem, 3vw, 2.5rem);
+  line-height: 1.15;
+  color: inherit;
+}
+
+.client-profile-header .admin-account-number {
+  margin: 8px 0 0;
+  color: #f5e8fd;
+}
+
+.admin main .client-profile-header a.btn {
+  width: auto;
+  min-height: 44px;
+  color: #fff;
+  background: #ffffff20;
+  border-color: #ffffff85;
+}
+
+.admin main:not(.pos-main) .client-profile-header a.btn.primary {
+  background: #fff;
+  color: #572477;
+  border-color: #fff;
+}
+
+.admin main .client-profile-header a.btn:hover,
+.admin main:not(.pos-main) .client-profile-header a.btn.primary:hover {
+  background: #f6e6fc;
+  color: #572477;
+  border-color: #f6e6fc;
+}
+
+.client-profile-links {
+  column-gap: clamp(12px, 2vw, 22px);
+}
+
+.admin main .client-profile-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--admin-accent-hover, #59196c);
+  font-size: .9rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+nav.client-profile-links {
+  margin: 4px 0 12px;
+}
+
+.admin main nav.client-profile-tabs[aria-label] {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  margin: 0 0 var(--profile-gap);
+  border: 1px solid var(--workspace-edge, var(--border));
+  border-radius: 12px;
+  background: #fff;
+}
+
+.admin main .client-profile-tabs a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px 13px;
+  border-radius: 8px;
+  color: var(--workspace-ink, var(--navy));
+  font-size: .875rem;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.client-profile-tabs a:hover {
+  background: #f3ecf8;
+}
+
+.admin main .client-profile-tabs a[aria-current="page"] {
+  background: var(--admin-accent, #74228b);
+  color: #fff;
+}
+
+.client-profile a:focus-visible {
+  outline: 2px solid #a843ab;
+  outline-offset: 2px;
+}
+
+.client-profile-header a:focus-visible {
+  outline-color: #fff;
+}
+
+.client-profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--profile-gap);
+}
+
+.client-profile-sidebar {
+  display: grid;
+  gap: var(--profile-gap);
+}
+
+.client-profile-grid .panel,
+.client-profile-grid h2,
+.client-profile-grid h3 {
+  margin: 0;
+}
+
+.client-profile-grid h2 {
+  font-size: 1.2rem;
+}
+
+.client-profile-grid h3 {
+  font-size: 1rem;
+}
+
+.client-profile-records > h2 {
+  margin-bottom: 16px;
+}
+
+.client-profile .client-record {
+  padding: 14px 0;
+}
+
+.client-profile-booking-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.client-profile .client-record p {
+  margin: 0;
+}
+
+.client-profile-booking-heading p,
+.client-profile-upcoming small,
+.client-profile-totals dt {
+  color: var(--workspace-muted, var(--muted));
+  font-size: .875rem;
+}
+
+.client-profile .client-record .workspace-badge {
+  width: fit-content;
+}
+
+.client-profile-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.client-profile-totals div {
+  flex: 1 1 108px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--workspace-edge, var(--border));
+  border-radius: 9px;
+  background: #faf7fd;
+}
+
+.client-profile-totals dd {
+  margin: 0;
+  color: var(--workspace-ink, var(--navy));
+  font-size: 1.1rem;
+  font-weight: 750;
+}
+
+.client-profile-attention {
+  padding-inline-start: 1.25em;
+}
+
+.client-profile-upcoming {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.client-profile-upcoming small {
+  display: block;
+}
+
+.client-profile-sidebar #client-contact {
+  padding-block: 10px;
+}
+
+.client-profile-sidebar .client-detail {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 8px 12px;
+}
+
+.client-profile-invoice-upload {
+  margin: 8px 0 16px;
+  padding: 0 12px;
+  border: 1px solid var(--workspace-edge, var(--border));
+  border-radius: 10px;
+  background: #faf7fd;
+}
+
+.client-profile :is(.client-profile-invoice-upload, .client-profile-documents) > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  font-weight: 700;
+}
+
+.client-profile-invoice-upload .client-form {
+  padding-bottom: 12px;
+}
+
+.client-profile .client-form > button {
+  justify-self: start;
+}
+
+.client-profile .client-form + .client-record,
+.client-profile-pagination {
+  margin-top: 16px;
+}
+
+@media (min-width: 1080px) {
+  .client-profile-grid {
+    grid-template-columns: minmax(0, 1fr) clamp(260px, 26%, 345px);
+  }
+}
+
+@media (max-width: 600px) {
+  .admin main nav.client-profile-tabs[aria-label] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin main .client-profile-tabs a {
+    padding-inline: 5px;
+  }
+}

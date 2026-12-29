@@ -1,5 +1,5 @@
-"""Append-only, non-event physical cash transfers and combined cash-sheet history."""
-from datetime import datetime, timedelta
+"""Physical cash transfers, event denomination outcomes and combined cash history."""
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 import json
 import secrets
@@ -11,6 +11,10 @@ from staff_permissions import recorded_actor
 
 LOCATIONS = {'till': 'Till', 'safe': 'Safe', 'bank': 'Bank', 'other': 'Other cash source / use'}
 PAYMENT_LOCATIONS = dict(LOCATIONS, sumup='SumUp bank account')
+FLOAT_OUTCOMES = {
+    'short': 'Went ahead without the required denominations',
+    'met': 'Went ahead with the required denominations',
+}
 
 
 def define_model(db):
@@ -48,7 +52,24 @@ def define_till_count_model(db):
     return TillDenominationRecord
 
 
-def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Event, Booking, PaymentEntry):
+def define_event_float_outcome_model(db):
+    class EventFloatOutcome(db.Model):
+        id = db.Column(db.Integer, primary_key=True)
+        event_key = db.Column(db.String(64), nullable=False)
+        revision = db.Column(db.Integer, nullable=False)
+        event_name = db.Column(db.Text, nullable=False)
+        event_date = db.Column(db.Date, nullable=True)
+        outcome = db.Column(db.String(10), nullable=False)
+        note = db.Column(db.String(1000), nullable=False)
+        recorded_by = db.Column(db.String(255), nullable=False)
+        recorded_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+        __table_args__ = (db.UniqueConstraint('event_key', 'revision'),)
+
+    return EventFloatOutcome
+
+
+def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_required,
+             Event, Booking, PaymentEntry, booking_schedule):
     def lock():
         key = 'cash_journal_lock'
         if not db.session.get(Setting, key):
@@ -153,6 +174,82 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
             short_total=sum(Decimal(row['short'])*row['pence']/100 for row in rows))
 
     app.extensions['till_float_view'] = till_view
+
+    def event_float_key(event):
+        if event.booking_id and event.booking_day_number and event.event_date:
+            return f'b:{event.booking_id}:{event.booking_day_number - 1}:{event.event_date.isoformat()}'
+        return f'e:{event.id}'
+
+    def event_float_choices(today):
+        saved_events = Event.query.filter(db.or_(Event.event_date.is_(None), Event.event_date <= today))
+        choices = {}
+        for event in saved_events:
+            key = event_float_key(event)
+            choices[key] = dict(key=key, name=event.name, date=event.event_date)
+        for booking in Booking.query.filter_by(status='Accepted'):
+            for index, event in enumerate(booking_schedule(booking)):
+                try:
+                    day = date.fromisoformat(event.get('date', ''))
+                except (TypeError, ValueError):
+                    continue
+                if day <= today:
+                    label = event.get('event_type') or 'Booking'
+                    name = f'{label} · {booking.public_reference} · Day {index + 1}'
+                    key = f'b:{booking.id}:{index}:{day.isoformat()}'
+                    choices.setdefault(key, dict(key=key, name=name, date=day))
+        choices = list(choices.values())
+        choices.sort(key=lambda choice: choice['name'].casefold())
+        choices.sort(key=lambda choice: choice['date'] or date.min, reverse=True)
+        return choices
+
+    def latest_outcome(event_key):
+        return FloatOutcome.query.filter_by(event_key=event_key).order_by(FloatOutcome.revision.desc()).first()
+
+    def event_float_view(today, *, selected_key='', show_recent=False):
+        choices = event_float_choices(today)
+        choice_keys = {choice['key'] for choice in choices}
+        selected_key = selected_key if selected_key in choice_keys else ''
+        recent = []
+        if show_recent:
+            latest = db.session.query(db.func.max(FloatOutcome.id)).group_by(FloatOutcome.event_key)
+            recent = FloatOutcome.query.filter(FloatOutcome.id.in_(latest)).order_by(FloatOutcome.id.desc()).limit(5).all()
+        return dict(choices=choices, choice_keys=choice_keys, recent=recent, labels=FLOAT_OUTCOMES,
+                    selected_key=selected_key, selected_record=latest_outcome(selected_key) if selected_key else None,
+                    csrf=session.setdefault('cash_journal_csrf', secrets.token_urlsafe(32)))
+
+    app.extensions['event_float_view'] = event_float_view
+
+    @app.post('/admin/cash-movements/event-float-outcome')
+    @admin_required
+    def admin_event_float_outcome():
+        csrf = session.get('cash_journal_csrf', '')
+        if not csrf or not secrets.compare_digest(csrf, request.form.get('csrf_token', '')):
+            abort(400)
+        dashboard = request.form.get('return_to') == 'dashboard'
+        event_key = request.form.get('event_key', '')
+        outcome = request.form.get('outcome', '')
+        note = request.form.get('note', '').strip()
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+        event = next((choice for choice in event_float_choices(today) if choice['key'] == event_key), None)
+        try:
+            if not event:
+                raise ValueError('Choose an event scheduled for today or earlier.')
+            if outcome not in FLOAT_OUTCOMES or len(note) > 1000:
+                raise ValueError('Choose a denomination outcome and keep the note within 1,000 characters.')
+            lock()
+            previous = latest_outcome(event_key)
+            if not previous or (previous.outcome, previous.note) != (outcome, note):
+                db.session.add(FloatOutcome(event_key=event_key, revision=previous.revision + 1 if previous else 1,
+                    event_name=event['name'], event_date=event['date'], outcome=outcome, note=note,
+                    recorded_by=recorded_actor('Portal administrator')))
+            db.session.commit()
+            flash('Event denomination outcome saved.', 'event-float-success' if dashboard else 'success')
+        except (ValueError, IntegrityError) as exc:
+            db.session.rollback()
+            message = 'The event outcome changed. Review it and try again.' if isinstance(exc, IntegrityError) else str(exc)
+            flash(message, 'event-float-error' if dashboard else 'error')
+        return redirect(url_for('admin_dashboard' if dashboard else 'admin_cash_movements',
+                                float_event=event['key'] if event else None, _anchor='event-float-outcome'))
 
     @app.post('/admin/cash-movements/till-count')
     @admin_required
@@ -374,6 +471,8 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
             history.append(dict(at=sheet.recorded_at, kind='event', movement=None, sheet=sheet))
         for count in TillCount.query.filter(TillCount.kind.in_(('target', 'count'))).all():
             history.append(dict(at=count.recorded_at, kind='denominations', movement=None, sheet=None, count=count))
+        for outcome in FloatOutcome.query.all():
+            history.append(dict(at=outcome.recorded_at, kind='float_outcome', movement=None, outcome=outcome))
         start, end = request.args.get('start', ''), request.args.get('end', '')
         receipts = db.session.query(PaymentEntry, Booking).join(
             Booking, Booking.id == PaymentEntry.booking_id).filter(PaymentEntry.kind == 'payment', PaymentEntry.method == 'Cash')
@@ -397,6 +496,9 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
                 kind='booking_receipt', movement=None, entry=entry, reference=booking.public_reference))
         history.sort(key=lambda item: item['at'], reverse=True)
         page = max(1, request.args.get('page', 1, type=int))
+        selected_float_event = request.args.get('float_event', '')
+        if not selected_float_event and linked_event:
+            selected_float_event = event_float_key(linked_event)
         response = app.make_response(render_template('admin_cash_movements.html', state=state,
             history=history[(page-1)*25:page*25], has_next=len(history)>page*25, page=page,
             start=start, end=end, csrf=csrf, movement_token=token, locations=PAYMENT_LOCATIONS,
@@ -404,6 +506,7 @@ def register(app, db, Movement, Cashup, Setting, TillCount, admin_required, Even
             till_float=float_view, fee_counts=fee_counts, denominations=DENOMINATIONS,
             suggested_counts=suggested_counts,
             transfer_counts_by_id=transfer_counts_by_id,
+            event_float=event_float_view(datetime.now(zone).date(), selected_key=selected_float_event),
             closed_event=closed_event, linked_event=linked_event,
             event_names={event.id: event.name for event in Event.query.all()},
             payment_events=Event.query.order_by(Event.event_date.desc(), Event.id.desc()).all()))

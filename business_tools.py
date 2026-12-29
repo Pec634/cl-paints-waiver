@@ -510,7 +510,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                     calendar_inactive=booking.status not in planning_statuses))
         for block in blocks if conflicts else ():
             label = block.calendar_label if not block.reason else f'{block.calendar_label}: {block.reason}'
-            rows.append(dict(booking=None,label=label,block_status=block.calendar_label.split(' · ', 1)[0],
+            rows.append(dict(booking=None,label=label,block_id=block.id,block_status=block.calendar_label.split(' · ', 1)[0],
                 start=block.starts_at,end=block.ends_at,
                 hold_email=block.client.email.strip().lower() if block.kind == 'client_hold' and block.client else None,
                 occupied_start=block.starts_at,occupied_end=block.ends_at,day=None,conflicts=[]))
@@ -566,6 +566,17 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
     def client_availability_calendar():
         return render_template('client/availability_calendar.html', today=datetime.now(ZoneInfo('Europe/London')).date().isoformat(), google_maps_api_key=os.environ.get('GOOGLE_MAPS_API_KEY',''))
 
+    def read_block_details():
+        try:
+            start = datetime.fromisoformat(request.form.get('starts_at', ''))
+            end = datetime.fromisoformat(request.form.get('ends_at', ''))
+        except ValueError:
+            raise ValueError('Enter a valid start and end date and time.') from None
+        reason = request.form.get('reason', '').strip()
+        if start.tzinfo or end.tzinfo or end <= start or len(reason) > 200:
+            raise ValueError('Choose an end time after the start time and keep notes to 200 characters.')
+        return start, end, reason
+
     @app.route('/admin/calendar',methods=['GET','POST'])
     @admin_required
     def admin_calendar():
@@ -573,13 +584,9 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         if request.method=='POST':
             check()
             try:
-                start=datetime.fromisoformat(request.form.get('starts_at',''))
-                end=datetime.fromisoformat(request.form.get('ends_at',''))
-                reason=request.form.get('reason','').strip()
+                start, end, reason = read_block_details()
                 kind = request.form.get('kind', 'unavailable')
                 client_id = request.form.get('client_id', type=int) if kind == 'client_hold' else None
-                if start.tzinfo or end.tzinfo or end<=start or len(reason)>200:
-                    raise ValueError('Choose an end time after the start time and keep notes to 200 characters.')
                 if kind not in ('unavailable', 'annual_leave', 'client_hold'):
                     raise ValueError('Choose a valid block reason.')
                 if kind == 'client_hold' and not may_view_clients:
@@ -655,14 +662,37 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         ))
         response.headers['Cache-Control'] = 'private, no-store'
         return response
+    @app.route('/admin/calendar/blocks/<int:block_id>/edit', methods=['GET', 'POST'])
+    @admin_required
+    def edit_availability_block(block_id):
+        if request.method == 'POST':
+            check()
+        block = db.get_or_404(Block, block_id)
+        if request.method == 'POST':
+            try:
+                start, end, reason = read_block_details()
+                if not 1900 <= start.year <= end.year <= 2100:
+                    raise ValueError('Choose dates within the calendar range of 1900 to 2100.')
+            except ValueError as error:
+                flash(str(error), 'error')
+            else:
+                block.starts_at, block.ends_at, block.reason = start, end, reason
+                db.session.commit()
+                flash('Unavailable time updated.', 'success')
+                return redirect(url_for('admin_calendar', month=start.strftime('%Y-%m')))
+        return render_template('admin_edit_availability_block.html', block=block, client_csrf=csrf())
+
     @app.post('/admin/calendar/blocks/<int:block_id>/delete')
     @admin_required
     def delete_availability_block(block_id):
         check()
         block=db.session.get(Block,block_id)
         if block:
+            month = block.starts_at.strftime('%Y-%m')
             db.session.delete(block)
             db.session.commit()
+            flash('Unavailable time deleted.', 'success')
+            return redirect(url_for('admin_calendar', month=month))
         return redirect(url_for('admin_calendar'))
 
     @app.post('/admin/enquiries/<int:enquiry_id>/update')

@@ -203,6 +203,124 @@ class CashJournalTest(unittest.TestCase):
         data.update(changes)
         return self.admin.post('/admin/cash-movements/till-count', data=data)
 
+    def test_float_outcome_from_dashboard_can_be_corrected_in_cash_history(self):
+        event = main.Event(name='Market cash float', event_date=datetime.fromisoformat(self.date).date())
+        main.db.session.add(event)
+        main.db.session.commit()
+        path = self.path + '/event-float-outcome'
+        event_key = f'e:{event.id}'
+        dashboard_path = '/admin/dashboard'
+        dashboard = self.admin.get(dashboard_path).get_data(as_text=True)
+        form = re.search(rf'<form\b[^>]*action="{path}"[^>]*>(.*?)</form>', dashboard, re.S)
+        self.assertIsNotNone(form)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', form[1])[1]
+        self.assertIn(f'value="{event_key}"', form[1])
+        self.assertEqual(token, self.form()['csrf_token'])
+
+        self.opening()
+        self.denominations('target', denom_till_100='10')
+        self.denominations('count', denom_till_2000='1')
+        state_before = main.app.extensions['cash_journal_position']()
+        float_before = main.app.extensions['till_float_view']()
+        first_note = 'Started the market short of pound coins'
+        data = dict(csrf_token=token, event_key=event_key, outcome='short', note=first_note,
+                    return_to='dashboard')
+        response = self.admin.post(path, data=data)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.startswith(dashboard_path))
+        self.assertIn(first_note, self.admin.get(response.location).get_data(as_text=True))
+
+        self.admin.post(path, data=data)
+        history = self.admin.get(self.path).get_data(as_text=True).split('id="money-history"', 1)[1]
+        self.assertEqual(history.count(first_note), 1)
+        self.assertIn('Went ahead without the required denominations', history)
+
+        correction = 'Opening count confirmed the required pound coins'
+        response = self.admin.post(path, data=dict(data, outcome='met', note=correction, return_to='cash'))
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.startswith(self.path))
+        history = self.admin.get(response.location).get_data(as_text=True).split('id="money-history"', 1)[1]
+        self.assertIn(correction, history)
+        self.assertIn('Went ahead with the required denominations', history)
+        self.assertEqual(history.count(first_note), 1)
+        dashboard = self.admin.get(dashboard_path).get_data(as_text=True)
+        self.assertNotIn(first_note, dashboard)
+        self.assertIn('Cash needs attention', dashboard)
+        self.assertEqual(main.app.extensions['cash_journal_position'](), state_before)
+        float_after = main.app.extensions['till_float_view']()
+        for key in ('fresh', 'current', 'rows', 'discrepancy'):
+            self.assertEqual(float_after[key], float_before[key])
+
+    def test_float_outcomes_support_individual_booking_days_and_merge_linked_events(self):
+        first_date = datetime.fromisoformat(self.date).date() - timedelta(days=1)
+        self.booking.event_schedule = json.dumps(dict(events=[
+            dict(date=first_date.isoformat(), start_time='09:00', finish_time='17:00'),
+            dict(date=self.date, start_time='09:00', finish_time='17:00'),
+        ]))
+        event = main.Event(name='Linked booking event', event_date=first_date,
+                           booking_id=self.booking.id, booking_day_number=1)
+        main.db.session.add(event)
+        main.db.session.commit()
+
+        path = self.path + '/event-float-outcome'
+        page = self.admin.get(self.path).get_data(as_text=True)
+        form = re.search(rf'<form\b[^>]*action="{path}"[^>]*>(.*?)</form>', page, re.S)
+        self.assertIsNotNone(form)
+        first_key = f'b:{self.booking.id}:0:{first_date}'
+        second_key = f'b:{self.booking.id}:1:{self.date}'
+        self.assertEqual(form[1].count(f'value="{first_key}"'), 1)
+        self.assertIn('Linked booking event', form[1])
+        self.assertIn(f'value="{second_key}"', form[1])
+        self.assertNotIn(f'value="e:{event.id}"', form[1])
+
+        data = dict(csrf_token=self.form()['csrf_token'], event_key=second_key,
+                    outcome='short', note='Recorded for the second day')
+        response = self.admin.post(path, data=data)
+        self.assertEqual(response.status_code, 302)
+        history = self.admin.get(self.path).get_data(as_text=True).split('id="money-history"', 1)[1]
+        self.assertIn('Recorded for the second day', history)
+
+        self.booking.status = 'Cancelled'
+        main.db.session.commit()
+        page = self.admin.get(self.path, query_string={'event_id': event.id}).get_data(as_text=True)
+        form = re.search(rf'<form\b[^>]*action="{path}"[^>]*>(.*?)</form>', page, re.S)
+        self.assertIn(f'value="{first_key}" selected', form[1])
+
+    def test_float_outcome_requires_cash_permission_csrf_and_valid_past_event(self):
+        past = datetime.fromisoformat(self.date).date()
+        future = datetime.now(ZoneInfo('Europe/London')).date() + timedelta(days=1)
+        event = main.Event(name='Finished fair', event_date=past)
+        future_event = main.Event(name='Future fair', event_date=future)
+        staff = main.pos_staff_models[0](username='cash-checker', name='Named cash checker',
+                                        password_hash='unused', role='cashier', permissions_json='["pos"]')
+        main.db.session.add_all([event, future_event, staff])
+        main.db.session.commit()
+        path = self.path + '/event-float-outcome'
+        data = dict(csrf_token=self.form()['csrf_token'], event_key=f'e:{event.id}',
+                    outcome='short', note='Validation check', return_to='cash')
+        self.assertEqual(self.fixture.client.post(path, data=data).status_code, 302)
+        self.assertEqual(self.admin.post(path, data=dict(data, csrf_token='invalid')).status_code, 400)
+        for change in (dict(event_key=f'e:{future_event.id}'), dict(event_key='e:999999'),
+                       dict(outcome='unknown'), dict(note='x' * 1001)):
+            with self.subTest(change=list(change)):
+                response = self.admin.post(path, data=dict(data, **change))
+                self.assertIn(response.status_code, (302, 400))
+        history = self.admin.get(self.path).get_data(as_text=True).split('id="money-history"', 1)[1]
+        self.assertNotIn('Went ahead without the required denominations', history)
+
+        staff_client = main.app.test_client()
+        now = datetime.utcnow().timestamp()
+        with staff_client.session_transaction() as state:
+            state.update(pos_staff_id=staff.id, pos_last_activity=now, pos_signed_in_at=now,
+                         cash_journal_csrf=data['csrf_token'])
+        self.assertEqual(staff_client.post(path, data=data).status_code, 403)
+        staff.permissions_json = '["cash"]'
+        main.db.session.commit()
+        self.assertEqual(staff_client.post(path, data=data).status_code, 302)
+        history = staff_client.get(self.path).get_data(as_text=True).split('id="money-history"', 1)[1]
+        self.assertIn('Validation check', history)
+        self.assertIn('Named cash checker', history)
+
     def test_default_and_actual_denominations_show_shortages_without_moving_money(self):
         self.opening()
         self.denominations('target', denom_till_10='100')

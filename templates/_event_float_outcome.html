@@ -1,0 +1,67 @@
+{% if event_float %}
+{% set on_dashboard = request.endpoint == 'admin_dashboard' %}
+{% if on_dashboard %}
+  {% set messages = get_flashed_messages(with_categories=true, category_filter=['event-float-success', 'event-float-error']) %}
+  {% set transfers_due = till_float.fresh and till_float.target and ((till_float.rows|selectattr('short')|first) or (till_float.rows|selectattr('surplus')|first)) %}
+  <details class="panel dashboard-event-float" id="event-float-outcome"{% if transfers_due %} data-transfer-due{% endif %}{% if event_float.selected_key or messages %} open{% endif %}>
+    <summary>Record event denominations{% if transfers_due %} <span class="dashboard-float-alert">Transfers due</span>{% endif %}</summary>
+    {% if transfers_due %}<p><a href="#dashboard-cash-heading">See denominations and transfer directions</a></p>{% endif %}
+    {% for category, message in messages %}
+      {% set is_error = category == 'event-float-error' %}
+      <p class="{{ 'booking-admin-error' if is_error else 'booking-admin-notice' }}" role="{{ 'alert' if is_error else 'status' }}">{{ message }}</p>
+    {% endfor %}
+{% else %}
+  <section class="panel" id="event-float-outcome" aria-labelledby="event-float-heading">
+    <h2 id="event-float-heading">Event cash denominations</h2>
+{% endif %}
+  {% if event_float.choices %}
+      {% if event_float.selected_record %}
+      <p>Saved outcome for <strong>{{ event_float.selected_record.event_name }}</strong> &middot; {{ event_float.labels[event_float.selected_record.outcome] }}</p>
+      {% endif %}
+      <form class="client-form" method="post" action="{{ url_for('admin_event_float_outcome') }}">
+        <input type="hidden" name="csrf_token" value="{{ event_float.csrf }}">
+        <input type="hidden" name="return_to" value="{{ 'dashboard' if on_dashboard else 'cash' }}">
+        <div class="client-grid">
+          <label>Event
+            <select name="event_key" required>
+              <option value="">Choose an event</option>
+              {% for event in event_float.choices %}
+              <option value="{{ event.key }}"{% if event.key == event_float.selected_key %} selected{% endif %}>{{ event.name }}{% if event.date %} &middot; {{ event.date.strftime('%d %b %Y') }}{% endif %}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Denomination outcome
+            <select name="outcome" required>
+              <option value="">Choose the outcome</option>
+              {% for value, label in event_float.labels.items() %}
+              <option value="{{ value }}">{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        </div>
+        <label>Notes (optional)
+          <textarea name="note" rows="2" maxlength="1000"></textarea>
+        </label>
+        <div><button class="btn primary" type="submit">Save denomination outcome</button></div>
+      </form>
+  {% else %}
+    <p>No events are available to record.</p>
+  {% endif %}
+  {% if on_dashboard and event_float.recent %}
+  <details>
+    <summary>Recent outcomes</summary>
+    {% for record in event_float.recent %}
+      <article class="client-record">
+        <strong>{{ record.event_name }}{% if record.event_date %} &middot; <time datetime="{{ record.event_date.isoformat() }}">{{ record.event_date.strftime('%d %b %Y') }}</time>{% endif %}</strong>
+        <span>{{ event_float.labels[record.outcome] }}</span>
+        {% if record.note %}<p class="client-message">{{ record.note }}</p>{% endif %}
+        {% if record.event_key in event_float.choice_keys %}
+        <a href="{{ url_for('admin_dashboard', float_event=record.event_key, _anchor='event-float-outcome') }}">Record an updated outcome</a>
+        {% endif %}
+      </article>
+    {% endfor %}
+    <p><a href="{{ url_for('admin_cash_movements', _anchor='money-history') }}">View cash history</a></p>
+  </details>
+  {% endif %}
+{% if on_dashboard %}</details>{% else %}</section>{% endif %}
+{% endif %}

@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Cash movements &amp; history</h1>
 <p>Record a pitch fee, move cash between locations, or check your payment history.</p>
-<nav class="client-action-row" aria-label="Cash page sections"><a class="btn" href="#pitch-fees">Record pitch fee</a><a class="btn" href="#cash-transfer">Move cash</a><a class="btn" href="#money-history">View history</a></nav>
+<nav class="client-action-row" aria-label="Cash page sections"><a class="btn" href="#pitch-fees">Record pitch fee</a><a class="btn" href="#cash-transfer">Move cash</a>{% if event_float and not closed_event %}<a class="btn" href="#event-float-outcome">Record event denominations</a>{% endif %}<a class="btn" href="#money-history">View history</a></nav>
 {% if state.till is not none %}<section class="stats" id="cash-balances"><article><span>Expected till cash</span><strong>&pound;{{ '%.2f'|format(state.till) }}</strong></article><article><span>Expected safe cash</span><strong>&pound;{{ '%.2f'|format(state.safe) }}</strong></article></section><p>Based on the latest closed physical cash sheet or initial count, plus subsequent transfers and confirmed till cash sales/refunds. These are expected balances; count the cash before moving it.</p>{% endif %}
 {% if closed_event %}
 <link rel="stylesheet" href="{{ url_for('static',filename='operational-sheets.css') }}">
@@ -11,6 +11,7 @@
 <section data-operational-sheet data-sheet-title="Cash workflow: {{ closed_event.name }}">
 <h2>{{ closed_event.name }}: closing cash workflow</h2>
 <p>The event is closed. If you paid a pitch fee, record it and count the remaining till below. If no fee was paid, use the till count section.</p>
+{% if event_float and event_float.choices %}<p><a href="#event-float-outcome">Record event denominations</a></p>{% endif %}
 <p><a class="btn" href="{{ url_for('admin_events') }}">Back to events</a></p>
 {% endif %}
 <section class="panel pitch-fee-panel" id="pitch-fees"><h2>{{ 'Count the till & record pitch fees' if closed_event else 'Record a pitch fee payment' }}</h2>
@@ -25,6 +26,7 @@
 <p class="pitch-fee-help">Till payments reduce expected till cash. SumUp payments leave till and safe cash unchanged. This records a payment you have already made; it does not send money from SumUp.</p>
 <div><button class="btn primary" type="submit">{{ 'Save cash sheet' if closed_event else 'Save pitch fee payment' }}</button></div>
 </form></section>
+{% include '_event_float_outcome.html' %}
 {% if closed_event %}
 <details class="panel"><summary>No pitch fee? Count the till</summary>{% include '_till_denominations.html' %}</details>
 </section>
@@ -83,6 +85,16 @@
 <p>Received {{ item.entry.paid_date.strftime('%d %b %Y') }} &middot; Booking {{ item.reference }}</p>
 <p>See the booking cash sheet for any allocation to the till or safe.</p>
 <a href="{{ url_for('admin_payments', booking_id=item.entry.booking_id, _anchor='payment-' ~ item.entry.id) }}">View booking payment</a>
+{% elif item.kind == 'float_outcome' %}
+{% set record = item.outcome %}
+<h3>Event cash denominations &middot; {{ record.event_name }}</h3>
+{% if record.event_date %}<p>Event date <time datetime="{{ record.event_date.isoformat() }}">{{ record.event_date.strftime('%d %b %Y') }}</time></p>{% endif %}
+<p><strong>{{ event_float.labels[record.outcome] }}</strong></p>
+{% if record.note %}<p class="client-message">{{ record.note }}</p>{% endif %}
+<p>Recorded by {{ record.recorded_by }}</p>
+{% if record.event_key in event_float.choice_keys %}
+<a href="{{ url_for('admin_cash_movements', float_event=record.event_key, _anchor='event-float-outcome') }}">Record an updated outcome</a>
+{% endif %}
 {% elif item.movement %}{% set move = item.movement %}<h3>{% if move.kind == 'cash_check' %}Till cash sheet &middot; no pitch fee{% elif move.kind == 'pitch_fee' %}Pitch fee payment &middot; &pound;{{ '%.2f'|format(move.amount) }} &middot; paid from {{ locations[move.source] }}{% elif move.kind == 'opening' %}Initial physical cash counts{% else %}{{ locations[move.source] }} → {{ locations[move.destination] }} &middot; &pound;{{ '%.2f'|format(move.amount) }}{% endif %}</h3>{% if move.kind == 'opening' %}<p>Till &pound;{{ move.opening_till }} &middot; Safe &pound;{{ move.opening_safe }}</p>{% endif %}<p>{{ move.reason }}</p><p>Recorded / checked by {{ move.checked_by }} &middot; Record #{{ move.id }}</p>
 {% if move.event_id %}<p>Linked event: <a href="{{ url_for('admin_events') }}">{{ event_names.get(move.event_id, 'Event #' ~ move.event_id) }}</a></p>{% endif %}{% if fee_counts.get(move.id) %}{% set fee = fee_counts[move.id] %}{% include '_pitch_fee_history.html' %}{% endif %}
 {% if move.id in transfer_counts_by_id %}<details><summary>Transferred notes and coins</summary><ul>

@@ -24,6 +24,7 @@
 <p class="calendar-status calendar-status--unavailable">{{ row.block_status }}</p>
 <h3>{{ row.label }}</h3>
 <p>{{ row.start.strftime('%d/%m/%Y %H:%M') }}–{{ row.end.strftime('%d/%m/%Y %H:%M') }} (UK time)</p>
+{% if row.block_id %}<a class="btn" href="{{ url_for('edit_availability_block', block_id=row.block_id) }}">Edit unavailable time</a>{% endif %}
 {% endif %}
 {% if row.conflicts %}<p class="booking-admin-error">Possible overlap: {{ row.conflicts|join(', ') }}</p>{% endif %}
 {% endmacro %}

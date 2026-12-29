@@ -1,0 +1,21 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Edit unavailable time | CL Paints{% endblock %}
+{% block content %}
+<h1>Edit unavailable time</h1>
+<form method="post" class="panel client-form">
+  <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+  <p>{{ block.calendar_label.split(' · ', 1)[0] }}</p>
+  <div class="client-grid">
+    <label>Starts (UK time)<input type="datetime-local" name="starts_at" step="1" value="{{ request.form.get('starts_at', block.starts_at.isoformat(timespec='seconds')) }}" required></label>
+    <label>Ends (UK time)<input type="datetime-local" name="ends_at" step="1" value="{{ request.form.get('ends_at', block.ends_at.isoformat(timespec='seconds')) }}" required></label>
+  </div>
+  <label>Internal notes (optional)<textarea name="reason" maxlength="200" rows="3">{{ request.form.get('reason', block.reason) }}</textarea></label>
+  <div class="client-action-row">
+    <button class="btn primary" type="submit">Save changes</button>
+    <a class="btn" href="{{ url_for('admin_calendar', month=block.starts_at.strftime('%Y-%m')) }}">Cancel</a>
+    <button class="btn danger" type="submit" formnovalidate
+            formaction="{{ url_for('delete_availability_block', block_id=block.id) }}"
+            onclick="return confirm('Delete this unavailable period and release its dates?');">Delete unavailable time</button>
+  </div>
+</form>
+{% endblock %}

@@ -572,8 +572,9 @@ from payment_reconciliation import define_model as define_payment_reconciliation
 PaymentReconciliation = define_payment_reconciliation(db)
 from cash_journal import define_model as define_cash_movement_model
 CashMovement = define_cash_movement_model(db)
-from cash_journal import define_till_count_model
+from cash_journal import define_event_float_outcome_model, define_till_count_model
 TillDenominationRecord = define_till_count_model(db)
+EventFloatOutcome = define_event_float_outcome_model(db)
 from staff_timesheets import define_models as define_staff_time_models
 staff_time_models = define_staff_time_models(db)
 from daily_handovers import define_model as define_handover_model
@@ -804,6 +805,8 @@ def admin_dashboard():
         dashboard_actions=actions, document_reviews=document_reviews,
         review_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
         till_float=app.extensions['till_float_view'](),
+        event_float=app.extensions['event_float_view'](
+            today, selected_key=request.args.get('float_event', ''), show_recent=True),
         saved_booking_draft_count=app.extensions['booking_drafts'].active().count(),
         overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
         dashboard_action_total=(pending_query.count() + expiring_query.count() + web_enquiries.count()
@@ -3569,7 +3572,8 @@ def admin_delete_event(event_id):
     if event is None:
         return redirect(url_for("admin_events"))
 
-    if MoodboardOrder.query.filter_by(event_id=event.id).first():
+    if (MoodboardOrder.query.filter_by(event_id=event.id).first()
+            or EventFloatOutcome.query.filter_by(event_key=f'e:{event.id}').first()):
         return redirect(url_for('admin_events', deletion_error='linked'))
 
     EventCode, _, Visit, _, _ = loyalty_models
@@ -3872,7 +3876,7 @@ register_google_calendar_sync(app, db, BusinessSetting, Booking, booking_schedul
 from booking_cashup import register as register_booking_cashup
 from cash_journal import register as register_cash_journal
 register_cash_journal(app, db, CashMovement, BookingCashup, BusinessSetting, TillDenominationRecord,
-    admin_required, Event, Booking, tool_models[1])
+    EventFloatOutcome, admin_required, Event, Booking, tool_models[1], booking_original_schedule)
 from staff_timesheets import register as register_staff_timesheets
 register_staff_timesheets(app, db, staff_time_models, Event, Booking, booking_schedule_events, admin_required)
 register_booking_cashup(app, db, BookingCashup, Booking, booking_schedule_events, admin_required)
@@ -4172,6 +4176,7 @@ register_migrations(app, db, (
     # already completed 0001/0002 (the only create_all revisions).
     ('0015_participant_photos', lambda: ParticipantPhoto.__table__.create(db.engine, checkfirst=True)),
     ('0016_staff_widget_devices', lambda: StaffWidgetDevice.__table__.create(db.engine, checkfirst=True)),
+    ('0017_event_float_outcomes', lambda: EventFloatOutcome.__table__.create(db.engine, checkfirst=True)),
 ))
 
 
