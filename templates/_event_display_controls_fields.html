@@ -1,0 +1,34 @@
+<div class="display-settings-inner">
+    {% if not quick_settings %}
+    <section class="display-control-status">
+       <div class="display-section-heading"><span class="display-settings-label">Customer screen</span><strong id="display-current-status" class="display-status-chip" data-tone="{{ state.status if state else 'Unavailable' }}">{{ state.status if state else 'Loading…' }}</strong></div>
+       <p>Automatic follows the event's opening and closing times. Pause or Last customers changes the customer screen only.</p>
+    </section>
+    <form method="post" class="display-status-group" id="display-mode-form" aria-label="Customer display mode">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="mode">
+        {% for mode,label,tone in [('normal','Automatic','green'),('paused','Pause','amber'),('last_customers','Last customers','red')] %}<button type="submit" name="mode" value="{{ mode }}" class="display-mode-button {{ tone }}" aria-pressed="{{ 'true' if options.mode == mode else 'false' }}">{{ label }}</button>{% endfor %}
+    </form>
+    {% endif %}
+    <form method="post" class="display-preferences-form" id="display-preferences-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="preferences">
+        <section class="display-settings-section">
+            <h3>Closing soon warning</h3>
+            <label for="display-closing-soon">How early should the screen turn amber?</label>
+            <div class="display-timing-input"><input id="display-closing-soon" name="closing_soon_minutes" type="number" min="0" max="180" step="1" required value="{{ options.get('closing_soon_minutes',15) }}"><span>minutes before closing</span></div>
+            <small>15 minutes by default. 0 turns off the automatic warning. Event times and payment controls stay unchanged.</small>
+        </section>
+        <section class="display-settings-section">
+            <h3>Show on customer screen</h3>
+            <div class="display-checkbox-grid">
+            {% for key,label,detail in [('show_waiver','Event waiver','When accepting customers'),('show_social','Reusable waiver','During breaks or outside trading'),('show_designs','Designs QR','When accepting customers'),('show_prices','Face paint prices','Published till prices')] %}
+                <label class="display-toggle-row"><span><strong>{{ label }}</strong><small>{{ detail }}</small></span><input type="checkbox" name="{{ key }}" value="1" {% if options.get(key,true) %}checked{% endif %}></label>
+            {% endfor %}
+            </div>
+        </section>
+        <section class="display-settings-section">
+            <h3><label for="display-announcement">Public message <small>(optional)</small></label></h3>
+            <textarea id="display-announcement" name="announcement" rows="2" maxlength="180" placeholder="E.g. Please have your waiver ready">{{ options.get('announcement','') }}</textarea>
+        </section>
+        <button class="btn primary display-save" type="submit">Save settings</button>
+    </form>
+</div>

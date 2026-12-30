@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>CL Paints | Customer display</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='event-display.css',v='20261230-display-simple') }}">
+<script src="{{ url_for('static', filename='event-display.js',v='20261230-display-simple') }}" defer></script>
+</head>
+<body data-status="{{ state.status }}" data-status-url="{{ status_url }}">
+<header class="display-header"><div class="brand"><img src="{{ url_for('static', filename='cl-paints-logo.jpg') }}" alt="CL Paints logo"><div><span class="eyebrow">PROFESSIONAL FACE PAINTING</span><strong>CL Paints</strong></div></div><button type="button" id="fullscreen">Full screen ⛶</button></header>
+<main class="display-grid">
+<section class="info" aria-label="Event information">
+<div class="status" aria-live="polite"><span class="status-dot"></span><span id="status">{{ state.status|upper }}</span><span class="status-caption" id="status-caption">Please speak to our team</span></div>
+<div class="event"><span class="eyebrow">EVENT SESSION</span><h1 id="event-name">{{ state.name }}</h1><p id="event-date">{{ state.date }}</p></div>
+<div class="timing"><div><span class="eyebrow">SESSION TIMES · UK</span><strong id="session-time">{{ state.start_label or 'TBC' }} – {{ state.finish_label or 'TBC' }}</strong></div><div><span class="eyebrow" id="countdown-label">SESSION STATUS</span><strong id="countdown">—</strong></div></div>
+<div class="pricing" id="prices" aria-label="Face painting prices" {% if not state.show_prices %}hidden{% endif %}>{% for price in state.prices %}<div><span>{{ price.label }}</span><strong>{{ price.price }}</strong></div>{% else %}<div><span>Pay per paint</span><strong>Ask our team</strong></div>{% endfor %}</div>
+<div id="announcement" class="display-announcement" {% if not state.announcement %}hidden{% endif %}><span class="eyebrow">A MESSAGE FROM OUR TEAM</span><p id="announcement-text">{{ state.announcement }}</p></div>
+</section>
+<aside class="qr-area" aria-label="Customer QR codes">
+<div class="qr-card primary-qr" id="event-qr" {% if not state.show_waiver or state.status not in ('Open','Closing Soon') %}hidden{% endif %}>
+<span class="eyebrow">STEP 1 · BEFORE FACE PAINTING</span><h2>Scan to sign your waiver</h2><img src="{{ qr }}" alt="Scan to complete the event waiver"><p>Already signed a valid waiver? Let our team know.</p></div>
+<div class="qr-card primary-qr" id="social-qr" {% if not state.show_social or state.status in ('Open','Closing Soon') %}hidden{% endif %}>
+<span class="eyebrow">SAVE TIME AT YOUR NEXT VISIT</span><h2>Sign your waiver in advance</h2><img src="{{ social_qr }}" alt="Scan to complete the reusable Social Media waiver"><p>This is our reusable waiver, not an event check-in.</p></div>
+<div class="qr-card secondary-qr" id="designs-qr" {% if not state.has_designs or not state.show_designs or state.status not in ('Open','Closing Soon') %}hidden{% endif %}><img src="{{ designs_qr }}" alt="Scan to view event face paint designs"><div><span class="eyebrow">CHOOSE A DESIGN</span><h2>Browse our designs</h2></div></div>
+<div class="offline" id="offline" hidden><h2>Live status unavailable</h2><p>Please speak to a member of our team.</p></div>
+<div class="qr-card no-qr" id="no-qr" hidden><h2>Bringing colour to life</h2><p>Please speak to our team for more information.</p></div>
+</aside>
+</main>
+<footer><span>Bringing colour to life, one face at a time.</span><span id="connection" role="status">● Live event display</span><strong>clpaints.com</strong></footer>
+<script type="application/json" id="initial-state">{{ state|tojson }}</script>
+</body></html>

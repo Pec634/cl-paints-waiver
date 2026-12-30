@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}Customer display controls | CL Paints{% endblock %}
+{% block body %}
+<link rel="stylesheet" href="{{ url_for('static',filename='event-display-controls.css',v='20261230-display-simple') }}">
+<div class="admin">{% if till %}{% include '_pos_sidebar.html' %}{% else %}{% include '_admin_sidebar.html' %}{% endif %}<main id="portal-main">
+<header class="top"><div><small>CL PAINTS · EVENT DISPLAY</small><h1>Customer display controls</h1><p>{{ event.name }} · {{ event.event_date.strftime('%d/%m/%Y') if event.event_date else 'No date' }}</p></div><div class="paint-actions"><a class="btn" href="{{ back_url }}">Back to {{ 'till' if till else 'events' }}</a><a class="btn primary" href="{{ launch_url }}" target="_blank" rel="noopener noreferrer">Open customer display</a></div></header>
+<section class="panel">{% include '_event_display_controls_fields.html' %}</section>
+</main></div>
+{% endblock %}

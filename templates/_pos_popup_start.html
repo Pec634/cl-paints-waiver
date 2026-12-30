@@ -11,6 +11,16 @@
   <div class="pos-sticky-timing" id="pos-event-timing" data-timing-url="{{ url_for('pos_event_timing') }}" data-timing-day="{{ timer_day }}" hidden>
     <p id="pos-event-countdown" class="dashboard-tag dashboard-countdown" hidden></p>
     <p id="pos-event-extension" class="pos-time-extension" hidden></p>
+    <div id="pos-display-quick" class="pos-display-quick" hidden>
+      <div class="pos-display-quick-heading"><div class="pos-display-quick-label"><strong>Customer screen</strong><span id="pos-display-quick-status" class="display-status-chip" role="status">Loading…</span></div>
+        <button type="button" class="display-settings-link" id="pos-display-controls-open" aria-haspopup="dialog" aria-controls="pos-display-controls">Settings ⚙</button>
+      </div>
+      <div class="display-status-group" role="group" aria-label="Customer display mode">
+        <button type="button" class="display-mode-button green" data-quick-mode="normal" disabled aria-pressed="false">Automatic</button>
+        <button type="button" class="display-mode-button amber" data-quick-mode="paused" disabled aria-pressed="false">Pause</button>
+        <button type="button" class="display-mode-button red" data-quick-mode="last_customers" disabled aria-pressed="false">Last customers</button>
+      </div>
+    </div>
     <p id="pos-event-sync" class="pos-time-extension" hidden>Couldn’t refresh event timing. Showing the last confirmed time.</p>
   </div>
   {% endif %}

@@ -167,7 +167,7 @@ Event Management | CL Paints
                     <h2>Events</h2>
                     <p>
                         Choose the public event and control whether
-                        waiver submissions are open.
+                        waiver submissions are open. Launch the customer screen or manage its display controls.
                     </p>
                 </div>
             </div>
@@ -242,6 +242,7 @@ Event Management | CL Paints
                             </td>
                             <td data-label="Actions">
                                 <div class="event-row-actions">
+                                    {% if display_event_ids is defined and event.id in display_event_ids %}<a class="btn small primary" href="{{ url_for('admin_event_display', event_id=event.id) }}" target="_blank" rel="noopener noreferrer">Customer display</a><a class="btn small" href="{{ url_for('admin_event_display_controls', event_id=event.id) }}">Display controls &amp; timing</a>{% endif %}
                                     <a class="btn small" href="{{ waiver_url }}" target="_blank" rel="noopener">View waiver</a>
                                     <a class="btn small" href="{{ url_for('admin_event_moodboard', event_id=event.id) }}">Moodboard</a>
                                     <details class="event-row-disclosure">

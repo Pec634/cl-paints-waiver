@@ -3429,6 +3429,7 @@ def admin_events():
         moodboard_event=moodboard_event, waiver_qr_event=waiver_qr_event,
         social_waiver_url=social_waiver_link() if app.extensions['pos_access'].allowed('admin_social_waiver_qr') else None,
         booking_choices=booking_choices, event_finances=event_finances, event_cashup_urls=event_cashup_urls,
+        display_event_ids={event.id for event in events if not archived_view and app.extensions['kiosk_public_event'](event)},
         client_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
         **moodboard_history_context,
     )
@@ -3532,6 +3533,9 @@ def admin_set_event_status(event_id):
         closing_public = (new_status == 'Closed' and event.status in ('Open', 'Closing Soon')
             and app.extensions['kiosk_public_event'](event))
         event.status = new_status
+        if new_status == 'Closed':
+            display = db.session.get(EventDisplaySettings, event.id)
+            if display: display.mode = 'normal'
         db.session.commit()
         if closing_public:
             if request.form.get('cash_up') == 'later':
@@ -3551,6 +3555,8 @@ def admin_archive_event(event_id):
     if KioskSession.query.filter(KioskSession.event_id == event.id, KioskSession.phase != 'closed').first():
         return redirect(url_for('admin_events', deletion_error='kiosk'))
     event.status = 'Archived'; event.is_current = False
+    display = db.session.get(EventDisplaySettings, event.id)
+    if display: display.mode = 'normal'
     db.session.commit()
     return redirect(url_for('admin_events', archived='yes'))
 
@@ -3583,6 +3589,7 @@ def admin_delete_event(event_id):
         return redirect(url_for('admin_events', deletion_error='kiosk'))
     try:
         # Remove event-only links, preserving waivers, artwork and loyalty history.
+        EventDisplaySettings.query.filter_by(event_id=event.id).delete(synchronize_session=False)
         EventMoodboardImage.query.filter_by(event_id=event.id).delete(synchronize_session=False)
         EventCode.query.filter_by(event_id=event.id).delete(synchronize_session=False)
         KioskSession.query.filter_by(event_id=event.id, phase='closed').delete(synchronize_session=False)
@@ -3862,6 +3869,10 @@ from event_progress import define_model as define_event_progress, register as re
 EventProgress, EventPaintAdjustment = define_event_progress(db)
 register_event_progress(app, db, EventProgress, EventPaintAdjustment, Event, Booking, PosSale, loyalty_models[2],
                         booking_original_schedule, booking_schedule_events, admin_required)
+from event_display import define_model as define_event_display, register as register_event_display
+EventDisplaySettings = define_event_display(db)
+register_event_display(app, db, Event, Booking, EventProgress, PosProduct, EventDisplaySettings, booking_schedule_events,
+                       get_business_settings, saved_event_moodboard_images, admin_required)
 from pos_receipt_templates import register as register_pos_receipt_templates
 register_pos_receipt_templates(app, db, BusinessSetting, admin_required)
 from pos import reader_transaction as pos_reader_transaction
@@ -4178,6 +4189,7 @@ register_migrations(app, db, (
     ('0016_staff_widget_devices', lambda: StaffWidgetDevice.__table__.create(db.engine, checkfirst=True)),
     ('0017_event_float_outcomes', lambda: EventFloatOutcome.__table__.create(db.engine, checkfirst=True)),
     ('0018_calendar_block_history', lambda: app.extensions['calendar_block_change_model'].__table__.create(db.engine, checkfirst=True)),
+    ('0019_event_display_settings', lambda: EventDisplaySettings.__table__.create(db.engine, checkfirst=True)),
 ))
 
 

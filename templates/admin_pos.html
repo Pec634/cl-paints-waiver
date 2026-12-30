@@ -20,7 +20,7 @@
         <option value="{{ event.id }}" {% if event.booking_id %}data-booking-day="{{ event.booking_id }}:{{ (event.booking_day_number or 1) - 1 }}"{% endif %}
           data-event-start="{{ timing.get('start', '') }}" data-event-finish="{{ timing.get('finish', '') }}"
           data-event-extra="{{ timing.get('extra', 0) }}" data-event-local-finish="{{ timing.get('local_finish', '') }}"
-          data-loyalty-eligible="{{ 'true' if event.id in loyalty_event_ids else 'false' }}"
+          data-loyalty-eligible="{{ 'true' if event.id in loyalty_event_ids else 'false' }}" {% if display_controls_enabled is defined and event.id in loyalty_event_ids %}data-display-controls-url="{{ url_for('pos_event_display_controls',event_id=event.id) }}"{% endif %}
           {% if till_event_id == event.id|string %}selected{% endif %}>{{ event.name }}{% if till_event_setting is defined %} &middot; {{ till_event_setting(event) }}{% endif %}</option>
         {% endfor %}
       </select>
@@ -333,6 +333,12 @@
     <a href="#pos-payment" data-pos-shortcut="payment" class="pos-pay-shortcut">Pay</a>
   </nav>
   </dialog>
+  <link rel="stylesheet" href="{{ url_for('static', filename='event-display-controls.css',v='20261230-display-simple') }}">
+  <dialog class="pos-display-dialog" id="pos-display-controls" aria-labelledby="pos-display-title">
+    <div class="pos-display-head"><div><h2 id="pos-display-title">Customer screen settings</h2><small id="pos-display-event-name"></small></div><button type="button" class="pos-secondary" id="pos-display-close">Done</button></div>
+    <p id="pos-display-feedback" role="status"></p>
+    {% with options={},state=none,csrf=session.client_csrf,quick_settings=true %}{% include '_event_display_controls_fields.html' %}{% endwith %}
+  </dialog>
   {% if pos_can_create_waiver %}<dialog id="pos-waiver-create-dialog" class="pos-form-dialog" aria-labelledby="pos-waiver-create-title">
     <header class="pos-popup-heading"><h2 id="pos-waiver-create-title">New waiver</h2><button id="pos-waiver-create-close" type="button" autofocus>Back to till</button></header>
     <iframe id="pos-waiver-create-frame" title="New face painting waiver"></iframe>
@@ -344,6 +350,7 @@
 </main></div>
 <script src="{{ url_for('static', filename='event-countdown.js') }}" defer></script>
 <script src="{{ url_for('static', filename='pos-popup.js') }}" defer></script>
+<script src="{{ url_for('static',filename='pos-display-controls.js',v='20261230-display-simple') }}" defer></script>
 <script src="{{ url_for('static', filename='pos-mobile-basket.js', v='20261227-staff-widget') }}" defer></script>
 <script src="{{ url_for('static', filename='pos.js', v='20261226-checkout-summary') }}" defer></script>
 {% if event_progress_url %}<script src="{{ url_for('static', filename='pos-event-progress.js', v='20261226-checkout-summary') }}" defer></script>{% endif %}
