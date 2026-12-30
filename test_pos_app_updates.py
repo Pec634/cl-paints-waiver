@@ -67,3 +67,64 @@ class PosAppUpdatesTest(unittest.TestCase):
         with patch.dict(os.environ,{'POS_RELEASE_DIRECTORY':''}):
             self.assertEqual(admin.get(URL,headers=HEADERS).json,{'available':False})
         with admin.session_transaction() as state:self.assertEqual(state['admin_last_activity'],before)
+
+    def test_private_github_release_verifies_manifest_and_download(self):
+        from io import BytesIO
+        from pos_app_updates import GITHUB_REPO
+        raw=json.dumps(self.item).encode()
+        assets=[
+            dict(id=1,name='release.json',state='uploaded',size=len(raw),
+                 digest='sha256:'+hashlib.sha256(raw).hexdigest()),
+            dict(id=2,name='pos-release.apk',state='uploaded',size=len(self.apk),
+                 digest='sha256:'+self.item['sha256'])]
+        repo=dict(private=True,full_name=GITHUB_REPO)
+        release=dict(draft=False,prerelease=False,tag_name='pos-10-0.3.7',assets=assets)
+        def api(path,token): return repo if not path else release
+        def download(asset,token): return BytesIO(raw if asset==1 else self.apk)
+        with patch.dict(os.environ,{'POS_RELEASE_GITHUB_TOKEN':'test-only','POS_RELEASE_DIRECTORY':''}), \
+             patch('pos_app_updates._api_json',side_effect=api) as metadata, \
+             patch('pos_app_updates._asset_open',side_effect=download) as stream:
+            self.assertEqual(self.client.get(URL,headers=HEADERS).status_code,401)
+            self.fixture.grants('bookings')
+            self.assertEqual(self.client.get(URL,headers=HEADERS).status_code,403)
+            metadata.assert_not_called()
+            stream.assert_not_called()
+            self.fixture.grants('pos')
+            self.assertEqual(self.client.get(URL,headers=HEADERS).json,self.item)
+            self.assertEqual(self.client.get(DOWNLOAD.replace('/10','/11'),headers=HEADERS).status_code,404)
+            with self.client.get(DOWNLOAD,headers=HEADERS) as response:
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.data,self.apk)
+                self.assertEqual(response.headers['Content-Length'],str(len(self.apk)))
+                self.assertIn('no-store',response.headers['Cache-Control'])
+            repo['private']=False
+            self.assertEqual(self.client.get(URL,headers=HEADERS).json,{'available':False})
+            repo['private']=True
+            assets[1]['digest']='sha256:'+'b'*64
+            self.assertEqual(self.client.get(URL,headers=HEADERS).json,{'available':False})
+            assets[1]['digest']='sha256:'+self.item['sha256']
+            release['tag_name']='pos-11-0.3.8'
+            self.assertEqual(self.client.get(URL,headers=HEADERS).json,{'available':False})
+            release['tag_name']='pos-10-0.3.7'
+            stream.side_effect=lambda asset,token: BytesIO(raw if asset==1 else b'x'*len(self.apk))
+            self.assertEqual(self.client.get(DOWNLOAD,headers=HEADERS).status_code,404)
+
+    def test_release_asset_redirect_never_forwards_token_or_follows_unknown_host(self):
+        from io import BytesIO
+        from urllib.error import HTTPError
+        from pos_app_updates import _asset_open,API_ROOT
+        destination='https://release-assets.githubusercontent.com/test?temporary=1'
+        error=lambda dest: HTTPError(API_ROOT+'/releases/assets/1',302,'Found',{'Location':dest},BytesIO())
+        with patch('pos_app_updates._github_open',side_effect=[error(destination),BytesIO(b'asset')]) as opener:
+            with _asset_open(1,'test-token') as response:
+                self.assertEqual(response.read(),b'asset')
+            self.assertEqual(opener.call_args_list[0].args,(API_ROOT+'/releases/assets/1','test-token','application/octet-stream'))
+            self.assertEqual(opener.call_args_list[1].args,(destination,))
+            self.assertEqual(opener.call_args_list[1].kwargs,{'accept':'application/octet-stream'})
+        for bad in ('http://release-assets.githubusercontent.com/test','https://evil.test/',
+                    'https://release-assets.githubusercontent.com.evil.test/test',
+                    'https://user@release-assets.githubusercontent.com/test'):
+            with patch('pos_app_updates._github_open',side_effect=error(bad)) as opener:
+                with self.assertRaises(ValueError):
+                    _asset_open(1,'test-token')
+                self.assertEqual(opener.call_count,1)

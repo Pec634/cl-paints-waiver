@@ -412,37 +412,43 @@ testing passkey login; that certificate change is a separate controlled step.
 
 ### Owner-controlled release workflow
 
-1. Keep the production signing keystore with the owner, securely backed up.
-   Reuse the same production signing key for future releases. Never commit a
-   private key, password or base64 keystore to Git, transfer it via chat, or use
-   the ephemeral runner debug key. Configure the GitHub Actions environment
-   pos-private-release with secrets POS_RELEASE_KEYSTORE_BASE64,
-   POS_RELEASE_KEYSTORE_PASSWORD, POS_RELEASE_KEY_ALIAS, POS_RELEASE_KEY_PASSWORD;
-   set its public POS_RELEASE_CERT_SHA256 variable to the trusted signing
-   certificate's SHA-256 fingerprint. These are owner-managed; no values are
-   created or changed by this feature.
-2. On the reviewed main branch, explicitly run Android POS private signed
-   release. It tests/lints, aligns, signs, verifies the package name/signing
-   certificate and creates the artifact ZIP with pos-release.apk and release.json.
-   No public GitHub release is created, no deployment runs automatically.
-   Download the artifact privately and test the APK on a staff device.
-3. Once approved, place both verified files together in a private, read-only
-   release directory outside source/static files on the existing portal's
-   authorized persistent storage. Configure POS_RELEASE_DIRECTORY to the
-   absolute directory path and POS_RELEASE_CERT_SHA256 to that public
-   fingerprint in the server environment. Use a new immutable directory per
-   release and switch the configured path only after both files are ready.
-   If storage/configuration is unavailable, leave the channel disabled.
-   The portal advertises the current artifact only after package metadata,
-   pinned certificate fingerprint, actual length and SHA-256 match. Both
-   manifest and APK require the existing staff POS or owner sign-in. The
-   updater downloads from the fixed HTTPS origin, refuses redirects and checks
-   length, digest, package, version and APK signing certificate against the
-   installed app before asking Android to install. Android performs its own
-   signature/install checks too.
-4. For rollback, disable the manifest (remove configured release directory)
-   or replace it with a later signed corrective build; downgrade installs are
-   rejected. Do not change the signing key or reuse version codes.
+1. Keep the production PKCS12 signing keystore with the owner, securely backed up.
+   Reuse that key for all production releases. Never commit the key, password or
+   base64 keystore, transfer them via chat, or use an ephemeral debug key.
+2. Configure the separate **private** repository
+   `Pec634/cl-paints-pos-releases`. Its repository Actions secrets are
+   POS_RELEASE_KEYSTORE_BASE64, POS_RELEASE_KEYSTORE_PASSWORD,
+   POS_RELEASE_KEY_ALIAS and POS_RELEASE_KEY_PASSWORD. Its repository variable
+   POS_RELEASE_CERT_SHA256 is the public fingerprint of the owner signing
+   certificate. Never put the production secrets or signed release artifacts
+   in the public source repository.
+3. Explicitly dispatch the private repository's `private-pos-release.yml`
+   workflow with the exact reviewed current source main commit. The isolated
+   build job tests, lints and builds the unsigned package without signing
+   secrets. The separate private signing job aligns, signs, verifies the package
+   name/certificate and publishes `pos-release.apk` and `release.json`
+   as a private GitHub Release. The version code must strictly increase.
+   Download the initial signed APK from that private release and test on a
+   staff device before retiring the preview.
+4. In the existing portal service environment configure:
+   - POS_RELEASE_GITHUB_TOKEN: fine-grained GitHub token, Contents read-only,
+     selected repository `cl-paints-pos-releases` only. Keep it server-side,
+     not in Git, the APK, logs or chat. Rotate it before expiration.
+   - POS_RELEASE_CERT_SHA256: the same public certificate fingerprint.
+   The portal retrieves the latest non-draft non-prerelease private release,
+   checks repository privacy, fixed filenames, version and digest metadata,
+   pinned certificate and manifest, and verifies the entire APK before serving.
+   GitHub credentials never go to clients or asset CDN redirects. No persistent
+   disk is required; the portal uses temporary storage only for a download.
+   Manifest and APK require existing staff POS or owner sign-in. The Android
+   updater checks length, hash, package, version and certificate again before
+   explicit installation approval.
+5. Alternatively, without POS_RELEASE_GITHUB_TOKEN, use verified files in an
+   owner-staged private read-only directory with POS_RELEASE_DIRECTORY and the
+   certificate pin. Never point into public source/static files.
+6. Disable the channel by removing the configured GitHub token and release
+   directory, or publish a later corrective release. Do not reuse version codes
+   or replace the signing key. An older APK cannot overwrite a newer version.
 
 This isn't a Play Store release or an exemption from Android developer
 verification. Consult the Android Developer Console's official requirements
