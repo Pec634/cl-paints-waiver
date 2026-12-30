@@ -39,21 +39,38 @@ class DatabaseMigrationTest(unittest.TestCase):
                 connection.execute('DROP TABLE participant_photo')
                 connection.execute("DELETE FROM portal_schema_revision WHERE revision='0017_event_float_outcomes'")
                 connection.execute('DROP TABLE event_float_outcome')
+                # Rehearse upgrading a deployed customer-display row without
+                # losing saved mode, announcement, prices or closing timing.
+                connection.execute("DELETE FROM portal_schema_revision WHERE revision='0020_event_display_starting_soon'")
+                connection.execute('ALTER TABLE event_display_settings DROP COLUMN starting_soon_minutes')
+                connection.execute("DELETE FROM portal_schema_revision WHERE revision='0021_event_display_advanced_settings'")
+                for field in ('show_times','show_countdown','show_prices_outside_session','show_designs_outside_session','layout','status_messages_json'):
+                    connection.execute(f'ALTER TABLE event_display_settings DROP COLUMN {field}')
+                connection.execute("INSERT INTO event (id,name,event_date,status,is_current) VALUES (7000,'Migration event','2026-12-31','Closed',0)")
+                connection.execute("INSERT INTO event_display_settings (event_id,mode,show_waiver,show_social,show_designs,show_prices,announcement,closing_soon_minutes) VALUES (7000,'normal',1,0,1,0,'Preserve this',30)")
                 connection.commit()
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM portal_schema_revision WHERE revision IN ('0001_legacy_schema','0002_operational_records')").fetchone()[0], 2)
             pending_models = command('db-check')
             self.assertNotEqual(pending_models.returncode, 0)
             self.assertIn('0015_participant_photos', pending_models.stderr)
             self.assertIn('0017_event_float_outcomes', pending_models.stderr)
+            self.assertIn('0020_event_display_starting_soon', pending_models.stderr)
+            self.assertIn('0021_event_display_advanced_settings', pending_models.stderr)
             model_upgrade = command('db-upgrade')
             self.assertEqual(model_upgrade.returncode, 0, model_upgrade.stderr)
             self.assertIn('0015_participant_photos', model_upgrade.stdout)
             self.assertIn('0017_event_float_outcomes', model_upgrade.stdout)
+            self.assertIn('0020_event_display_starting_soon', model_upgrade.stdout)
+            self.assertIn('0021_event_display_advanced_settings', model_upgrade.stdout)
             with closing(sqlite3.connect(database)) as connection:
                 photo_columns = {column[1] for column in connection.execute('PRAGMA table_info(participant_photo)')}
                 self.assertTrue({'id','participant_id','client_id','content','created_at','uploaded_by'} <= photo_columns)
                 outcome_columns = {column[1] for column in connection.execute('PRAGMA table_info(event_float_outcome)')}
                 self.assertTrue({'event_key', 'revision', 'outcome', 'recorded_at'} <= outcome_columns)
+                display = connection.execute('SELECT starting_soon_minutes, closing_soon_minutes, announcement, show_social, show_prices FROM event_display_settings WHERE event_id=7000').fetchone()
+                self.assertEqual(display, (15,30,'Preserve this',0,0))
+                advanced = connection.execute('SELECT show_times,show_countdown,show_prices_outside_session,show_designs_outside_session,layout,status_messages_json FROM event_display_settings WHERE event_id=7000').fetchone()
+                self.assertEqual(advanced,(1,1,1,1,'balanced','{}'))
             self.assertEqual(command('db-check').returncode, 0)
 
             with closing(sqlite3.connect(database)) as connection:

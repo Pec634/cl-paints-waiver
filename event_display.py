@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 import base64
+import json
 import re
 import secrets
 
@@ -15,8 +16,21 @@ from event_countdown import UK, timing_payload
 
 DISPLAY_MAX_AGE = 18 * 60 * 60
 MODES = ('normal', 'paused', 'last_customers')
-OPTIONS = ('show_waiver', 'show_social', 'show_designs', 'show_prices')
-DEFAULTS = dict(mode='normal', announcement='', closing_soon_minutes=15, **dict.fromkeys(OPTIONS, True))
+BASIC_OPTIONS = ('show_waiver', 'show_social', 'show_designs', 'show_prices')
+ADVANCED_OPTIONS = ('show_times', 'show_countdown', 'show_prices_outside_session', 'show_designs_outside_session')
+OPTIONS = BASIC_OPTIONS + ADVANCED_OPTIONS
+LAYOUTS = ('balanced','qr_focus','event_focus')
+STATUS_FIELDS = {'starting':'Starting Soon','open':'Open','closing':'Closing Soon','paused':'Paused','last':'Last Customers','closed':'Closed'}
+DEFAULTS = dict(mode='normal', announcement='', starting_soon_minutes=15, closing_soon_minutes=15,
+                layout='balanced', status_messages_json='{}', **dict.fromkeys(OPTIONS, True))
+
+def status_messages(raw):
+    try:
+        values = json.loads(raw or '{}')
+        if not isinstance(values, dict): return {}
+        return {status: values[status] for status in STATUS_FIELDS.values()
+                if isinstance(values.get(status),str) and 0 < len(values[status]) <= 120}
+    except (ValueError,TypeError): return {}
 
 
 def define_model(db):
@@ -28,7 +42,14 @@ def define_model(db):
         show_designs = db.Column(db.Boolean, nullable=False, default=True)
         show_prices = db.Column(db.Boolean, nullable=False, default=True)
         announcement = db.Column(db.String(180), nullable=False, default='')
+        starting_soon_minutes = db.Column(db.Integer, nullable=False, default=15, server_default='15')
         closing_soon_minutes = db.Column(db.Integer, nullable=False, default=15)
+        show_times = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+        show_countdown = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+        show_prices_outside_session = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+        show_designs_outside_session = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+        layout = db.Column(db.String(20), nullable=False, default='balanced', server_default='balanced')
+        status_messages_json = db.Column(db.Text, nullable=False, default='{}', server_default='{}')
     return EventDisplaySettings
 
 
@@ -59,17 +80,24 @@ def display_payload(event, timing, prices, now, options=None):
     start = datetime.fromisoformat(timing['start']) if timing['start'] else None
     finish = datetime.fromisoformat(timing['finish']) if timing['finish'] else None
     status = 'Closed'
-    if date == now.astimezone(UK).date() and event.status in ('Open', 'Closing Soon'):
-        if (not start or now >= start) and (not finish or now < finish):
+    if date == now.astimezone(UK).date() and event.status in ('Closed', 'Open', 'Closing Soon'):
+        # Booked and standalone events start Closed by default. The pre-start
+        # sign reflects the scheduled opening only; it must not open the event.
+        if start and now < start:
+            if settings['starting_soon_minutes'] > 0 and (start - now).total_seconds() <= settings['starting_soon_minutes'] * 60:
+                status = 'Starting Soon'
+        elif event.status in ('Open', 'Closing Soon') and (not finish or now < finish):
             status = 'Closing Soon' if event.status == 'Closing Soon' or (finish and (finish - now).total_seconds() <= settings['closing_soon_minutes'] * 60) else 'Open'
             if settings['mode'] == 'paused': status = 'Paused'
             elif settings['mode'] == 'last_customers': status = 'Last Customers'
     return dict(name=event.name, date=date.strftime('%A %d %B %Y') if date else 'Date not set',
-                status=status, start=timing['start'], finish=timing['finish'],
+                status=status, event_waiver_available=(status in ('Open','Closing Soon') or (status == 'Starting Soon' and event.status in ('Open','Closing Soon'))), start=timing['start'], finish=timing['finish'],
                 start_label=start.astimezone(UK).strftime('%H:%M') if start else '',
                 finish_label=finish.astimezone(UK).strftime('%H:%M') if finish else '',
-                server_time=now.isoformat(), closing_soon_minutes=settings['closing_soon_minutes'], prices=prices if settings['show_prices'] else [],
-                **{key:settings[key] for key in OPTIONS}, announcement=settings['announcement'])
+                server_time=now.isoformat(), starting_soon_minutes=settings['starting_soon_minutes'], closing_soon_minutes=settings['closing_soon_minutes'], prices=prices if settings['show_prices'] else [],
+                **{key:settings[key] for key in OPTIONS}, announcement=settings['announcement'],
+                layout=settings['layout'] if settings['layout'] in LAYOUTS else 'balanced',
+                status_messages=status_messages(settings['status_messages_json']))
 
 
 def register(app, db, Event, Booking, Progress, Product, Settings, schedule, business_settings, has_designs, admin_required):
@@ -93,7 +121,8 @@ def register(app, db, Event, Booking, Progress, Product, Settings, schedule, bus
 
     def stored(event):
         row = db.session.get(Settings, event.id)
-        return {key:getattr(row,key) for key in DEFAULTS} if row else dict(DEFAULTS)
+        values = {key:getattr(row,key) for key in DEFAULTS} if row else dict(DEFAULTS)
+        return dict(values,status_messages=status_messages(values['status_messages_json']))
 
     def payload(event):
         if event.booking_id:
@@ -108,7 +137,7 @@ def register(app, db, Event, Booking, Progress, Product, Settings, schedule, bus
             timing = timing_payload(event.event_date, event.start_time, finish)
         options = stored(event)
         prices = public_prices(Product.query.filter(Product.archived_at.is_(None)).all()) if options['show_prices'] else []
-        return dict(display_payload(event, timing, prices, datetime.now(timezone.utc),options), has_designs=bool(options['show_designs'] and has_designs(event.id)))
+        return dict(display_payload(event, timing, prices, datetime.now(timezone.utc),options), has_designs=bool(has_designs(event.id)))
 
     def safe(response):
         response = app.make_response(response)
@@ -140,11 +169,22 @@ def register(app, db, Event, Booking, Progress, Product, Settings, schedule, bus
             elif action == 'preferences':
                 announcement = request.form.get('announcement','').strip()
                 if len(announcement)>180: abort(400)
-                changes = dict(announcement=announcement, **{key:request.form.get(key)=='1' for key in OPTIONS})
-                if 'closing_soon_minutes' in request.form:
-                    raw = request.form.get('closing_soon_minutes', '')
-                    if not re.fullmatch(r'[0-9]{1,3}', raw) or not 0 <= int(raw) <= 180: abort(400)
-                    changes['closing_soon_minutes'] = int(raw)
+                changes = dict(announcement=announcement, **{key:request.form.get(key)=='1' for key in BASIC_OPTIONS})
+                if request.form.get('advanced_display') == '1':
+                    changes.update({key:request.form.get(key)=='1' for key in ADVANCED_OPTIONS})
+                    layout = request.form.get('layout','')
+                    if layout not in LAYOUTS: abort(400)
+                    messages = {}
+                    for field,status in STATUS_FIELDS.items():
+                        value = request.form.get('message_'+field,'').strip()
+                        if len(value)>120: abort(400)
+                        if value: messages[status] = value
+                    changes.update(layout=layout, status_messages_json=json.dumps(messages,ensure_ascii=False))
+                for field in ('starting_soon_minutes','closing_soon_minutes'):
+                    if field in request.form:
+                        raw = request.form.get(field, '')
+                        if not re.fullmatch(r'[0-9]{1,3}', raw) or not 0 <= int(raw) <= 180: abort(400)
+                        changes[field] = int(raw)
             elif action == 'timing':
                 raw = request.form.get('closing_soon_minutes', '')
                 if not re.fullmatch(r'[0-9]{1,3}', raw): abort(400)

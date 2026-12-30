@@ -4166,6 +4166,29 @@ def migrate_pos_order_cancellation():
                 connection.exec_driver_sql(f'ALTER TABLE pos_sale ADD COLUMN {field} {sql_type}')
 
 
+def migrate_event_display_starting_soon():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        if 'starting_soon_minutes' not in {c['name'] for c in inspect(connection).get_columns('event_display_settings')}:
+            connection.exec_driver_sql('ALTER TABLE event_display_settings ADD COLUMN starting_soon_minutes INTEGER NOT NULL DEFAULT 15')
+
+ 
+def migrate_event_display_advanced_settings():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        columns = {c['name'] for c in inspect(connection).get_columns('event_display_settings')}
+        for field,definition in (
+            ('show_times','BOOLEAN NOT NULL DEFAULT TRUE'),
+            ('show_countdown','BOOLEAN NOT NULL DEFAULT TRUE'),
+            ('show_prices_outside_session','BOOLEAN NOT NULL DEFAULT TRUE'),
+            ('show_designs_outside_session','BOOLEAN NOT NULL DEFAULT TRUE'),
+            ('layout',"VARCHAR(20) NOT NULL DEFAULT 'balanced'"),
+            ('status_messages_json',"TEXT NOT NULL DEFAULT '{}'"),
+        ):
+            if field not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE event_display_settings ADD COLUMN {field} {definition}')
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
@@ -4190,6 +4213,8 @@ register_migrations(app, db, (
     ('0017_event_float_outcomes', lambda: EventFloatOutcome.__table__.create(db.engine, checkfirst=True)),
     ('0018_calendar_block_history', lambda: app.extensions['calendar_block_change_model'].__table__.create(db.engine, checkfirst=True)),
     ('0019_event_display_settings', lambda: EventDisplaySettings.__table__.create(db.engine, checkfirst=True)),
+    ('0020_event_display_starting_soon', migrate_event_display_starting_soon),
+    ('0021_event_display_advanced_settings', migrate_event_display_advanced_settings),
 ))
 
 

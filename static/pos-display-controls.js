@@ -7,9 +7,9 @@
  function showStatus(status){qstatus.textContent=status;qstatus.dataset.tone=status;}
  function setBusy(value){busy=value;open.disabled=value;qbuttons.forEach(btn=>btn.disabled=value||!ready);[prefsForm].forEach(form=>{form.setAttribute('aria-busy',String(value));form.querySelectorAll('button,input,textarea').forEach(el=>{if(el.type!=='hidden')el.disabled=value;});});}
  function fill(data,fillFields){
-  get('pos-display-event-name').textContent=data.state.name;showStatus(data.state.status);
+  get('pos-display-event-name').textContent=data.state.name;showStatus(data.state.status);get('display-designs-availability').hidden=!!data.state.has_designs;
   qbuttons.forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.quickMode===data.settings.mode)));
-  if(fillFields){prefsForm.querySelectorAll('input[type=checkbox]').forEach(field=>field.checked=!!data.settings[field.name]);get('display-announcement').value=data.settings.announcement||'';get('display-closing-soon').value=data.settings.closing_soon_minutes??15;}
+  if(fillFields){prefsForm.querySelectorAll('input[type=checkbox]').forEach(field=>field.checked=!!data.settings[field.name]);get('display-announcement').value=data.settings.announcement||'';prefsForm.querySelectorAll('input[name=layout]').forEach(field=>field.checked=field.value===(data.settings.layout||'balanced'));prefsForm.querySelectorAll('[data-status-message]').forEach(field=>field.value=data.settings.status_messages?.[field.dataset.statusMessage]||'');get('display-reset-feedback').textContent='';get('display-starting-soon').value=data.settings.starting_soon_minutes??15;get('display-closing-soon').value=data.settings.closing_soon_minutes??15;}
  }
  async function request(body=null,fillFields=false,quiet=false){
   if(busy||!path)return;const target=path,seq=generation;

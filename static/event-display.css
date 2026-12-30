@@ -15,3 +15,23 @@ body[data-status="Paused"]{--status:#925505;--status-tint:#fff0d2}body[data-stat
 @media (orientation:portrait){body{padding:clamp(12px,2vw,28px);gap:clamp(12px,2vw,24px)}.display-grid{grid-template-columns:1fr;align-content:center;gap:clamp(12px,2vw,24px)}.info,.qr-area{gap:clamp(12px,2vw,24px)}.info{padding:clamp(16px,2.8vw,32px)}.status{font-size:clamp(29px,6vw,64px);padding:clamp(14px,2.5vw,28px)}.event h1{font-size:clamp(30px,5.3vw,64px)}.event p{font-size:clamp(16px,3vw,28px)}.timing strong{font-size:clamp(22px,4.7vw,48px)}.pricing strong{font-size:clamp(25px,5vw,48px)}.primary-qr img{width:min(60vw,30vh,460px);min-width:min(65vw,240px)}.secondary-qr img{width:clamp(88px,17vw,176px)}.qr-card h2{font-size:clamp(21px,4vw,42px)}.secondary-qr h2{font-size:clamp(18px,3.3vw,36px)}.display-announcement p{font-size:clamp(14px,2.6vw,25px)}}
 @media (orientation:landscape) and (max-height:900px){.info:has(.display-announcement:not([hidden])){gap:clamp(6px,1.1vh,10px)}.info:has(.display-announcement:not([hidden])) .status,.info:has(.display-announcement:not([hidden])) .timing>div,.info:has(.display-announcement:not([hidden])) .pricing>div{padding:clamp(8px,1.3vh,12px)}.info:has(.display-announcement:not([hidden])) .event h1{font-size:clamp(25px,5vh,42px)}.display-announcement{padding:8px 12px}}
 @media(max-width:500px) and (orientation:portrait){body{padding:10px;gap:10px}.display-header .brand{gap:9px}.brand img{height:40px}.brand strong{font-size:22px}.display-header button{font-size:12px;padding:9px 10px;min-height:40px}.display-grid{gap:10px}.info{padding:12px;gap:10px}.status{padding:12px;font-size:clamp(25px,7vw,34px);gap:5px 8px}.status-caption{font-size:12px}.event h1{font-size:27px;margin:4px 0}.event p{font-size:14px}.timing,.pricing{gap:7px}.timing>div,.pricing>div{padding:9px}.timing strong{font-size:21px}.pricing strong{font-size:25px}.pricing span{font-size:12px}.qr-card{padding:12px}.qr-card h2{font-size:20px;margin:5px 0 8px}.qr-area{gap:9px}.primary-qr img{min-width:140px;width:min(58vw,220px)}}
+
+body[data-status="Starting Soon"]{--status:#975b09;--status-tint:#fff2cc}
+/* Display emphasis changes only layout, not the status or which content is allowed. */
+.timing:has(>div[hidden]){grid-template-columns:1fr}
+@media(min-width:691px) and (orientation:landscape){
+ body[data-layout="qr_focus"] .display-grid{grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr)}
+ body[data-layout="qr_focus"] .primary-qr img{width:min(100%,42vw,42vh,400px)}
+ body[data-layout="event_focus"] .display-grid{grid-template-columns:minmax(0,1.6fr) minmax(0,.9fr)}
+ body[data-layout="event_focus"] .primary-qr img{width:min(100%,26vw,34vh,290px)}
+}
+@media(max-width:690px) and (orientation:portrait){body[data-layout="qr_focus"] .primary-qr img{width:min(72vw,320px)}body[data-layout="event_focus"] .event h1{font-size:clamp(28px,8vw,44px)}}
+/* Two selected, usable codes have equal visual priority rather than hiding the
+   design link underneath a full-size waiver card. */
+.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:center;align-items:stretch;gap:clamp(8px,1.3vw,16px)}
+.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])) .qr-card{padding:clamp(8px,1.2vw,16px);display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:0}
+.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])) .qr-card h2{font-size:clamp(16px,2vw,28px);margin:6px 0 10px}
+.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])) .qr-card img{width:min(100%,33vh,280px);min-width:0;aspect-ratio:1}
+.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])) .qr-card p{font-size:clamp(11px,1.1vw,15px);line-height:1.3}
+.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])) .eyebrow{font-size:clamp(9px,1vw,13px)}
+@media(max-width:350px){.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])){grid-template-columns:1fr}.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])) .qr-card img{width:min(70vw,230px)}}

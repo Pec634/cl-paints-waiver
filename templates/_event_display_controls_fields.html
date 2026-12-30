@@ -10,25 +10,51 @@
     </form>
     {% endif %}
     <form method="post" class="display-preferences-form" id="display-preferences-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="preferences">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="preferences"><input type="hidden" name="advanced_display" value="1">
         <section class="display-settings-section">
-            <h3>Closing soon warning</h3>
-            <label for="display-closing-soon">How early should the screen turn amber?</label>
-            <div class="display-timing-input"><input id="display-closing-soon" name="closing_soon_minutes" type="number" min="0" max="180" step="1" required value="{{ options.get('closing_soon_minutes',15) }}"><span>minutes before closing</span></div>
-            <small>15 minutes by default. 0 turns off the automatic warning. Event times and payment controls stay unchanged.</small>
+            <h3>Automatic status timings</h3>
+            <div class="display-warning-grid">
+                <label for="display-starting-soon"><strong>Starting soon</strong><span class="display-timing-input"><input id="display-starting-soon" name="starting_soon_minutes" type="number" min="0" max="180" step="1" required value="{{ options.get('starting_soon_minutes',15) }}"><span>min before opening</span></span></label>
+                <label for="display-closing-soon"><strong>Closing soon</strong><span class="display-timing-input"><input id="display-closing-soon" name="closing_soon_minutes" type="number" min="0" max="180" step="1" required value="{{ options.get('closing_soon_minutes',15) }}"><span>min before closing</span></span></label>
+            </div>
+            <small>Both amber warnings default to 15 minutes. Set either to 0 to disable it. Starting Soon never opens the event or enables payments; staff still open it as usual.</small>
+        </section>
+        <section class="display-settings-section">
+            <h3>Screen layout</h3>
+            <div class="display-layout-choices" role="group" aria-label="Screen layout">
+                {% for key,label,detail in [('balanced','Balanced','Equal emphasis'),('qr_focus','QR focus','Larger waiver QR'),('event_focus','Event focus','Larger event information')] %}
+                <label class="display-layout-option"><input type="radio" name="layout" value="{{ key }}" {% if options.get('layout','balanced') == key %}checked{% endif %}><span class="display-layout-diagram {{ key }}"><i></i><i></i></span><strong>{{ label }}</strong><small>{{ detail }}</small></label>
+                {% endfor %}
+            </div>
+            <small>All layouts still adapt to portrait and landscape screens.</small>
         </section>
         <section class="display-settings-section">
             <h3>Show on customer screen</h3>
             <div class="display-checkbox-grid">
-            {% for key,label,detail in [('show_waiver','Event waiver','When accepting customers'),('show_social','Reusable waiver','During breaks or outside trading'),('show_designs','Designs QR','When accepting customers'),('show_prices','Face paint prices','Published till prices')] %}
+            {% for key,label,detail in [('show_times','Session times','Scheduled opening and finishing time'),('show_countdown','Live countdown','Time until opening or closing'),('show_waiver','Event waiver QR','When the event waiver can accept submissions'),('show_social','Reusable waiver QR','Used when the event waiver is unavailable or switched off'),('show_designs','Designs QR','Shows alongside the waiver when designs are assigned'),('show_prices','Face paint prices','Published till prices')] %}
                 <label class="display-toggle-row"><span><strong>{{ label }}</strong><small>{{ detail }}</small></span><input type="checkbox" name="{{ key }}" value="1" {% if options.get(key,true) %}checked{% endif %}></label>
             {% endfor %}
             </div>
+            <small id="display-designs-availability" role="status" {% if not state or state.has_designs %}hidden{% endif %}>No active designs assigned to this event. Add designs in the event moodboard for the QR to appear.</small>
+            <details class="display-advanced"><summary>Content at other stages</summary>
+                <label class="display-toggle-row"><span><strong>Prices outside trading</strong><small>Also show during Starting Soon, Pause and Closed</small></span><input type="checkbox" name="show_prices_outside_session" value="1" {% if options.get('show_prices_outside_session',true) %}checked{% endif %}></label>
+                <label class="display-toggle-row"><span><strong>Designs outside trading</strong><small>Show designs before opening, during breaks and after closing</small></span><input type="checkbox" name="show_designs_outside_session" value="1" {% if options.get('show_designs_outside_session',true) %}checked{% endif %}></label>
+                <small>The event waiver is shown only when it can accept submissions. The reusable waiver is the fallback.</small>
+            </details>
         </section>
+        <details class="display-settings-section display-advanced">
+            <summary>Custom status messages</summary>
+            <small>Optional instructions beneath each status heading. All text is public. Leave blank to use the standard wording.</small>
+            <div class="display-message-grid">
+            {% for key,status,placeholder in [('starting','Starting Soon','We’ll be ready shortly. Please have your waiver ready.'),('open','Open','We’re ready to paint!'),('closing','Closing Soon','Please check availability with our team.'),('paused','Paused','We are taking a short break.'),('last','Last Customers','We are finishing our current customers.'),('closed','Closed','We are not accepting customers right now.')] %}
+                <label for="display-message-{{ key }}"><strong>{{ status }}</strong><textarea id="display-message-{{ key }}" data-status-message="{{ status }}" name="message_{{ key }}" maxlength="120" rows="2" placeholder="{{ placeholder }}">{{ options.get('status_messages',{}).get(status,'') }}</textarea></label>
+            {% endfor %}
+            </div>
+        </details>
         <section class="display-settings-section">
             <h3><label for="display-announcement">Public message <small>(optional)</small></label></h3>
             <textarea id="display-announcement" name="announcement" rows="2" maxlength="180" placeholder="E.g. Please have your waiver ready">{{ options.get('announcement','') }}</textarea>
         </section>
-        <button class="btn primary display-save" type="submit">Save settings</button>
+        <div class="display-save-actions"><button class="display-reset" type="button" id="display-reset-defaults">Restore defaults</button><button class="btn primary display-save" type="submit">Save settings</button></div><small id="display-reset-feedback" role="status"></small>
     </form>
 </div>

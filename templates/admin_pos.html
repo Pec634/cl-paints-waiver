@@ -333,7 +333,7 @@
     <a href="#pos-payment" data-pos-shortcut="payment" class="pos-pay-shortcut">Pay</a>
   </nav>
   </dialog>
-  <link rel="stylesheet" href="{{ url_for('static', filename='event-display-controls.css',v='20261230-display-simple') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='event-display-controls.css',v='20261230-display-qr-pair') }}">
   <dialog class="pos-display-dialog" id="pos-display-controls" aria-labelledby="pos-display-title">
     <div class="pos-display-head"><div><h2 id="pos-display-title">Customer screen settings</h2><small id="pos-display-event-name"></small></div><button type="button" class="pos-secondary" id="pos-display-close">Done</button></div>
     <p id="pos-display-feedback" role="status"></p>
@@ -350,7 +350,8 @@
 </main></div>
 <script src="{{ url_for('static', filename='event-countdown.js') }}" defer></script>
 <script src="{{ url_for('static', filename='pos-popup.js') }}" defer></script>
-<script src="{{ url_for('static',filename='pos-display-controls.js',v='20261230-display-simple') }}" defer></script>
+<script src="{{ url_for('static',filename='pos-display-controls.js',v='20261230-display-qr-pair') }}" defer></script>
+<script src="{{ url_for('static',filename='event-display-settings.js') }}" defer></script>
 <script src="{{ url_for('static', filename='pos-mobile-basket.js', v='20261227-staff-widget') }}" defer></script>
 <script src="{{ url_for('static', filename='pos.js', v='20261226-checkout-summary') }}" defer></script>
 {% if event_progress_url %}<script src="{{ url_for('static', filename='pos-event-progress.js', v='20261226-checkout-summary') }}" defer></script>{% endif %}

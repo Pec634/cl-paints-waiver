@@ -38,13 +38,18 @@ class EventDisplayTest(unittest.TestCase):
     def test_status_timing_and_overrides(self):
         day=self.event.event_date;timing=timing_payload(day,time(12),time(15))
         def state(h,m,**options):return display_payload(self.event,timing,[],datetime.combine(day,time(h,m),UK).astimezone(timezone.utc),options)['status']
-        self.assertEqual(state(11,59),'Closed');self.assertEqual(state(12,0),'Open');self.assertEqual(state(14,44),'Open');self.assertEqual(state(14,45),'Closing Soon');self.assertEqual(state(15,0),'Closed')
+        self.assertEqual(state(11,44),'Closed');self.assertEqual(state(11,45),'Starting Soon');self.assertEqual(state(11,59),'Starting Soon');self.assertEqual(state(12,0),'Open');self.assertEqual(state(14,44),'Open');self.assertEqual(state(14,45),'Closing Soon');self.assertEqual(state(15,0),'Closed')
         self.assertEqual(state(14,29,closing_soon_minutes=30),'Open')
         self.assertEqual(state(14,30,closing_soon_minutes=30),'Closing Soon')
         self.assertEqual(state(14,59,closing_soon_minutes=0),'Open')
         self.assertEqual(state(15,0,closing_soon_minutes=0),'Closed')
         self.assertEqual(state(12,1,mode='paused'),'Paused');self.assertEqual(state(12,1,mode='last_customers'),'Last Customers');self.assertEqual(state(15,1,mode='paused'),'Closed')
-        self.event.status='Closed';self.assertEqual(state(12,1,mode='last_customers'),'Closed')
+        self.assertEqual(state(11,29,starting_soon_minutes=30),'Closed')
+        self.assertEqual(state(11,30,starting_soon_minutes=30),'Starting Soon')
+        self.assertEqual(state(11,59,starting_soon_minutes=0),'Closed')
+        self.event.status='Closed';self.assertEqual(state(11,50),'Starting Soon');self.assertEqual(state(12,0),'Closed')
+        self.assertEqual(state(12,1,mode='last_customers'),'Closed')
+        self.event.status='Archived';self.assertEqual(state(11,50),'Closed')
     def test_modes_and_preferences_persist_without_mutating_event_or_sales(self):
         self.assertEqual(self.admin.get(self.control).status_code,200)
         self.assertEqual(self.admin.post(self.control,data={'action':'mode','mode':'paused'}).status_code,400)
@@ -59,7 +64,7 @@ class EventDisplayTest(unittest.TestCase):
         self.assertEqual(self.event.status,'Open');self.assertEqual(main.PosSale.query.count(),0)
         self.post(action='mode',mode='paused');self.admin.post(f'/admin/events/{self.event.id}/status',data={'status':'Closed','cash_up':'later'});self.assertEqual(self.getstate()['status'],'Closed');self.assertEqual(main.db.session.get(main.EventDisplaySettings,self.event.id).mode,'normal')
     def test_closing_timing_can_be_changed_independently(self):
-        self.assertIn(b'Closing soon warning',self.admin.get(self.control).data)
+        self.assertIn(b'Automatic status timings',self.admin.get(self.control).data)
         self.assertEqual(self.getstate()['closing_soon_minutes'],15)
         self.post(action='mode',mode='paused')
         self.post(action='preferences',show_waiver='1',announcement='Test')
@@ -73,14 +78,71 @@ class EventDisplayTest(unittest.TestCase):
             self.assertEqual(self.post(action='timing',closing_soon_minutes=invalid).status_code,400)
         self.assertEqual(self.post(self.till,action='timing',closing_soon_minutes='0').status_code,200)
         self.assertEqual(self.getstate()['closing_soon_minutes'],0)
-        result=self.post(self.till,action='preferences',closing_soon_minutes='20',show_waiver='1',show_prices='1',announcement='New message')
+        result=self.post(self.till,action='preferences',starting_soon_minutes='30',closing_soon_minutes='20',show_waiver='1',show_prices='1',announcement='New message')
         self.assertEqual(result.status_code,200)
         self.assertEqual(result.json['settings']['closing_soon_minutes'],20)
+        self.assertEqual(result.json['settings']['starting_soon_minutes'],30)
+        self.assertEqual(self.getstate()['starting_soon_minutes'],30)
+        for invalid in ('-1','181','2.5','abc',''):
+            self.assertEqual(self.post(action='preferences',starting_soon_minutes=invalid).status_code,400)
         self.assertEqual(result.json['settings']['mode'],'paused')
         self.assertEqual(result.json['settings']['announcement'],'New message')
         pos=self.admin.get('/admin/pos').data
         self.assertIn(b'pos-display-quick',pos)
         self.assertIn(b'data-quick-mode="paused"',pos)
+    def test_advanced_display_settings_are_independent_and_validated(self):
+        default=self.getstate()
+        self.assertEqual(default['layout'],'balanced')
+        self.assertTrue(default['show_times']);self.assertTrue(default['show_countdown'])
+        self.assertTrue(default['show_prices_outside_session']);self.assertTrue(default['show_designs_outside_session'])
+        form=dict(action='preferences',advanced_display='1',layout='qr_focus',
+                  starting_soon_minutes='25',closing_soon_minutes='30',show_waiver='1',
+                  show_social='1',show_designs='1',show_designs_outside_session='1',
+                  show_prices='1',show_countdown='1',message_starting='Get your waiver ready!',
+                  message_paused='<b>Back soon</b>',announcement='Ask our team')
+        result=self.post(self.till,**form)
+        self.assertEqual(result.status_code,200)
+        data=self.getstate()
+        self.assertEqual(data['layout'],'qr_focus')
+        self.assertFalse(data['show_times']);self.assertTrue(data['show_countdown'])
+        self.assertFalse(data['show_prices_outside_session']);self.assertTrue(data['show_designs_outside_session'])
+        self.assertEqual(data['status_messages'],{'Starting Soon':'Get your waiver ready!','Paused':'<b>Back soon</b>'})
+        self.assertIn(b'data-layout="qr_focus"', self.anon.get(self.url).data)
+        self.assertIn(b'Get your waiver ready!', self.admin.get(self.control).data)
+        self.assertEqual(self.post(action='preferences',advanced_display='1',layout='invalid').status_code,400)
+        self.assertEqual(self.post(action='preferences',advanced_display='1',layout='balanced',message_open='X'*121).status_code,400)
+        self.assertEqual(self.post(action='preferences',show_prices='1',announcement='Old form').status_code,200)
+        self.assertEqual(self.getstate()['layout'],'qr_focus')
+        self.assertEqual(self.getstate()['status_messages']['Paused'],'<b>Back soon</b>')
+        self.assertEqual(self.getstate()['starting_soon_minutes'],25)
+        self.assertEqual(self.event.status,'Open')
+    def test_designs_and_waiver_available_together(self):
+        self.assertFalse(self.getstate()['has_designs'])
+        self.assertIn(b'No active designs assigned',self.admin.get(self.control).data)
+        image=main.MoodboardImage(title='Example design',image_url='https://example.com/design.png',active=True,design_type='small')
+        main.db.session.add(image);main.db.session.flush()
+        main.db.session.add(main.EventMoodboardImage(event_id=self.event.id,image_id=image.id));main.db.session.commit()
+        self.assertTrue(self.getstate()['has_designs'])
+        self.event.start_time,self.event.finish_time=time(12),time(15)
+        self.event.status='Closed';main.db.session.commit()
+        day=self.event.event_date;now=datetime.combine(day,time(11,50),UK).astimezone(timezone.utc)
+        with patch('event_display.datetime',wraps=datetime) as clock:
+            clock.now.return_value=now
+            data=self.getstate()
+            self.assertEqual(data['status'],'Starting Soon');self.assertFalse(data['event_waiver_available'])
+            self.assertTrue(data['show_designs_outside_session']);self.assertTrue(data['has_designs'])
+            page=self.anon.get(self.url).data
+            self.assertRegex(page,rb'id="social-qr"\s*>')
+            self.assertRegex(page,rb'id="designs-qr"\s*>')
+            self.assertRegex(page,rb'id="event-qr"\s+hidden>')
+            self.event.status='Open';main.db.session.commit()
+            data=self.getstate();self.assertTrue(data['event_waiver_available'])
+            page=self.anon.get(self.url).data
+            self.assertRegex(page,rb'id="event-qr"\s*>')
+            self.assertRegex(page,rb'id="designs-qr"\s*>')
+            self.assertRegex(page,rb'id="social-qr"\s+hidden>')
+        self.post(action='preferences',show_waiver='1',show_social='1')
+        self.assertTrue(self.getstate()['has_designs']);self.assertFalse(self.getstate()['show_designs'])
     def test_staff_till_scope_and_no_private_event_control(self):
         Staff=main.pos_staff_models[0];staff=Staff(username='display-test',name='Display Test',password_hash='not-used',role='cashier',permissions_json=json.dumps(['pos']))
         main.db.session.add(staff);main.db.session.commit();client=main.app.test_client()
