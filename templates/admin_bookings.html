@@ -41,6 +41,10 @@ Bookings | CL Paints
             <div class="panel-heading">
                 <div><h2 id="booking-requests-title">Booking requests</h2><p>Upcoming dates first, then past dates with the most recent first.</p></div>
             </div>
+            {% if may_view_pitch %}
+            <link rel="stylesheet" href="{{ url_for('static',filename='pitch-fee-tracker.css') }}">
+            <a class="booking-pitch-overview" href="{{ url_for('admin_bookings',filter='pitch_fees',q=booking_query or none) }}"><strong>£{{ '%.2f'|format(pitch_outstanding) }} pitch fees outstanding</strong><span>{{ pitch_overdue }} overdue date{{ '' if pitch_overdue == 1 else 's' }} · view outstanding pitch fees</span></a>
+            {% endif %}
             <form class="waiver-tools booking-list-controls" method="get" action="{{ url_for('admin_bookings') }}">
                 <label for="bookingStatusFilter">Show bookings</label>
                 <select name="filter" id="bookingStatusFilter">
@@ -79,6 +83,8 @@ Bookings | CL Paints
                             {% if progress %}<small>Checklist &middot; {{ progress.completed|length }} of {{ progress['items']|length }} tasks complete{% if progress.unpublished %} &middot; Unpublished{% endif %}</small>{% endif %}
                         </div>
                     </header>
+                    {% set pitch = pitch_summaries.get(booking.id) if pitch_summaries is defined else none %}
+                    {% if pitch and pitch.rows %}<a class="booking-pitch-overview compact" href="{{ url_for('admin_booking_detail',booking_id=booking.id,_anchor='pitch-fee-tracker') }}"><strong>Pitch fees: £{{ '%.2f'|format(pitch.remaining) }} left to pay</strong><span>£{{ '%.2f'|format(pitch.paid) }} paid of £{{ '%.2f'|format(pitch.total) }}{% if pitch.overdue %} · {{ pitch.overdue }} overdue{% endif %}{% if pitch.unknown %} · Some fees not set{% endif %}</span></a>{% endif %}
                     <div class="booking-card-actions">
                         <label class="booking-pdf-select"><input type="checkbox" name="booking_id" value="{{ booking.id }}" form="booking-pdf-form" aria-label="Select {{ booking.public_reference }} for PDF"> Select for PDF</label>
                         <button class="btn small" type="submit" name="single" value="{{ booking.id }}" form="booking-pdf-form">Preview PDF</button>

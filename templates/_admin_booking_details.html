@@ -89,6 +89,7 @@
                                         <dt>CL Paints signature</dt><dd>{{ booking.company_signature or "Not signed" }}</dd>
                                     </dl>
 </details>
+{% include '_pitch_fee_tracker.html' %}
 {% include '_booking_cashup_summary.html' %}
 {% if not staff_portal or staff_can('admin_staff_timesheets') %}<p><a class="btn" href="{{ url_for('admin_staff_timesheets') }}">Assign staff &amp; review timesheets</a></p>{% endif %}
 {% include '_booking_extra_time_sales.html' %}

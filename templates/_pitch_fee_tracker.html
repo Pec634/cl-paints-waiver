@@ -1,0 +1,37 @@
+{% if row.pitch_fees is defined and row.pitch_fees.rows %}
+<link rel="stylesheet" href="{{ url_for('static', filename='pitch-fee-tracker.css') }}">
+<section id="pitch-fee-tracker" class="panel pitch-tracker">
+<header class="pitch-tracker-heading"><div><h2>Pitch fee tracker</h2><p>Fees payable by CL Paints to the organiser. Not client income.</p></div>
+<a class="btn primary" href="{{ url_for('admin_cash_movements', fee_booking=booking.id, _anchor='pitch-fees') }}">Record payment</a></header>
+<div class="pitch-totals">
+<div><span>Total fees</span><strong>£{{ '%.2f'|format(row.pitch_fees.total) }}</strong></div>
+<div><span>Paid</span><strong class="pitch-green">£{{ '%.2f'|format(row.pitch_fees.paid) }}</strong></div>
+<div><span>Left to pay</span><strong class="pitch-red">£{{ '%.2f'|format(row.pitch_fees.remaining) }}</strong></div>
+</div>
+{% if row.pitch_fees.unknown %}<p class="booking-admin-notice">Some fees have no amount recorded; the totals include only known fees.</p>{% endif %}
+{% if row.pitch_fees.unmatched %}<p class="booking-admin-notice">A payment relates to a changed booking date. It has not been assigned to a new date automatically. Review the original payment before paying again.</p>{% for move in row.pitch_fees.unmatched_movements %}<p><a class="btn small" href="{{ url_for('admin_pitch_fee_correct',booking_id=booking.id,movement_id=move.id) }}">Review payment #{{ move.id }} · £{{ '%.2f'|format(move.amount) }}</a></p>{% endfor %}{% endif %}
+<div class="pitch-fee-grid" role="table" aria-label="Pitch fees per event date">
+<div class="pitch-fee-labels" role="row"><span role="columnheader">Event date</span><span role="columnheader">Fee</span><span role="columnheader">Paid</span><span role="columnheader">Left to pay</span><span role="columnheader">Status</span></div>
+{% for fee in row.pitch_fees.rows %}
+<details class="pitch-fee-date" name="pitch-fee-booking-{{ booking.id }}"><summary class="pitch-fee-row" role="row">
+<span class="pitch-date" role="cell"><strong>{{ fee.date.strftime('%a %d %b %Y') }}</strong><small>Day {{ fee.number }}{% if fee.deadline %} · Due {{ fee.deadline.strftime('%d %b') }}{% endif %}{% if fee.overdue %} · <strong class="pitch-red">Overdue</strong>{% endif %}</small></span>
+<span class="pitch-value" role="cell"><small>Fee</small>{{ '£%.2f'|format(fee.due) if fee.due is not none else 'Not set' }}</span>
+<span class="pitch-value" role="cell"><small>Paid</small>£{{ '%.2f'|format(fee.paid) }}</span>
+<span class="pitch-value" role="cell"><small>Left to pay</small>{{ '£%.2f'|format(fee.remaining) if fee.remaining is not none else 'Unknown' }}</span>
+<span role="cell" class="pitch-status pitch-{{ fee.status }}"><i aria-hidden="true"></i>{{ {'paid':'Paid','partial':'Part paid','unpaid':'Unpaid','overpaid':'Overpaid','none':'No fee','unknown':'Not set'}[fee.status] }}</span>
+</summary>
+<div class="pitch-fee-history">
+{% if fee.due is not none and fee.due > 0 %}<form class="pitch-deadline-form" method="post" action="{{ url_for('admin_pitch_fee_deadline',booking_id=booking.id) }}">
+<input type="hidden" name="csrf_token" value="{{ pitch_fee_edit_csrf }}"><input type="hidden" name="day_key" value="{{ fee.key }}">
+<label>Payment deadline (optional)<input type="date" name="due_date" value="{{ fee.deadline.isoformat() if fee.deadline else '' }}"></label><button class="btn small" type="submit">Save deadline</button></form>{% endif %}
+<h3>Payment history</h3>
+{% for item in fee.entries %}{% set move = item.movement %}
+<div class="pitch-history-entry"><strong>{{ 'Refund' if item.amount < 0 else 'Payment' }} · £{{ '%.2f'|format(item.amount|abs) }}</strong><span>{{ (move.payment_date or move.recorded_at).strftime('%d %b %Y') }} · {{ move.payment_method or ('Cash' if move.source == 'till' else 'Method not specified') }} · {{ {'till':'Till','sumup':'SumUp bank account','bank':'Business bank account'}.get(move.source,move.source) }}</span><small>Record #{{ move.id }} · {{ move.reason }}</small>{% include '_pitch_fee_document_links.html' %}<a class="btn small" href="{{ url_for('admin_pitch_fee_correct',booking_id=booking.id,movement_id=move.id) }}">Correct allocation / history</a></div>
+{% else %}<p>No payment records linked to this date.</p>{% endfor %}
+{% if fee.remaining is not none and fee.remaining > 0 %}<a class="btn small primary" href="{{ url_for('admin_cash_movements',fee_booking=booking.id,fee_day=fee.number,_anchor='pitch-fees') }}">Record payment</a>{% endif %}
+</div></details>
+{% endfor %}</div>
+<div class="pitch-tracker-footer"><small>Statuses update from actual payment records. Select a date to view its history.</small><a href="{{ url_for('admin_cash_movements',fee_booking=booking.id,refund=1,_anchor='pitch-fees') }}">Record bank refund</a><a href="{{ url_for('admin_cash_movements',_anchor='money-history') }}">Cash history</a></div>
+</section>
+<script src="{{ url_for('static',filename='pitch-fee-accordion.js') }}" defer></script>
+{% endif %}

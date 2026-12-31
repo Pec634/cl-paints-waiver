@@ -32,6 +32,8 @@ def define_model(db):
         reason = db.Column(db.String(1000), nullable=False)
         checked_by = db.Column(db.String(255), nullable=False)
         recorded_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+        payment_date = db.Column(db.Date)
+        payment_method = db.Column(db.String(30))
     return CashMovement
 
 
@@ -70,7 +72,7 @@ def define_event_float_outcome_model(db):
 
 
 def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_required,
-             Event, Booking, PaymentEntry, booking_schedule):
+             Event, Booking, PaymentEntry, booking_schedule, Allocation=None):
     def lock():
         key = 'cash_journal_lock'
         if not db.session.get(Setting, key):
@@ -301,10 +303,20 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
     def admin_cash_movements():
         closed_event = None
         linked_event = None
+        fee_booking = None
+        fee_booking_id = request.args.get('fee_booking', type=int)
+        if fee_booking_id:
+            if Allocation is None or not app.extensions['pos_access'].allowed('admin_booking_detail'):
+                abort(403)
+            fee_booking = db.get_or_404(Booking, fee_booking_id)
+        today = datetime.now(ZoneInfo('Europe/London')).date()
+
         preflight = request.args.get('preflight') == '1' and not request.args.get('closed_event')
         if request.args.get('event_id'):
             linked_event = db.get_or_404(Event, request.args.get('event_id', type=int))
         if request.args.get('closed_event'):
+            if fee_booking:
+                abort(400)
             closed_event = db.get_or_404(Event, request.args.get('closed_event', type=int))
             if closed_event.status != 'Closed' or not app.extensions['kiosk_public_event'](closed_event):
                 abort(404)
@@ -328,12 +340,27 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
                     raise ValueError('Cash records changed. Review the latest balances before saving.')
                 transfer_counts = None
                 adjusted_count = None
+                selected_allocations = []
+                fee_uploads = []
+                if action == 'pitch_link':
+                    if not fee_booking:
+                        abort(400)
+                    existing = Movement.query.filter_by(id=request.form.get('existing_movement', type=int), kind='pitch_fee',
+                        event_id=None).with_for_update().first()
+                    if not existing or Allocation.query.filter_by(movement_id=existing.id).first():
+                        raise ValueError('Choose an existing unallocated pitch fee record.')
+                    selected = app.extensions['pitch_fee_allocate'](fee_booking, request.form, existing.amount)
+                    app.extensions['pitch_fee_save_allocations'](fee_booking, existing, selected)
+                    db.session.commit()
+                    flash('Existing pitch fee linked. No new money movement was recorded.', 'success')
+                    return redirect(url_for('admin_booking_detail', booking_id=fee_booking.id, _anchor='pitch-fee-tracker'))
+
                 payment_event = None
-                if action in ('pitch_fee', 'till_sheet') and request.form.get('event_id'):
+                if action in ('pitch_fee', 'till_sheet') and request.form.get('event_id') and not fee_booking:
                     payment_event = db.session.get(Event, request.form.get('event_id', type=int))
                     if not payment_event:
                         raise ValueError('Choose a valid event for this payment.')
-                bank_pitch = action in ('pitch_fee', 'till_sheet') and request.form.get('source') == 'sumup'
+                bank_pitch = action in ('pitch_fee', 'till_sheet', 'pitch_refund') and request.form.get('source') in ('sumup','bank')
                 if state['active'] and not bank_pitch:
                     raise ValueError('An event cash sheet is open or in draft. Record this movement on that sheet, or close it before making a non-event transfer.')
                 reason, checker = request.form.get('reason', '').strip(), request.form.get('checked_by', '').strip()
@@ -342,10 +369,24 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
                     checker = recorded_actor('Portal administrator')
                 if not reason or len(reason) > 1000 or not checker or len(checker) > 255:
                     raise ValueError('Enter a reason (up to 1,000 characters) and the person recording/checking the cash (up to 255).')
-                if action in ('pitch_fee', 'till_sheet'):
+                if action in ('pitch_fee', 'till_sheet', 'pitch_refund'):
                     source = request.form.get('source')
-                    if source not in ('till', 'sumup'):
-                        raise ValueError('Choose Till or SumUp bank account.')
+                    if source not in (('till', 'sumup', 'bank') if fee_booking else ('till', 'sumup')):
+                        raise ValueError('Choose Till, Bank or SumUp bank account.')
+                    if action == 'pitch_refund' and (not fee_booking or source == 'till'):
+                        raise ValueError('Record refunds received into a bank account here. Cash refunds must be reconciled through the cash sheet.')
+                    try:
+                        payment_date = date.fromisoformat(request.form.get('payment_date') or today.isoformat())
+                    except ValueError:
+                        raise ValueError('Enter a valid payment date.')
+                    if payment_date > today:
+                        raise ValueError('The payment date cannot be in the future.')
+                    if source == 'till' and payment_date != today:
+                        raise ValueError('For prior till payments link the original record to avoid changing physical cash twice.')
+                    method = request.form.get('payment_method') or ('Cash' if source == 'till' else 'Not specified')
+                    if method not in ('Cash','Card','Bank transfer','Not specified') or (source == 'till' and method != 'Cash') or (source != 'till' and method == 'Cash'):
+                        raise ValueError('Choose a payment method that matches the source.')
+
                     if source == 'till':
                         if state['till'] is None:
                             raise ValueError('Set initial cash balances before paying a pitch fee from the till.')
@@ -367,8 +408,17 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
                         amount = money(request.form.get('amount'))
                         if amount <= 0:
                             raise ValueError('Enter a positive pitch fee.')
-                    movement = Movement(token=token, kind='cash_check' if source == 'till' and amount == 0 else 'pitch_fee', source=source, destination='other',
-                        amount=amount, reason=reason, checked_by=checker, event_id=payment_event.id if payment_event else None)
+                    if fee_booking:
+                        if action == 'till_sheet':
+                            abort(400)
+                        selected_allocations = app.extensions['pitch_fee_allocate'](fee_booking, request.form, amount, refund=action=='pitch_refund')
+                    if app.extensions.get('pitch_fee_read_documents'):
+                        fee_uploads = app.extensions['pitch_fee_read_documents']()
+                        if not amount and fee_uploads:
+                            raise ValueError('Record a positive pitch fee before attaching documents.')
+                    movement = Movement(token=token, kind='pitch_refund' if action == 'pitch_refund' else 'cash_check' if source == 'till' and amount == 0 else 'pitch_fee',
+                        source=source, destination='other', amount=amount, reason=reason, checked_by=checker,
+                        event_id=payment_event.id if payment_event else None, payment_date=payment_date, payment_method=method)
                 elif action == 'opening':
                     if state['till'] is not None:
                         raise ValueError('A cash starting point already exists. Record a transfer rather than replacing balances.')
@@ -423,6 +473,10 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
                 else:
                     abort(400)
                 db.session.add(movement)
+                if fee_uploads:
+                    app.extensions['pitch_fee_save_documents'](movement, fee_uploads)
+                if selected_allocations:
+                    app.extensions['pitch_fee_save_allocations'](fee_booking, movement, selected_allocations)
                 if transfer_counts is not None:
                     db.session.flush()
                     db.session.add(TillCount(kind='transfer', counts_json=json.dumps(transfer_counts),
@@ -443,6 +497,9 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
                         expected_total=state['till'] - amount, cash_version=cash_version, checked_by=checker,
                         note=discrepancy_note or f'Till counted after cash record #{movement.id}'))
                 db.session.commit()
+                if fee_booking:
+                    flash('Pitch fee refund recorded.' if action == 'pitch_refund' else 'Pitch fee payment recorded.', 'success')
+                    return redirect(url_for('admin_booking_detail', booking_id=fee_booking.id, _anchor='pitch-fee-tracker'))
                 flash('Till cash sheet saved. Review the float transfer guidance below.' if action == 'till_sheet' else 'Pitch fee payment recorded.' if action == 'pitch_fee' else 'Cash record saved. Booking payments and sales income were not changed.', 'success')
                 if action == 'till_sheet':
                     return redirect(url_for('admin_cash_movements', show_float=1, _anchor='till-float'))
@@ -476,8 +533,14 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
         for used in TillCount.query.filter_by(kind='fee_used').all():
             remaining = TillCount.query.filter_by(kind='count', cash_version=used.cash_version).order_by(TillCount.id).first()
             fee_counts[int(used.cash_version.rsplit(':', 1)[1])] = dict(used=used, remaining=remaining)
+        allocation_map = {}
+        if Allocation is not None:
+            for allocation in Allocation.query.all():
+                allocation_map.setdefault(allocation.movement_id, []).append(allocation)
+        zone = ZoneInfo('Europe/London')
         for item in Movement.query.all():
-            history.append(dict(at=item.recorded_at, kind=item.kind, movement=item, sheet=None))
+            at = datetime.combine(item.payment_date, datetime.min.time(), tzinfo=zone).astimezone(ZoneInfo('UTC')).replace(tzinfo=None) if item.payment_date else item.recorded_at
+            history.append(dict(at=at, kind=item.kind, movement=item, sheet=None))
         transfer_counts_by_id = {int(item.cash_version.split(':')[-1]): item.counts
             for item in TillCount.query.filter_by(kind='transfer')}
         for sheet in latest_checks():
@@ -507,6 +570,12 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
             received = datetime.combine(entry.paid_date, datetime.min.time(), tzinfo=zone)
             history.append(dict(at=received.astimezone(ZoneInfo('UTC')).replace(tzinfo=None),
                 kind='booking_receipt', movement=None, entry=entry, reference=booking.public_reference))
+        missing_only = request.args.get('fee_documents') == 'missing'
+        if missing_only:
+            from sqlalchemy import select
+            Document = db.metadata.tables.get('pitch_fee_document')
+            documented=set(db.session.scalars(select(Document.c.movement_id).distinct())) if Document is not None else set()
+            history=[item for item in history if item.get('movement') and item['movement'].kind in ('pitch_fee','pitch_refund') and item['movement'].id not in documented]
         history.sort(key=lambda item: item['at'], reverse=True)
         page = max(1, request.args.get('page', 1, type=int))
         selected_float_event = request.args.get('float_event', '')
@@ -514,7 +583,7 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
             selected_float_event = event_float_key(linked_event)
         response = app.make_response(render_template('admin_cash_movements.html', state=state,
             history=history[(page-1)*25:page*25], has_next=len(history)>page*25, page=page,
-            start=start, end=end, csrf=csrf, movement_token=token, locations=PAYMENT_LOCATIONS,
+            start=start, end=end, missing_only=missing_only, csrf=csrf, movement_token=token, locations=PAYMENT_LOCATIONS,
             transfer_locations=LOCATIONS, cash_fields=CLOSE_FIELDS,
             till_float=float_view, fee_counts=fee_counts, denominations=DENOMINATIONS,
             suggested_counts=suggested_counts,
@@ -522,6 +591,10 @@ def register(app, db, Movement, Cashup, Setting, TillCount, FloatOutcome, admin_
             preflight=preflight, event_float=event_float_view(datetime.now(zone).date(), selected_key=selected_float_event,
                                                             planning=preflight),
             closed_event=closed_event, linked_event=linked_event,
+            fee_booking=fee_booking, fee_tracker=app.extensions['pitch_fee_tracker'](fee_booking) if fee_booking else None,
+            fee_day=request.args.get('fee_day', type=int), fee_refund=request.args.get('refund') == '1',
+            fee_today=today, fee_actor=recorded_actor('Portal administrator'), allocation_map=allocation_map,
+            unallocated_fees=Movement.query.filter_by(kind='pitch_fee', event_id=None).filter(~Movement.id.in_(allocation_map)).order_by(Movement.recorded_at.desc()).all() if fee_booking else [],
             event_names={event.id: event.name for event in Event.query.all()},
             payment_events=Event.query.order_by(Event.event_date.desc(), Event.id.desc()).all()))
         response.headers['Cache-Control'] = 'private, no-store'

@@ -11,6 +11,8 @@ PROTECTED = {
     'payment_entry': 'This request has payment or refund records.',
     'sumup_checkout': 'This request has a SumUp checkout that must be retained.',
     'booking_invoice': 'This request has an attached SumUp invoice that must be retained.',
+    'pitch_fee_allocation': 'This request has pitch fee payment history.',
+    'pitch_fee_correction': 'This request has pitch fee correction history.',
     'booking_cashup': 'This request has cash-up records.',
     'event': 'This request has linked event records.',
     'connecteam_shift_link': 'This request has linked staff shifts.',
@@ -18,7 +20,7 @@ PROTECTED = {
     'pos_sale': 'This request has linked till sales.',
 }
 REQUEST_TABLES = {'booking_activity', 'booking_change', 'booking_date_proposal', 'booking_email_delivery',
-    'booking_message', 'booking_request', 'payment_plan', 'booking_design_media',
+    'booking_message', 'booking_request', 'payment_plan', 'booking_design_media', 'pitch_fee_deadline',
     'invoice_document', 'form_booking_record', 'form_field_file', 'booking_access', 'booking_preparation_pack'}
 
 

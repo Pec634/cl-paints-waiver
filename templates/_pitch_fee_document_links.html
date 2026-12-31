@@ -1,0 +1,10 @@
+{% if pitch_fee_documents is defined %}
+<div class="pitch-document-links">
+{% set fee_docs = pitch_fee_documents(move.id) %}
+{% if not fee_docs %}<span class="pitch-evidence-missing">Receipt / invoice missing</span>{% endif %}
+{% for doc in fee_docs %}
+<a class="btn small" href="{{ url_for('admin_pitch_fee_document_download',document_id=doc.id) }}">{{ doc.kind|capitalize }}: {{ doc.filename }}</a>
+{% endfor %}
+<a class="btn small" href="{{ url_for('admin_pitch_fee_documents', movement_id=move.id, booking_id=booking.id if booking is defined and booking else none) }}">Attach receipt / invoice</a>
+</div>
+{% endif %}

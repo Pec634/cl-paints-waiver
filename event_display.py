@@ -16,12 +16,13 @@ from event_countdown import UK, timing_payload
 
 DISPLAY_MAX_AGE = 18 * 60 * 60
 MODES = ('normal', 'paused', 'last_customers')
+WAIVER_MODES = ('automatic','starting','open','closing','closed')
 BASIC_OPTIONS = ('show_waiver', 'show_social', 'show_designs', 'show_prices')
 ADVANCED_OPTIONS = ('show_times', 'show_countdown', 'show_prices_outside_session', 'show_designs_outside_session')
 OPTIONS = BASIC_OPTIONS + ADVANCED_OPTIONS
 LAYOUTS = ('balanced','qr_focus','event_focus')
 STATUS_FIELDS = {'starting':'Starting Soon','open':'Open','closing':'Closing Soon','paused':'Paused','last':'Last Customers','closed':'Closed'}
-DEFAULTS = dict(mode='normal', announcement='', starting_soon_minutes=15, closing_soon_minutes=15,
+DEFAULTS = dict(mode='normal', waiver_mode='automatic', announcement='', starting_soon_minutes=15, closing_soon_minutes=15,
                 layout='balanced', status_messages_json='{}', **dict.fromkeys(OPTIONS, True))
 
 def status_messages(raw):
@@ -37,6 +38,7 @@ def define_model(db):
     class EventDisplaySettings(db.Model):
         event_id = db.Column(db.Integer, db.ForeignKey('event.id', ondelete='CASCADE'), primary_key=True)
         mode = db.Column(db.String(24), nullable=False, default='normal')
+        waiver_mode = db.Column(db.String(12), nullable=False, default='automatic', server_default='automatic')
         show_waiver = db.Column(db.Boolean, nullable=False, default=True)
         show_social = db.Column(db.Boolean, nullable=False, default=True)
         show_designs = db.Column(db.Boolean, nullable=False, default=True)
@@ -100,6 +102,39 @@ def display_payload(event, timing, prices, now, options=None):
                 status_messages=status_messages(settings['status_messages_json']))
 
 
+
+def waiver_schedule_state(event, timing, now, options=None, public=True):
+    """Status informs customers; signing remains available for valid public events."""
+    settings = dict(DEFAULTS, **(options or {}))
+    mode = settings['waiver_mode'] if settings['waiver_mode'] in WAIVER_MODES else 'automatic'
+    start = datetime.fromisoformat(timing['start']) if timing['start'] else None
+    finish = datetime.fromisoformat(timing['finish']) if timing['finish'] else None
+    today = now.astimezone(UK).date()
+    valid = bool(start and finish and start < finish and event.event_date)
+    accepting = bool(event.status != 'Archived' and public)
+    status = 'Closed'
+    if accepting:
+        if mode == 'closed':
+            status = 'Closed'
+        elif mode in ('starting','open','closing') and event.event_date == today:
+            status = {'starting':'Starting Soon','open':'Open','closing':'Closing Soon'}[mode]
+        elif mode == 'automatic':
+            if valid and event.event_date == today:
+                if start <= now < finish:
+                    status = 'Closing Soon' if (finish-now).total_seconds() <= settings['closing_soon_minutes']*60 else 'Open'
+                elif now < start and settings['starting_soon_minutes'] > 0 and (start-now).total_seconds() <= settings['starting_soon_minutes']*60:
+                    status = 'Starting Soon'
+            elif not valid and event.status in ('Open','Closing Soon') and (event.event_date is None or event.event_date == today):
+                # Legacy unscheduled events continue to reflect staff's event status.
+                status = event.status
+    return dict(status=status, accepting=accepting, mode=mode, start=timing['start'], finish=timing['finish'],
+                date=event.event_date.strftime('%A %d %B %Y') if event.event_date else '',
+                start_label=start.astimezone(UK).strftime('%H:%M') if start else '',
+                finish_label=finish.astimezone(UK).strftime('%H:%M') if finish else '',
+                server_time=now.isoformat(), schedule_valid=valid, same_day=event.event_date==today,
+                starting_soon_minutes=settings['starting_soon_minutes'], closing_soon_minutes=settings['closing_soon_minutes'])
+
+
 def register(app, db, Event, Booking, Progress, Product, Settings, schedule, business_settings, has_designs, admin_required):
     app.jinja_env.globals["display_controls_enabled"] = True
     def signer():
@@ -124,10 +159,10 @@ def register(app, db, Event, Booking, Progress, Product, Settings, schedule, bus
         values = {key:getattr(row,key) for key in DEFAULTS} if row else dict(DEFAULTS)
         return dict(values,status_messages=status_messages(values['status_messages_json']))
 
-    def payload(event):
+    def event_timing(event):
         if event.booking_id:
             booking = db.session.get(Booking, event.booking_id)
-            days = schedule(booking)
+            days = schedule(booking) if booking else []
             index = (event.booking_day_number or 1) - 1
             day = days[index] if 0 <= index < len(days) else {}
             timing = timing_payload(day.get('date'), day.get('start_time'), day.get('finish_time')) if day.get('date') == str(event.event_date) else timing_payload(None, None, None)
@@ -135,9 +170,25 @@ def register(app, db, Event, Booking, Progress, Product, Settings, schedule, bus
             progress = db.session.get(Progress, event.id)
             finish = progress.finish_time if progress and progress.finish_time else event.finish_time
             timing = timing_payload(event.event_date, event.start_time, finish)
+        return timing
+
+    def waiver_state(event):
+        return waiver_schedule_state(event,event_timing(event),datetime.now(timezone.utc),stored(event),bool(app.extensions['kiosk_public_event'](event)))
+
+    app.extensions['event_waiver_state'] = waiver_state
+    app.extensions['event_waiver_accepting'] = lambda event: bool(event and waiver_state(event)['accepting'])
+
+    def payload(event):
         options = stored(event)
+        timing=event_timing(event)
+        now=datetime.now(timezone.utc)
         prices = public_prices(Product.query.filter(Product.archived_at.is_(None)).all()) if options['show_prices'] else []
-        return dict(display_payload(event, timing, prices, datetime.now(timezone.utc),options), has_designs=bool(has_designs(event.id)))
+        data=dict(display_payload(event,timing,prices,now,options),has_designs=bool(has_designs(event.id)))
+        waiver=waiver_schedule_state(event,timing,now,options)
+        # Event waiver QR remains usable even outside trading. This does not open the till.
+        data['event_waiver_available'] = waiver['accepting']
+        data['waiver_status'] = waiver['status']
+        return data
 
     def safe(response):
         response = app.make_response(response)
@@ -180,6 +231,12 @@ def register(app, db, Event, Booking, Progress, Product, Settings, schedule, bus
                         if len(value)>120: abort(400)
                         if value: messages[status] = value
                     changes.update(layout=layout, status_messages_json=json.dumps(messages,ensure_ascii=False))
+                if 'waiver_mode' in request.form:
+                    waiver_mode=request.form.get('waiver_mode')
+                    if waiver_mode not in WAIVER_MODES: abort(400)
+                    if waiver_mode in ('starting','open','closing') and not waiver_state(event)['same_day']:
+                        abort(400,'Only today’s event can display an active-status override.')
+                    changes['waiver_mode']=waiver_mode
                 for field in ('starting_soon_minutes','closing_soon_minutes'):
                     if field in request.form:
                         raw = request.form.get(field, '')

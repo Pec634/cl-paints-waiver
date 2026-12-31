@@ -1,0 +1,11 @@
+<fieldset class="pitch-allocations">
+<legend>Event dates and amounts</legend>
+{% for fee in fee_tracker.rows %}
+{% set limit = fee.paid if fee_refund else fee.remaining %}
+{% if limit is not none and limit > 0 %}
+<label class="pitch-allocation-row"><span>{{ fee.date.strftime('%a %d %b %Y') }} <small>{{ 'Paid' if fee_refund else 'Outstanding' }} £{{ '%.2f'|format(limit) }}</small></span><input aria-label="Amount for {{ fee.date.strftime('%d %b %Y') }}" name="fee_{{ fee.key }}" type="number" min="0" max="{{ limit }}" step="0.01" placeholder="0.00" data-fee-amount {% if fee_day == fee.number and not fee_refund %}value="{{ '%.2f'|format(limit) }}"{% endif %}></label>
+{% endif %}
+{% endfor %}
+<p>Allocated total: <strong data-fee-total>£0.00</strong></p>
+<button type="button" class="btn small" data-fee-fill>Fill all {{ 'paid amounts' if fee_refund else 'outstanding fees' }}</button>
+</fieldset>

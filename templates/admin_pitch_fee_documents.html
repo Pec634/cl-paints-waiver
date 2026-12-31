@@ -1,0 +1,17 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Pitch fee documents | CL Paints{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='pitch-fee-tracker.css') }}">
+<h1>Pitch fee documents</h1>
+<p><a class="btn small" href="{{ url_for('admin_booking_detail',booking_id=booking_id,_anchor='pitch-fee-tracker') if booking_id else url_for('admin_cash_movements',_anchor='money-history') }}">Back to {{ 'booking' if booking_id else 'cash history' }}</a></p>
+<section class="panel"><h2>{{ 'Refund' if movement.kind == 'pitch_refund' else 'Payment' }} #{{ movement.id }} · £{{ '%.2f'|format(movement.amount) }}</h2>
+<p>{{ (movement.payment_date or movement.recorded_at).strftime('%d %b %Y') }} · {{ movement.payment_method or movement.source }} · {{ movement.reason }}</p>
+<h3>Attached documents</h3>
+{% for doc in documents %}<div class="pitch-history-entry"><strong>{{ doc.kind|capitalize }} · {{ doc.filename }}</strong><small>Added {{ doc.created_at.strftime('%d %b %Y') }} by {{ doc.uploaded_by }}</small><a class="btn small" href="{{ url_for('admin_pitch_fee_document_download',document_id=doc.id) }}">Download {{ doc.kind }}</a></div>
+{% else %}<p>No documents attached yet.</p>{% endfor %}
+<form method="post" enctype="multipart/form-data" class="client-form">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+{% include '_pitch_fee_document_fields.html' %}
+<button type="submit" class="btn primary">Attach documents</button></form>
+</section>
+{% endblock %}

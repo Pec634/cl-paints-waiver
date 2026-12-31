@@ -24,7 +24,7 @@ jobs:
           python -m unittest -q test_portal_passkeys test_admin_security test_client_login_history
           test_admin_waiver_search test_staff_permissions test_booking_lifecycle test_business_tools
           test_pos_waiver test_participant_photos test_staff_widgets test_staff_widget_modules test_widget_device_sync test_pos_app_updates test_waiver_eligibility test_record_imports test_cash_journal test_cashup_invoice_payments
-          test_outgoing_email_import test_database_migrations test_email_delivery_queue
+          test_outgoing_email_import test_database_migrations test_email_delivery_queue test_event_finances test_pitch_fees test_event_display test_social_waiver test_kiosk
           test_sumup_checkout.SumupCheckoutTest.test_unconfirmed_creation_is_visible_and_recovers_through_finance_checks
       - uses: actions/setup-node@v4
         with:

@@ -1,6 +1,7 @@
 {% extends 'rewards/base.html' %}
 {% block title %}Cash movements & history | CL Paints{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='pitch-fee-tracker.css') }}">
 <h1>Cash movements &amp; history</h1>
 <p>Record a pitch fee, move cash between locations, or check your payment history.</p>
 <nav class="client-action-row" aria-label="Cash page sections">
@@ -27,16 +28,28 @@
 <p><a class="btn" href="{{ url_for('admin_events') }}">Back to events</a></p>
 {% endif %}
 <section class="panel pitch-fee-panel" id="pitch-fees"><h2>{{ 'Count the till & record pitch fees' if closed_event else 'Record a pitch fee payment' }}</h2>
-<p>Use this after CL Paints has paid the organiser. Choose where the money came from.</p>
+{% if fee_booking %}<p><a class="client-text-link" href="{{ url_for('admin_booking_detail',booking_id=fee_booking.id,_anchor='pitch-fee-tracker') }}">Back to {{ fee_booking.public_reference }} pitch fees</a></p>
+<h3>{{ 'Record a bank or card refund' if fee_refund else 'Allocate payment to booking dates' }}</h3>
+<p>{{ 'Only record a refund already received into the bank.' if fee_refund else 'Enter how much of the payment was for each date. One payment can cover several dates.' }}</p>
+{% if unallocated_fees and not fee_refund %}<details class="panel"><summary>Link an existing pitch fee payment instead</summary>
+<form method="post" class="client-form" data-fee-allocation>
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="movement_token" value="{{ movement_token }}"><input type="hidden" name="version" value="{{ state.version }}"><input type="hidden" name="action" value="pitch_link">
+<label>Existing payment<select name="existing_movement" required><option value="">Choose a previously recorded fee</option>{% for entry in unallocated_fees %}<option value="{{ entry.id }}">#{{ entry.id }} · £{{ '%.2f'|format(entry.amount) }} · {{ (entry.payment_date or entry.recorded_at).strftime('%d %b %Y') }} · {{ entry.reason }}</option>{% endfor %}</select></label>
+{% include '_pitch_fee_allocations.html' %}
+<button class="btn primary" type="submit">Link payment (no new expense)</button></form></details>{% endif %}
+{% else %}<p>Use this after CL Paints has paid the organiser. Choose where the money came from.</p>{% endif %}
 {% if state.active %}<p class="booking-admin-notice">An event cash sheet is open. For a fee paid from the till, use <strong>Other cash removed from till</strong> on that sheet and add a pitch-fee note. You can record a SumUp payment here.</p>{% elif state.till is none %}<p>To pay from the till, set your initial cash balances below first. SumUp payments can be recorded now.</p>{% endif %}
-<form method="post" class="client-form" data-warn-unsaved data-pitch-fee data-expected-till="{{ state.till if state.till is not none else '' }}" {% if linked_event %}data-event-reference="{{ linked_event.name }}{% if linked_event.event_date %} - {{ linked_event.event_date.strftime('%d/%m/%Y') }}{% endif %}"{% endif %}>
-<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="movement_token" value="{{ movement_token }}"><input type="hidden" name="version" value="{{ state.version }}"><input type="hidden" name="action" value="{{ 'till_sheet' if closed_event else 'pitch_fee' }}">
-<div class="client-grid"><label>Paid from<select name="source" required><option value="">Choose payment source</option><option value="till" {% if state.active or state.till is none %}disabled{% endif %}>Till (cash)</option><option value="sumup">SumUp bank account</option></select></label><label>Pitch fee amount (&pound;)<input type="number" name="amount" min="0.01" max="999999.99" step="0.01" required></label></div>
+<form method="post" enctype="multipart/form-data" class="client-form" data-warn-unsaved data-pitch-fee data-expected-till="{{ state.till if state.till is not none else '' }}" {% if linked_event %}data-event-reference="{{ linked_event.name }}{% if linked_event.event_date %} - {{ linked_event.event_date.strftime('%d/%m/%Y') }}{% endif %}"{% endif %}>
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="movement_token" value="{{ movement_token }}"><input type="hidden" name="version" value="{{ state.version }}"><input type="hidden" name="action" value="{{ 'pitch_refund' if fee_refund else 'till_sheet' if closed_event else 'pitch_fee' }}">
+<div class="client-grid"><label>{{ 'Refund received into' if fee_refund else 'Paid from' }}<select name="source" required><option value="">Choose payment source</option><option value="till" {% if state.active or state.till is none or fee_refund %}disabled{% endif %}>Till (cash)</option><option value="sumup">SumUp bank account</option>{% if fee_booking %}<option value="bank">Business bank account</option>{% endif %}</select></label><label>Pitch fee amount (&pound;)<input type="number" name="amount" min="0.01" max="999999.99" step="0.01" required></label></div>
+<div class="client-grid"><label>Payment date<input type="date" name="payment_date" max="{{ fee_today.isoformat() }}" value="{{ fee_today.isoformat() }}" required></label><label>Method<select name="payment_method"><option value="">Use source (not specified for bank)</option><option>Cash</option><option>Bank transfer</option><option>Card</option></select></label></div>
+{% if fee_booking %}{% include '_pitch_fee_allocations.html' %}{% endif %}
 {% include '_pitch_fee_count.html' %}
-<label>Event / organiser / payment reference<textarea name="reason" maxlength="1000" rows="2" placeholder="e.g. Riverside market, 1 November — pitch fee paid to organiser" required></textarea></label>
-<label>Recorded by<input name="checked_by" maxlength="255" required></label>
-<p class="pitch-fee-help">Till payments reduce expected till cash. SumUp payments leave till and safe cash unchanged. This records a payment you have already made; it does not send money from SumUp.</p>
-<div><button class="btn primary" type="submit">{{ 'Save cash sheet' if closed_event else 'Save pitch fee payment' }}</button></div>
+<label>Event / organiser / payment reference<textarea name="reason" maxlength="1000" rows="2" placeholder="e.g. Riverside market, 1 November — pitch fee paid to organiser" required>{{ fee_booking.public_reference ~ (' — pitch fee refund' if fee_refund else ' — pitch fee payment') if fee_booking else '' }}</textarea></label>
+<label>Recorded by<input name="checked_by" maxlength="255" value="{{ fee_actor if fee_booking else '' }}" required></label>
+<p class="pitch-fee-help">Till payments reduce expected till cash. Bank and SumUp payments leave till and safe cash unchanged. This records funds already paid or refunded; it does not transfer money.</p>
+{% if pitch_fee_documents is defined %}{% include '_pitch_fee_document_fields.html' %}{% endif %}
+<div><button class="btn primary" type="submit">{{ 'Save refund record' if fee_refund else 'Save cash sheet' if closed_event else 'Save pitch fee payment' }}</button></div>
 </form></section>
 {% if not preflight %}{% include '_event_float_outcome.html' %}{% endif %}
 {% if closed_event %}
@@ -95,9 +108,9 @@
   {% if preflight %}{% include '_event_float_outcome.html' %}{% endif %}
 </details>
 {% endif %}
-<section class="panel" id="money-history"><h2>Money movement history</h2><p>Booking cash receipts use the date cash was received. Other records use the date they were saved.</p><p>To enter a past receipt, open the booking payments, choose Cash and enter the amount and date received. <a href="{{ url_for('payments_overview', filter='all') }}">Find booking payments</a></p><form method="get" class="portal-filter"><label>From date<input type="date" name="start" value="{{ start }}"></label><label>To date<input type="date" name="end" value="{{ end }}"></label><button class="btn">Filter history</button><a class="btn" href="{{ url_for('admin_cash_movements') }}#money-history">Clear filters</a></form>
+<section class="panel" id="money-history"><h2>Money movement history</h2>{% if pitch_fee_documents is defined %}<p>{% if missing_only %}<strong>Showing only pitch fee records without receipt or invoice.</strong> <a href="{{ url_for('admin_cash_movements',_anchor='money-history') }}">Show all history</a>{% else %}<a href="{{ url_for('admin_cash_movements',fee_documents='missing',_anchor='money-history') }}">Show pitch fees missing documents</a>{% endif %}</p>{% endif %}<p>Booking cash receipts use the date cash was received. Pitch fees use the actual payment date when supplied. Other records use the date they were saved.</p><p>To enter a past receipt, open the booking payments, choose Cash and enter the amount and date received. <a href="{{ url_for('payments_overview', filter='all') }}">Find booking payments</a></p><form method="get" class="portal-filter">{% if missing_only %}<input type="hidden" name="fee_documents" value="missing">{% endif %}<label>From date<input type="date" name="start" value="{{ start }}"></label><label>To date<input type="date" name="end" value="{{ end }}"></label><button class="btn">Filter history</button><a class="btn" href="{{ url_for('admin_cash_movements') }}#money-history">Clear filters</a></form>
 <div class="cash-history-scroll" role="region" aria-label="Money movement history records" tabindex="0">
-{% for item in history %}<article class="client-record">{% if item.kind != 'booking_receipt' %}<small>{{ item.at.strftime('%d/%m/%Y %H:%M') }} UTC</small>{% endif %}
+{% for item in history %}<article class="client-record">{% if item.movement and item.movement.payment_date %}<small>Payment date: {{ item.movement.payment_date.strftime('%d/%m/%Y') }} · Recorded {{ item.movement.recorded_at.strftime('%d/%m/%Y %H:%M') }} UTC</small>{% elif item.kind != 'booking_receipt' %}<small>{{ item.at.strftime('%d/%m/%Y %H:%M') }} UTC</small>{% endif %}
 {% if item.kind == 'booking_receipt' %}
 <h3>Booking cash received &middot; &pound;{{ '{:,.2f}'.format(item.entry.amount) }}</h3>
 <p>Received {{ item.entry.paid_date.strftime('%d %b %Y') }} &middot; Booking {{ item.reference }}</p>
@@ -113,8 +126,15 @@
 {% if record.event_key in event_float.choice_keys %}
 <a href="{{ url_for('admin_cash_movements', float_event=record.event_key, _anchor='event-float-outcome') }}">Record an updated outcome</a>
 {% endif %}
-{% elif item.movement %}{% set move = item.movement %}<h3>{% if move.kind == 'cash_check' %}Till cash sheet &middot; no pitch fee{% elif move.kind == 'pitch_fee' %}Pitch fee payment &middot; &pound;{{ '%.2f'|format(move.amount) }} &middot; paid from {{ locations[move.source] }}{% elif move.kind == 'opening' %}Initial physical cash counts{% else %}{{ locations[move.source] }} → {{ locations[move.destination] }} &middot; &pound;{{ '%.2f'|format(move.amount) }}{% endif %}</h3>{% if move.kind == 'opening' %}<p>Till &pound;{{ move.opening_till }} &middot; Safe &pound;{{ move.opening_safe }}</p>{% endif %}<p>{{ move.reason }}</p><p>Recorded / checked by {{ move.checked_by }} &middot; Record #{{ move.id }}</p>
-{% if move.event_id %}<p>Linked event: <a href="{{ url_for('admin_events') }}">{{ event_names.get(move.event_id, 'Event #' ~ move.event_id) }}</a></p>{% endif %}{% if fee_counts.get(move.id) %}{% set fee = fee_counts[move.id] %}{% include '_pitch_fee_history.html' %}{% endif %}
+{% elif item.movement %}{% set move = item.movement %}<h3>{% if move.kind == 'cash_check' %}Till cash sheet &middot; no pitch fee{% elif move.kind == 'pitch_refund' %}Pitch fee refund &middot; &pound;{{ '%.2f'|format(move.amount) }} &middot; received into {{ locations[move.source] }}{% elif move.kind == 'pitch_fee' %}Pitch fee payment &middot; &pound;{{ '%.2f'|format(move.amount) }} &middot; paid from {{ locations[move.source] }}{% elif move.kind == 'opening' %}Initial physical cash counts{% else %}{{ locations[move.source] }} → {{ locations[move.destination] }} &middot; &pound;{{ '%.2f'|format(move.amount) }}{% endif %}</h3>{% if move.kind == 'opening' %}<p>Till &pound;{{ move.opening_till }} &middot; Safe &pound;{{ move.opening_safe }}</p>{% endif %}<p>{{ move.reason }}</p><p>Recorded / checked by {{ move.checked_by }} &middot; Record #{{ move.id }}</p>
+{% if move.payment_method %}<p>Method: {{ move.payment_method }} · Payment date: {{ (move.payment_date or move.recorded_at).strftime('%d %b %Y') }}</p>{% endif %}
+{% for allocation in allocation_map.get(move.id, []) %}<p>Allocated to <a href="{{ url_for('admin_booking_detail',booking_id=allocation.booking_id,_anchor='pitch-fee-tracker') }}">Booking #{{ allocation.booking_id }}</a> · {{ allocation.event_date.strftime('%d %b %Y') }} · £{{ '%.2f'|format(allocation.amount) }}</p>{% endfor %}
+{% if move.kind in ('pitch_fee','pitch_refund') %}
+{% include '_pitch_fee_document_links.html' %}
+{% if allocation_map.get(move.id) and (not staff_portal or staff_can('admin_booking_detail')) %}
+<a class="btn small" href="{{ url_for('admin_pitch_fee_correct',booking_id=allocation_map[move.id][0].booking_id,movement_id=move.id) }}">Correct allocation / history</a>
+{% endif %}{% endif %}
+{% if move.event_id %}<p>{{ 'Original linked event:' if allocation_map.get(move.id) else 'Linked event:' }} <a href="{{ url_for('admin_events') }}">{{ event_names.get(move.event_id, 'Event #' ~ move.event_id) }}</a></p>{% endif %}{% if fee_counts.get(move.id) %}{% set fee = fee_counts[move.id] %}{% include '_pitch_fee_history.html' %}{% endif %}
 {% if move.id in transfer_counts_by_id %}<details><summary>Transferred notes and coins</summary><ul>
 {% for pence, label in denominations %}{% set quantity = transfer_counts_by_id[move.id].get(pence|string, 0) %}
 {% if quantity %}<li>{{ quantity }} × {{ ('£' ~ (pence // 100)) if pence >= 100 else label }}</li>{% endif %}
@@ -122,7 +142,7 @@
 {% elif item.kind == 'denominations' %}<h3>{{ 'Default till float updated' if item.count.kind == 'target' else 'Till denomination count' }} &middot; &pound;{{ item.count.total }}</h3><p>{{ item.count.checked_by }} &middot; {{ item.count.note }}</p>{% if item.count.expected_total is not none %}<p>Expected at count: &pound;{{ item.count.expected_total }} &middot; Difference: &pound;{{ item.count.total - item.count.expected_total }}</p>{% endif %}<details><summary>Saved note and coin quantities</summary>{% for pence,quantity in item.count.counts.items() %}<p>&pound;{{ '%.2f'|format(pence|int / 100) }} &times; {{ quantity }}</p>{% endfor %}</details>
 {% else %}{% set sheet = item.sheet %}{% set figures = sheet.values %}<h3>Booking #{{ sheet.booking_id }} &middot; {{ sheet.event_date }} &middot; Day {{ sheet.event_index+1 }} &middot; {{ sheet.phase }}</h3>{% if figures.get('no_cash_handled') %}<p>No physical cash handled — invoice reconciliation only.</p>{% else %}<p>Opening: till &pound;{{ figures.opening_till }}, safe &pound;{{ figures.opening_safe }}.{% if sheet.phase == 'Closed' %} Counted close: till &pound;{{ figures.closing_till }}, safe &pound;{{ figures.closing_safe }}.{% endif %}</p><details><summary>Event cash movements &amp; counts</summary>{% for key,label in cash_fields if figures.get(key,'0')|float != 0 %}<p>{{ label }}: &pound;{{ figures[key] }}</p>{% endfor %}<p>Invoice cash into till: &pound;{{ figures.get('invoice_cash_till','0.00') }} &middot; into safe: &pound;{{ figures.get('invoice_cash_safe','0.00') }}</p></details>{% endif %}<p>Revision {{ sheet.revision }} &middot; {{ figures.checked_by or sheet.recorded_by }}</p><a class="btn" href="{{ url_for('admin_booking_cashup', booking_id=sheet.booking_id, day=sheet.event_index) }}">Open cash sheet &amp; full revision history</a>{% endif %}</article>{% else %}<p>No cash records match these dates.</p>{% endfor %}
 </div>
-<nav class="client-action-row" aria-label="Cash history pages">{% if page > 1 %}<a class="btn" href="{{ url_for('admin_cash_movements',page=page-1,start=start,end=end) }}">Previous</a>{% endif %}<span>Page {{ page }}</span>{% if has_next %}<a class="btn" href="{{ url_for('admin_cash_movements',page=page+1,start=start,end=end) }}">Next</a>{% endif %}</nav></section>
+<nav class="client-action-row" aria-label="Cash history pages">{% if page > 1 %}<a class="btn" href="{{ url_for('admin_cash_movements',page=page-1,start=start,end=end,fee_documents='missing' if missing_only else none) }}">Previous</a>{% endif %}<span>Page {{ page }}</span>{% if has_next %}<a class="btn" href="{{ url_for('admin_cash_movements',page=page+1,start=start,end=end,fee_documents='missing' if missing_only else none) }}">Next</a>{% endif %}</nav></section>
 <style>
 .pitch-count-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:12px}.pitch-count-grid input{width:100%;box-sizing:border-box}.pitch-count-summary{padding:12px;background:#f3f6f3;border:1px solid var(--border);border-radius:8px}.pitch-fee-panel fieldset{min-width:0;margin:12px 0}.pitch-fee-panel [hidden]{display:none!important}
 .cash-history-scroll{max-height:60vh;max-height:60dvh;overflow-y:auto;scrollbar-gutter:stable;padding:4px 12px 4px 4px;margin:12px 0;overflow-wrap:anywhere}
@@ -135,5 +155,6 @@
 .till-float-confirm input[type=number]{width:6rem;margin:0}
 </style>
 <script src="{{ url_for('static', filename='pitch-fee.js') }}" defer></script>
+<script src="{{ url_for('static', filename='pitch-fee-allocations.js') }}" defer></script>
 <script src="{{ url_for('static', filename='cash-transfer-count.js') }}" defer></script>
 {% endblock %}

@@ -37,7 +37,7 @@
     byId('countdown-card').hidden=state.show_countdown===false;
     byId('display-timing').hidden=state.show_times===false&&state.show_countdown===false;
     const accepting = ['Open','Closing Soon'].includes(status);
-    const eventWaiverVisible = !stale && state.show_waiver && (accepting || (status==='Starting Soon' && state.event_waiver_available));
+    const eventWaiverVisible = !stale && state.show_waiver && state.event_waiver_available;
     byId('event-qr').hidden = !eventWaiverVisible;
     byId('social-qr').hidden = stale || eventWaiverVisible || !state.show_social;
     byId('designs-qr').hidden = stale || !(accepting || state.show_designs_outside_session !== false) || !state.has_designs || !state.show_designs;

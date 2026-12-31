@@ -1,10 +1,12 @@
 {% extends 'base.html' %}{% block title %}{{ 'Face Painting Waiver' if pos_waiver or social_waiver else 'Public Event Waiver' }} | CL Paints{% endblock %}{% block body %}
 <link rel="stylesheet" href="{{ url_for('static', filename='waiver.css') }}">
 {% set signing_account = responsible_account if not pos_waiver else none %}
+{% set waiver_available = pos_waiver or account_waiver or social_waiver or (waiver_live.accepting if waiver_live is defined else (current_event and current_event.status in ['Open','Closing Soon'])) %}
 <div
     class="waiver"
     id="waiverApp"
     data-event-id="{{ current_event.id if current_event else '' }}"
+    {% if waiver_live is defined %}data-waiver-live-url="{{ url_for('waiver_event_status',event_id=current_event.id) }}" {% endif %}
     data-submit-url="{{ url_for('pos_waiver_new') if pos_waiver else (url_for('kiosk_submit') if kiosk_item else (url_for('create_social_media_waiver') if social_waiver else (url_for('create_waiver') if account_waiver else url_for('create_waiver', event_id=current_event.id)))) }}"
     data-csrf-token="{{ kiosk_item.csrf if kiosk_item else (client_csrf if account_waiver or pos_waiver or social_waiver else '') }}"
     {% if pos_waiver %}data-pos-waiver-token="{{ pos_waiver_token }}"{% endif %}
@@ -17,6 +19,7 @@
     {% endif %}
     <main class="card" id="portal-main" tabindex="-1">
     {% if pos_waiver and not pos_waiver_embedded %}<a class="btn" href="{{ url_for('pos_home') }}">Back to till</a>{% endif %}
+    
 
 <section class="step active" data-step="1">
     <b>Step 1 of 2</b>
@@ -45,6 +48,15 @@
         <p>Complete this waiver before visiting a CL Paints public event. It is valid for 12 months, provided the information remains accurate. Keep your reference or confirmation email. At each visit, staff will confirm the people covered and check that consent and health information are still current.</p>
     {% elif account_waiver %}
         <p>Add everyone you are responsible for who may be painted. You can find your signed waiver in My waivers &amp; members. Bring your valid waiver to public events and use the event loyalty QR code to record attendance.</p>
+    {% elif waiver_live is defined %}
+        <div class="waiver-live-status">
+          <span aria-live="polite" id="waiver-event-status" class="{{ {'Open':'open','Closing Soon':'closing-soon','Starting Soon':'closing-soon','Closed':'closed'}[waiver_live.status] }}">{{ 'Event is Open' if waiver_live.status == 'Open' else 'Event is Closed' if waiver_live.status == 'Closed' else waiver_live.status }}</span>
+          <p id="waiver-session-date">{{ waiver_live.date }}</p>
+          <p id="waiver-session-times" {% if not waiver_live.start_label or not waiver_live.finish_label %}hidden{% endif %}>Session: {{ waiver_live.start_label }} – {{ waiver_live.finish_label }}</p>
+          <p id="waiver-countdown" hidden></p>
+          <p id="waiver-event-message" class="event-warning">{% if not waiver_live.accepting %}This event waiver is no longer available.{% elif waiver_live.status == 'Starting Soon' %}Face painting is starting soon. You can complete your waiver now.{% elif waiver_live.status == 'Closing Soon' %}Face painting is nearing the end of today's event. Completing this waiver does not guarantee that you will be painted.{% elif waiver_live.status == 'Closed' %}Face painting is currently closed. You can still complete your waiver.{% else %}Face painting is open. Complete your waiver before being painted.{% endif %}</p>
+        </div>
+        <script type="application/json" id="waiver-live-state">{{ waiver_live|tojson }}</script>
     {% elif current_event and current_event.status == "Open" %}
         <span class="open">Event is Open</span>
 
@@ -64,7 +76,7 @@
         </p>
     {% endif %}
 </div>
-{% if pos_waiver or account_waiver or social_waiver or (current_event and current_event.status in ["Open", "Closing Soon"]) %}
+{% if waiver_available %}
 
 <hr class="section-divider">
 
@@ -268,7 +280,7 @@
     {% endif %}
     {% if pos_waiver and not pos_waiver_embedded %}<a class="btn primary" id="posWaiverReturn" href="{{ url_for('pos_home') }}">Find waiver in the till</a>{% endif %}
 </section>
-{% if pos_waiver or account_waiver or social_waiver or current_event.status in ['Open', 'Closing Soon'] %}
+{% if waiver_available %}
 <dialog id="waiver-remove-people" class="waiver-remove-people" aria-labelledby="waiver-remove-title">
     <h2 id="waiver-remove-title">Choose who to remove</h2>
     <p id="waiver-remove-instructions"></p>
@@ -316,6 +328,7 @@
 <noscript><p>Enable JavaScript to sign this waiver, or ask CL Paints staff for help.</p></noscript>
 {% endif %}
 </main></div>
-<script src="{{ url_for('static', filename='waiver.js', v='20261227-allergy-review') }}" defer></script>
+<script src="{{ url_for('static', filename='waiver.js', v='20261231-live-event') }}" defer></script>
+{% if waiver_live is defined %}<script src="{{ url_for('static',filename='waiver-event-status.js') }}" defer></script>{% endif %}
 {% endblock %}
 {% block brand_footer %}{% if not pos_waiver_embedded %}{{ super() }}{% endif %}{% endblock %}

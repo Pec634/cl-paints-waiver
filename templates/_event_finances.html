@@ -19,8 +19,8 @@
 {% elif finance.day.get('pitch_fee_required') %}Amount not recorded{% elif finance.booking %}No pitch fee listed{% else %}Amount due not set{% endif %}
 </p>
 <p>Recorded pitch fee payments: &pound;{{ '%.2f'|format(finance.paid) }}.</p>
-{% for entry in finance.entries %}<p>&pound;{{ '%.2f'|format(entry.amount) }} &middot; {{ 'SumUp bank account' if entry.source == 'sumup' else 'Till' }} &middot; {{ entry.recorded_at.strftime('%d/%m/%Y') }} &middot; {{ entry.reason }}</p>{% endfor %}
-<p><a class="btn small" href="{{ url_for('admin_cash_movements', event_id=event.id, _anchor='pitch-fees') }}">Record pitch fee payment</a></p>
+{% for entry in finance.entries %}{% set move = entry.movement %}<p>&pound;{{ '%.2f'|format(entry.amount) }} &middot; {{ {'sumup':'SumUp bank account','bank':'Bank','till':'Till'}.get(move.source, move.source) }} &middot; {{ (move.payment_date or move.recorded_at).strftime('%d/%m/%Y') }} &middot; {{ move.reason }}</p>{% endfor %}
+<p><a class="btn small" href="{{ url_for('admin_cash_movements', fee_booking=finance.booking.id, fee_day=event.booking_day_number, _anchor='pitch-fees') if finance.booking and may_manage_booking and finance.due is not none else url_for('admin_cash_movements', event_id=event.id, _anchor='pitch-fees') }}">Record pitch fee payment</a></p>
 <small>Only payments explicitly linked to this event are included. A listed fee does not mark it paid.</small>
 {% endif %}
 </details>

@@ -45,6 +45,7 @@
             {% set actions = (dashboard_actions + admin_next_steps|default([]))|sort(attribute='due')|sort(attribute='priority') %}
             <section class="panel dashboard-scroll-panel dashboard-attention-panel" tabindex="0" aria-labelledby="dashboard-attention-title">
                 <div class="panel-heading"><h2 id="dashboard-attention-title">Needs attention</h2><span class="dashboard-count">{{ dashboard_action_total + admin_next_steps|default([])|length }}</span></div>
+                {% if missing_pitch_count %}<p class="booking-admin-notice"><a href="{{ url_for('admin_cash_movements',fee_documents='missing',_anchor='money-history') }}">{{ missing_pitch_count }} pitch fee payment{{ '' if missing_pitch_count == 1 else 's' }} without a receipt or invoice</a></p>{% endif %}
                 {% for item in actions[:15] %}
                 {% set tone = 'danger' if item.priority == 0 else 'warning' if item.priority <= 2 else 'neutral' %}
                 <a class="dashboard-item dashboard-action-item" data-tone="{{ tone }}" href="{{ item.link }}"><div><h3>{{ item.label }}</h3><p>{{ item.detail }}</p></div><div class="dashboard-action-meta"><span class="workspace-badge" data-tone="{{ tone }}">{{ 'Urgent' if tone == 'danger' else 'Action needed' if tone == 'warning' else 'To review' }}</span><time datetime="{{ item.due.isoformat() }}">{{ item.due.strftime('%d %b') }}</time></div></a>

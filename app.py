@@ -572,6 +572,12 @@ from payment_reconciliation import define_model as define_payment_reconciliation
 PaymentReconciliation = define_payment_reconciliation(db)
 from cash_journal import define_model as define_cash_movement_model
 CashMovement = define_cash_movement_model(db)
+from pitch_fees import define_model as define_pitch_fee_allocation
+PitchFeeAllocation = define_pitch_fee_allocation(db)
+from pitch_fees import define_extra_models as define_pitch_fee_extra_models
+PitchFeeDeadline, PitchFeeCorrection = define_pitch_fee_extra_models(db)
+from pitch_fee_documents import define_model as define_pitch_fee_document
+PitchFeeDocument = define_pitch_fee_document(db)
 from cash_journal import define_event_float_outcome_model, define_till_count_model
 TillDenominationRecord = define_till_count_model(db)
 EventFloatOutcome = define_event_float_outcome_model(db)
@@ -799,10 +805,29 @@ def admin_dashboard():
         detail=item['title'],due=item['due'],link=url_for('admin_dashboard',_anchor='document-reviews'),priority=1 if item['due']<today else 3)
         for item in document_reviews['items'] if item['due']<=today+timedelta(days=30)]
     actions.extend(document_actions[:15])
+    missing_pitch_docs = CashMovement.query.filter(CashMovement.kind.in_(('pitch_fee','pitch_refund')),
+        ~db.exists().where(PitchFeeDocument.movement_id == CashMovement.id))
+    missing_pitch_count = missing_pitch_docs.count()
+    pitch_actions = []
+    for movement in missing_pitch_docs.order_by(CashMovement.recorded_at,CashMovement.id).limit(15):
+        pitch_actions.append(dict(label='Pitch fee document missing',
+            detail=f"Payment #{movement.id} · £{movement.amount:.2f} · {movement.reason[:90]}",
+            due=movement.payment_date or movement.recorded_at.date(),
+            link=url_for('admin_pitch_fee_documents', movement_id=movement.id), priority=2))
+    overdue_pitch_actions = []
+    for booking in Booking.query.join(PitchFeeDeadline,PitchFeeDeadline.booking_id==Booking.id).filter(
+        Booking.status.in_(('Accepted','Completed','Under Review','Awaiting Payment')),PitchFeeDeadline.due_date<today).distinct():
+        for fee in app.extensions['pitch_fee_tracker'](booking)['rows']:
+            if fee['overdue']:
+                overdue_pitch_actions.append(dict(label='Pitch fee overdue',
+                    detail=f"{booking.public_reference} · {fee['date'].strftime('%d %b %Y')} · £{fee['remaining']:.2f} left",
+                    due=fee['deadline'],link=url_for('admin_booking_detail',booking_id=booking.id,_anchor='pitch-fee-tracker'),priority=1))
+    actions.extend(pitch_actions)
+    actions.extend(sorted(overdue_pitch_actions,key=lambda item:item['due'])[:15])
     reward_count = fetch_one("SELECT COUNT(*) AS total FROM referrals WHERE status = 'earned'")["total"]
     return render_template(
         "admin_dashboard.html", today=today, outstanding_balance=outstanding_balance,
-        dashboard_actions=actions, document_reviews=document_reviews,
+        dashboard_actions=actions, document_reviews=document_reviews, missing_pitch_count=missing_pitch_count,
         review_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
         till_float=app.extensions['till_float_view'](),
         event_float=app.extensions['event_float_view'](
@@ -810,7 +835,7 @@ def admin_dashboard():
         saved_booking_draft_count=app.extensions['booking_drafts'].active().count(),
         overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
         dashboard_action_total=(pending_query.count() + expiring_query.count() + web_enquiries.count()
-                                + portal_enquiries.count() + orders.count() + bool(email_action_count) + bool(unresolved) + len(staff_actions) + len(document_actions)),
+                                + portal_enquiries.count() + orders.count() + bool(email_action_count) + bool(unresolved) + len(staff_actions) + len(document_actions) + missing_pitch_count + len(overdue_pitch_actions)),
         pending_count=pending_query.count(),
         awaiting_payment_count=Booking.query.filter_by(status="Awaiting Payment").count(),
         client_signup_count=ClientAccount.query.count(),
@@ -850,7 +875,19 @@ def waiver_event(event_id):
     if event.status == 'Archived':
         return 'This event has finished. Its waiver link is closed.', 410
 
-    return render_template('waiver.html', current_event=event, responsible_account=get_current_client())
+    state=app.extensions['event_waiver_state'](event)
+    response=app.make_response(render_template('waiver.html',current_event=event,responsible_account=get_current_client(),waiver_live=state))
+    response.headers['Cache-Control']='private, no-store'
+    return response
+
+@app.get('/waiver/event/<int:event_id>/status')
+def waiver_event_status(event_id):
+    event=db.session.get(Event,event_id)
+    if not event or event.status=='Archived': abort(410)
+    response=jsonify(app.extensions['event_waiver_state'](event))
+    response.headers['Cache-Control']='private, no-store'
+    response.headers['X-Robots-Tag']='noindex, nofollow'
+    return response
 
 SOCIAL_WAIVER_NAME = 'Social Media'
 
@@ -1366,7 +1403,7 @@ def create_waiver(event_id=None):
             "error": "Event not found."
         }), 404
 
-    if current_event and current_event.status in ("Closed", "Archived"):
+    if current_event and not app.extensions['event_waiver_accepting'](current_event):
         return jsonify({
             "success": False,
             "error": "New waiver submissions are currently closed."
@@ -2625,6 +2662,9 @@ def admin_bookings():
                ('upcoming','Future bookings confirmed'),('requests','Change / cancellation requests'),
                ('acknowledgement','Awaiting client acknowledgement'),
                ('deposit','Deposits due'),('balance','Balances outstanding')]
+    may_view_pitch = app.extensions['pos_access'].allowed('admin_cash_movements')
+    if may_view_pitch:
+        filters.append(('pitch_fees','Pitch fees outstanding'))
     active_filter = request.args.get('filter', 'all')
     if active_filter not in dict(filters):
         abort(400)
@@ -2644,6 +2684,10 @@ def admin_bookings():
     payments = payment_summaries(active) if payment_summaries else {
         booking.id: app.extensions['payment_summary'](booking) for booking in active
     }
+    pitch_summaries = {booking.id:app.extensions['pitch_fee_tracker'](booking) for booking in bookings} if may_view_pitch else {}
+    pitch_active = {booking.id for booking in bookings if booking.status in ('Accepted','Completed','Under Review','Awaiting Payment')}
+    pitch_outstanding = sum((r['remaining'] for bid,r in pitch_summaries.items() if bid in pitch_active),Decimal(0))
+    pitch_overdue = sum((r['overdue'] for bid,r in pitch_summaries.items() if bid in pitch_active),0)
     filter_counts = dict.fromkeys(dict(filters), 0)
     matching = []
     booking_days = {}
@@ -2656,6 +2700,8 @@ def admin_bookings():
             acknowledgement=booking.id in pending_acknowledgements,
             requests=booking.id in pending_ids, cancelled=booking.status == 'Cancelled', declined=booking.status == 'Declined',
             completed=booking.status == 'Completed')
+        if may_view_pitch:
+            flags['pitch_fees'] = booking.id in pitch_active and pitch_summaries[booking.id]['remaining'] > 0
         for key, matches in flags.items():
             filter_counts[key] += int(matches)
         if flags[active_filter]:
@@ -2681,6 +2727,7 @@ def admin_bookings():
         booking_filters=filters, active_booking_filter=active_filter, booking_filter_counts=filter_counts,
         booking_query=query, booking_page=page, booking_pages=pages, booking_matches=len(matching),
         booking_days=booking_days,
+        pitch_summaries=pitch_summaries, pitch_outstanding=pitch_outstanding, pitch_overdue=pitch_overdue, may_view_pitch=may_view_pitch,
         booking_calendar_links={booking.id: booking_calendar_link(booking, booking_days[booking.id]) for booking in visible},
         booking_pdf_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
     )
@@ -2810,6 +2857,8 @@ def admin_booking_detail(booking_id):
     has_acknowledgement = Change.query.filter_by(booking_id=booking.id, acknowledged_at=None).first() is not None
     calendar_day = request.args.get('calendar_day', type=int)
     display_day = booking_display_day(booking, events, datetime.now(ZoneInfo('Europe/London')).date(), calendar_day)
+    if app.extensions['pos_access'].allowed('admin_cash_movements'):
+        row['pitch_fees'] = app.extensions['pitch_fee_tracker'](booking)
     response = app.make_response(render_template(
         'admin_booking_detail.html', row=row, booking=booking,
         booking_checklists=app.extensions['booking_checklists']([booking.id]),
@@ -3411,11 +3460,16 @@ def admin_events():
         index = (event.booking_day_number or 1) - 1
         day = days[index] if 0 <= index < len(days) else {}
         due = Decimal(str(day['pitch_fee_amount'])) if day.get('pitch_fee_amount') is not None else None
-        payments = CashMovement.query.filter_by(event_id=event.id, kind='pitch_fee').order_by(CashMovement.id).all()
-        paid = sum((entry.amount for entry in payments), Decimal('0'))
+        payments = CashMovement.query.filter_by(event_id=event.id, kind='pitch_fee').filter(~db.exists().where(PitchFeeAllocation.movement_id == CashMovement.id)).order_by(CashMovement.id).all()
+        entries = [dict(movement=m, amount=m.amount) for m in payments]
+        if booking:
+            tracked = next((r for r in app.extensions['pitch_fee_tracker'](booking)['rows'] if r['number'] == index+1 and r['date'] == event.event_date), None)
+            if tracked:
+                due, entries = tracked['due'], tracked['entries']
+        paid = sum((entry['amount'] for entry in entries), Decimal('0'))
         event_finances[event.id] = dict(booking=booking, day=day, due=due, paid=paid,
             remaining=max(Decimal('0'), due-paid) if due is not None else None,
-            payment=app.extensions['payment_summary'](booking) if booking else None, entries=payments)
+            payment=app.extensions['payment_summary'](booking) if booking else None, entries=entries)
         if not archived_view and app.extensions['kiosk_public_event'](event):
             endpoint, args = event_cashup_destination(event)
             if app.extensions['pos_access'].allowed(endpoint):
@@ -3535,7 +3589,17 @@ def admin_set_event_status(event_id):
         event.status = new_status
         if new_status == 'Closed':
             display = db.session.get(EventDisplaySettings, event.id)
-            if display: display.mode = 'normal'
+            if not display and app.extensions['kiosk_public_event'](event):
+                display = EventDisplaySettings(event_id=event.id, waiver_mode='closed')
+                db.session.add(display)
+            if display:
+                display.mode = 'normal'
+                if display.waiver_mode in ('automatic','starting','open','closing'):
+                    display.waiver_mode = 'closed'
+        elif new_status in ('Open','Closing Soon') and app.extensions['kiosk_public_event'](event):
+            display=db.session.get(EventDisplaySettings,event.id)
+            if display and display.waiver_mode=='closed':
+                display.waiver_mode='automatic' if new_status=='Open' else 'closing'
         db.session.commit()
         if closing_public:
             if request.form.get('cash_up') == 'later':
@@ -3885,9 +3949,13 @@ register_sumup_invoice_sync(app, db, BookingInvoice, Booking, tool_models[1], ad
 from google_calendar_sync import register as register_google_calendar_sync
 register_google_calendar_sync(app, db, BusinessSetting, Booking, booking_schedule_events, get_business_settings, admin_required)
 from booking_cashup import register as register_booking_cashup
+from pitch_fees import register as register_pitch_fees
+register_pitch_fees(app, db, PitchFeeAllocation, CashMovement, Event, booking_original_schedule, Booking, PitchFeeDeadline, PitchFeeCorrection, admin_required)
+from pitch_fee_documents import register as register_pitch_fee_documents
+register_pitch_fee_documents(app, db, PitchFeeDocument, CashMovement, PitchFeeAllocation, Event, admin_required)
 from cash_journal import register as register_cash_journal
 register_cash_journal(app, db, CashMovement, BookingCashup, BusinessSetting, TillDenominationRecord,
-    EventFloatOutcome, admin_required, Event, Booking, tool_models[1], booking_original_schedule)
+    EventFloatOutcome, admin_required, Event, Booking, tool_models[1], booking_original_schedule, PitchFeeAllocation)
 from staff_timesheets import register as register_staff_timesheets
 register_staff_timesheets(app, db, staff_time_models, Event, Booking, booking_schedule_events, admin_required)
 register_booking_cashup(app, db, BookingCashup, Booking, booking_schedule_events, admin_required)
@@ -4189,6 +4257,23 @@ def migrate_event_display_advanced_settings():
                 connection.exec_driver_sql(f'ALTER TABLE event_display_settings ADD COLUMN {field} {definition}')
 
 
+def migrate_pitch_fee_tracker():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        columns = {c['name'] for c in inspect(connection).get_columns('cash_movement')}
+        for field, definition in (('payment_date', 'DATE'), ('payment_method', 'VARCHAR(30)')):
+            if field not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE cash_movement ADD COLUMN {field} {definition}')
+    PitchFeeAllocation.__table__.create(db.engine, checkfirst=True)
+
+
+def migrate_event_waiver_mode():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        if 'waiver_mode' not in {c['name'] for c in inspect(connection).get_columns('event_display_settings')}:
+            connection.exec_driver_sql("ALTER TABLE event_display_settings ADD COLUMN waiver_mode VARCHAR(12) NOT NULL DEFAULT 'automatic'")
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
@@ -4215,6 +4300,11 @@ register_migrations(app, db, (
     ('0019_event_display_settings', lambda: EventDisplaySettings.__table__.create(db.engine, checkfirst=True)),
     ('0020_event_display_starting_soon', migrate_event_display_starting_soon),
     ('0021_event_display_advanced_settings', migrate_event_display_advanced_settings),
+    ('0022_pitch_fee_tracker', migrate_pitch_fee_tracker),
+    ('0023_pitch_fee_documents', lambda: PitchFeeDocument.__table__.create(db.engine, checkfirst=True)),
+    ('0024_pitch_fee_deadlines', lambda: PitchFeeDeadline.__table__.create(db.engine, checkfirst=True)),
+    ('0025_pitch_fee_corrections', lambda: PitchFeeCorrection.__table__.create(db.engine, checkfirst=True)),
+    ('0026_event_waiver_mode', migrate_event_waiver_mode),
 ))
 
 

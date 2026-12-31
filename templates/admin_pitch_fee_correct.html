@@ -1,0 +1,27 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Correct pitch fee allocation | CL Paints{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='pitch-fee-tracker.css') }}">
+<h1>Correct pitch fee allocation</h1>
+<p><a class="btn small" href="{{ url_for('admin_booking_detail',booking_id=booking.id,_anchor='pitch-fee-tracker') }}">Back to booking</a></p>
+<section class="panel">
+<h2>{{ 'Refund' if refund else 'Payment' }} #{{ movement.id }} · £{{ '%.2f'|format(movement.amount) }}</h2>
+<p>Adjust which dates this payment applies to. Its original amount, method, date, receipts and invoices are unchanged. No money is transferred.</p>
+<form method="post" class="client-form" data-fee-allocation>
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ revision }}">
+<fieldset class="pitch-allocations"><legend>Reallocate full £{{ '%.2f'|format(movement.amount) }}</legend>
+{% for fee in fee_rows %}{% set limit = fee.paid if refund else fee.remaining %}
+{% if limit is not none and limit > 0 %}
+<label class="pitch-allocation-row"><span>{{ fee.date.strftime('%a %d %b %Y') }}<small>Maximum £{{ '%.2f'|format(limit) }}</small></span><input aria-label="Amount for {{ fee.date.strftime('%d %b %Y') }}" name="fee_{{ fee.key }}" type="number" min="0" max="{{ limit }}" step="0.01" data-fee-amount value="{{ '%.2f'|format(old_amounts.get(fee.key,0)) }}"></label>
+{% endif %}{% endfor %}
+<p>Allocated total: <strong data-fee-total>£0.00</strong></p>
+</fieldset>
+<label>Reason for correction<textarea name="reason" maxlength="500" required rows="2"></textarea></label>
+<button class="btn primary" type="submit">Save audited correction</button></form>
+</section>
+<section class="panel"><h2>Correction history</h2>
+{% for item in history %}<div class="pitch-history-entry"><strong>{{ item.record.created_at.strftime('%d %b %Y %H:%M') }} UTC · {{ item.record.actor }}</strong><p>{{ item.record.reason }}</p><p>Before: {% for r in item.before %}{{ r.date }} £{{ r.amount }}{% if not loop.last %}; {% endif %}{% endfor %}</p><p>After: {% for r in item.after %}{{ r.date }} £{{ r.amount }}{% if not loop.last %}; {% endif %}{% endfor %}</p></div>
+{% else %}<p>No corrections yet.</p>{% endfor %}
+</section>
+<script src="{{ url_for('static',filename='pitch-fee-allocations.js') }}" defer></script>
+{% endblock %}

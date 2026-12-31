@@ -19,6 +19,12 @@
             </div>
             <small>Both amber warnings default to 15 minutes. Set either to 0 to disable it. Starting Soon never opens the event or enables payments; staff still open it as usual.</small>
         </section>
+        <section class="display-settings-section" id="event-waiver-automation">
+            <h3>Event waiver automation</h3>
+            <label for="display-waiver-mode"><strong>Waiver event status</strong>
+            <select id="display-waiver-mode" name="waiver_mode">{% for value,label in [('automatic','Automatic — follow scheduled times'),('starting','Show Starting Soon'),('open','Show Open'),('closing','Show Closing Soon'),('closed','Show Closed')] %}<option value="{{ value }}" {% if options.get('waiver_mode','automatic')==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+            <small>Automatic displays the current scheduled event status. Choose a manual status to override the message. The countdown always follows the event times. Customers can complete valid event waivers regardless of the displayed status; the Social Media waiver and till are unchanged.</small>
+        </section>
         <section class="display-settings-section">
             <h3>Screen layout</h3>
             <div class="display-layout-choices" role="group" aria-label="Screen layout">
@@ -39,7 +45,7 @@
             <details class="display-advanced"><summary>Content at other stages</summary>
                 <label class="display-toggle-row"><span><strong>Prices outside trading</strong><small>Also show during Starting Soon, Pause and Closed</small></span><input type="checkbox" name="show_prices_outside_session" value="1" {% if options.get('show_prices_outside_session',true) %}checked{% endif %}></label>
                 <label class="display-toggle-row"><span><strong>Designs outside trading</strong><small>Show designs before opening, during breaks and after closing</small></span><input type="checkbox" name="show_designs_outside_session" value="1" {% if options.get('show_designs_outside_session',true) %}checked{% endif %}></label>
-                <small>The event waiver is shown only when it can accept submissions. The reusable waiver is the fallback.</small>
+                <small>Event-specific waivers remain available before and after the session until the event is archived. The reusable waiver is the fallback when the event QR is turned off.</small>
             </details>
         </section>
         <details class="display-settings-section display-advanced">

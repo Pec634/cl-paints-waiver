@@ -129,12 +129,12 @@ class EventDisplayTest(unittest.TestCase):
         with patch('event_display.datetime',wraps=datetime) as clock:
             clock.now.return_value=now
             data=self.getstate()
-            self.assertEqual(data['status'],'Starting Soon');self.assertFalse(data['event_waiver_available'])
+            self.assertEqual(data['status'],'Starting Soon');self.assertTrue(data['event_waiver_available'])
             self.assertTrue(data['show_designs_outside_session']);self.assertTrue(data['has_designs'])
             page=self.anon.get(self.url).data
-            self.assertRegex(page,rb'id="social-qr"\s*>')
+            self.assertRegex(page,rb'id="social-qr"\s+hidden>')
             self.assertRegex(page,rb'id="designs-qr"\s*>')
-            self.assertRegex(page,rb'id="event-qr"\s+hidden>')
+            self.assertRegex(page,rb'id="event-qr"\s*>')
             self.event.status='Open';main.db.session.commit()
             data=self.getstate();self.assertTrue(data['event_waiver_available'])
             page=self.anon.get(self.url).data
@@ -162,5 +162,77 @@ class EventDisplayTest(unittest.TestCase):
         self.post(action='preferences',show_prices='1',announcement='Test');self.assertIsNotNone(main.db.session.get(main.EventDisplaySettings,self.event.id));event_id=self.event.id
         self.assertEqual(self.admin.post(f'/admin/events/{event_id}/delete').status_code,302)
         self.assertIsNone(main.db.session.get(main.EventDisplaySettings,event_id))
+
+
+class EventWaiverAutomationTest(unittest.TestCase):
+    setUp=EventDisplayTest.setUp
+    tearDown=EventDisplayTest.tearDown
+    getstate=EventDisplayTest.getstate
+    post=EventDisplayTest.post
+    def test_event_waiver_automatic_and_manual_overrides(self):
+        self.event.start_time,self.event.finish_time=time(12),time(15)
+        self.event.status='Closed'
+        main.db.session.commit()
+        day=self.event.event_date
+        path=f'/waiver/event/{self.event.id}'
+        api=f'/api/waivers/event/{self.event.id}'
+        payload=dict(action='preferences',show_waiver='1',show_social='1',waiver_mode='automatic',
+                     starting_soon_minutes='15',closing_soon_minutes='15')
+        def at(h,m):
+            return datetime.combine(day,time(h,m),UK).astimezone(timezone.utc)
+        with patch('event_display.datetime',wraps=datetime) as clock:
+            clock.now.return_value=at(11,50)
+            self.assertEqual(self.post(**payload).status_code,200)
+            self.assertEqual(self.event.status,'Closed')
+            state=self.anon.get(path+'/status').json
+            self.assertEqual((state['status'],state['accepting']),('Starting Soon',True))
+            self.assertIn(b'id="liability"',self.anon.get(path).data)
+            self.assertEqual(self.anon.post(api,json={}).status_code,400)
+            clock.now.return_value=at(12,0)
+            state=self.anon.get(path+'/status').json
+            self.assertEqual((state['status'],state['accepting']),('Open',True))
+            self.assertIn(b'id="liability"',self.anon.get(path).data)
+            self.assertEqual(self.anon.post(api,json={}).status_code,400) # validation, not closed
+            sample=dict(responsible_first_name='Test',responsible_last_name='Adult',responsible_email='example@example.test',
+                signature_text='Test Adult',liability_acknowledged=True,responsible_authority=True,responsible_accuracy=True,
+                participants=[dict(first_name='Child',last_name='Adult',age=8,gender='Gender Neutral',allergy_status='no',allergy_consent=True)])
+            with patch.object(main,'send_portal_email',return_value={}):
+                accepted=self.anon.post(api,json=sample)
+            self.assertEqual(accepted.status_code,200)
+            self.assertEqual(main.Waiver.query.filter_by(event_id=self.event.id).count(),1)
+            self.assertTrue(self.getstate()['event_waiver_available'])
+            clock.now.return_value=at(14,45)
+            self.assertEqual(self.anon.get(path+'/status').json['status'],'Closing Soon')
+            clock.now.return_value=at(15,0)
+            self.assertEqual(self.anon.get(path+'/status').json['status'],'Closed')
+            self.assertEqual(self.anon.post(api,json={}).status_code,400)
+            self.assertTrue(self.getstate()['event_waiver_available'])
+            with patch.object(main,'send_portal_email',return_value={}):
+                signed_after=self.anon.post(api,json=dict(sample,responsible_email='later@example.test'))
+            self.assertEqual(signed_after.status_code,200)
+            self.assertEqual(main.Waiver.query.filter_by(event_id=self.event.id).count(),2)
+            self.assertEqual(self.post(**dict(payload,waiver_mode='open')).status_code,200)
+            self.assertTrue(self.anon.get(path+'/status').json['accepting'])
+            self.assertEqual(self.post(**dict(payload,waiver_mode='closed')).status_code,200)
+            self.assertEqual(self.anon.get(path+'/status').json['status'],'Closed')
+            self.assertTrue(self.anon.get(path+'/status').json['accepting'])
+            self.assertIn(b'Always available',self.anon.get('/waiver/social-media').data)
+            self.assertNotIn(b'waiver-live-state',self.anon.get('/waiver/social-media').data)
+            self.assertEqual(self.event.status,'Closed')
+            self.event.status='Archived';main.db.session.commit()
+            self.assertEqual(self.anon.post(api,json={}).status_code,403)
+            self.assertEqual(self.anon.get(path+'/status').status_code,410)
+
+    def test_explicit_event_close_holds_waivers_closed(self):
+        self.event.start_time,self.event.finish_time=time(12),time(15)
+        main.db.session.commit()
+        with patch('event_display.datetime',wraps=datetime) as clock:
+            clock.now.return_value=datetime.combine(self.event.event_date,time(13),UK).astimezone(timezone.utc)
+            self.assertEqual(self.post(action='preferences',waiver_mode='automatic').status_code,200)
+            self.assertTrue(self.anon.get(f'/waiver/event/{self.event.id}/status').json['accepting'])
+            self.admin.post(f'/admin/events/{self.event.id}/status',data={'status':'Closed','cash_up':'later'})
+            self.assertTrue(self.anon.get(f'/waiver/event/{self.event.id}/status').json['accepting'])
+            self.assertEqual(self.anon.get(f'/waiver/event/{self.event.id}/status').json['status'],'Closed')
+            self.assertEqual(main.db.session.get(main.EventDisplaySettings,self.event.id).waiver_mode,'closed')
 
 if __name__=='__main__':unittest.main()

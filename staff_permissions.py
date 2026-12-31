@@ -64,6 +64,7 @@ for area, names in {
     'calendar': 'admin_calendar edit_availability_block delete_availability_block availability_block_history admin_shared_calendar admin_booking_drafts admin_booking_draft',
     'communications': 'communications_messages communications_history communications_outgoing email_history update_enquiry admin_booking_email_retries',
     'email_templates': 'communications_templates email_preview pos_receipt_template',
+    'cash': 'admin_pitch_fee_documents admin_pitch_fee_document_download admin_pitch_fee_deadline admin_pitch_fee_correct',
     'payments': 'admin_payments admin_payment_proof payments_overview invoice_document sumup_payment_refresh sumup_booking_receipt admin_online_payment_qr',
     'loyalty': 'reverse_loyalty',
     'notifications': 'admin_notification_centre admin_phone_notifications',
