@@ -7,9 +7,9 @@
   const time = raw => raw ? Date.parse(raw) : NaN;
   const now = () => time(state.server_time) + performance.now() - received;
   const duration = ms => {
-    const seconds = Math.max(0, Math.ceil(ms / 1000));
-    const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60), remainder = seconds % 60;
-    return `${hours ? hours + ':' : ''}${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+    const minutes = Math.max(0, Math.ceil(ms / 60000));
+    const days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60);
+    return [days ? `${days}d` : '', hours || days ? `${hours}h` : '', `${minutes % 60}m`].filter(Boolean).join(' ');
   };
   const text = (id,value) => { const e = byId(id); if (e.textContent !== value) e.textContent = value; };
   function render() {

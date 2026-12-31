@@ -5,7 +5,11 @@
     const tag=document.getElementById('waiver-event-status'), message=document.getElementById('waiver-event-message');
     const countdown=document.getElementById('waiver-countdown'), times=document.getElementById('waiver-session-times');
     const eventDate=document.getElementById('waiver-session-date');
-    const seconds=ms=>{const n=Math.max(0,Math.ceil(ms/1000)),days=Math.floor(n/86400),hours=Math.floor(n%86400/3600);return (days?days+'d ':'')+(hours?hours+':':'')+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
+    const duration=ms=>{
+        const minutes=Math.max(0,Math.ceil(ms/60000));
+        const days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60);
+        return [days ? `${days}d` : '',hours||days ? `${hours}h` : '',`${minutes%60}m`].filter(Boolean).join(' ');
+    };
     const set=(node,value)=>{if(node.textContent!==value)node.textContent=value};
     function render(){
         const elapsed=performance.now()-received,t=Date.parse(state.server_time)+elapsed;
@@ -28,8 +32,8 @@
         times.hidden=!(state.start_label&&state.finish_label);set(times,'Session: '+state.start_label+' – '+state.finish_label);
         if(eventDate)set(eventDate,state.date||'');
         let count='';
-        if(!stale&&Number.isFinite(start)&&t<start)count='Scheduled start in '+seconds(start-t);
-        else if(!stale&&Number.isFinite(finish)&&t<finish)count='Scheduled finish in '+seconds(finish-t);
+        if(!stale&&Number.isFinite(start)&&t<start)count='Scheduled start in '+duration(start-t);
+        else if(!stale&&Number.isFinite(finish)&&t<finish)count='Scheduled finish in '+duration(finish-t);
         else if(!stale&&Number.isFinite(finish)&&t>=finish)count='Scheduled session ended';
         countdown.hidden=!count;set(countdown,count);
     }
