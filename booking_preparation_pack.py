@@ -524,7 +524,7 @@ def register(app, db, Pack, Library, Revision, Booking, admin_required, current_
             elif action == 'publish' and candidate:
                 if request.form.get('publish_token') != publish_token(candidate, published):
                     flash('Review the latest draft before publishing.', 'error')
-                    return redirect(url_for('admin_booking_pack', booking_id=booking_id, review='yes') + '#publish-review')
+                    return redirect(url_for('admin_booking_pack', booking_id=booking_id, review='yes'))
                 publish_pack(Pack(booking_id=booking_id, published=True, insurance_filename=candidate.insurance_filename,
                                   insurance=candidate.insurance, include_checklist=candidate.include_checklist, include_dbs=candidate.include_dbs,
                                   checklist=candidate.checklist, checklist_design=candidate.checklist_design,
@@ -537,7 +537,7 @@ def register(app, db, Pack, Library, Revision, Booking, admin_required, current_
                 abort(400)
             db.session.commit()
             if action == 'save_review':
-                return redirect(url_for('admin_booking_pack', booking_id=booking_id, review='yes', _anchor='publish-review'))
+                return redirect(url_for('admin_booking_pack', booking_id=booking_id, review='yes'))
             return redirect(url_for('admin_booking_pack', booking_id=booking_id))
         if request.args.get('preview') == 'revision':
             revision = Revision.query.filter_by(id=request.args.get('revision_id', type=int), booking_id=booking_id).first_or_404()

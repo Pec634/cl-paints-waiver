@@ -21,6 +21,7 @@
         <hr class="admin-nav-divider">
         {% for group, endpoint, label, active in [
             ('Bookings & calendar', 'admin_bookings', 'Bookings', current in ['admin_bookings', 'admin_booking_request', 'admin_booking_activity', 'admin_booking_messages']),
+            ('Bookings & calendar', 'admin_event_pack_workspace', 'Event packs', current in ['admin_event_pack_workspace', 'admin_booking_pack', 'admin_booking_pack_library']),
             ('Bookings & calendar', 'admin_calendar', 'Availability calendar', current == 'admin_calendar'),
             ('Bookings & calendar', 'forms_offers', 'Booking forms & offers', current == 'forms_offers'),
             ('Bookings & calendar', 'admin_booking_terms', 'Booking terms & conditions', current == 'admin_booking_terms'),

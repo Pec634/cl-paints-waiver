@@ -73,3 +73,101 @@
     .booking-card-actions > .booking-detail[open] { grid-column:1 / -1; }
     .admin .booking-card-actions > .booking-detail > summary { width:100%; justify-content:center; padding:4px; text-align:center; font-size:.8rem; line-height:1.15; }
 }
+
+/* Consistent label, status and action alignment in the readiness card. */
+.booking-readiness .booking-readiness-grid {
+    display: grid;
+    grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 0 16px;
+    margin: 0;
+}
+.booking-readiness-grid > dt,
+.booking-readiness-grid > dd {
+    margin: 0;
+    padding: 10px 0;
+    min-width: 0;
+    border-bottom: 1px solid var(--border, #e1dbe6);
+    line-height: 1.5;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.booking-readiness-grid > dt { font-weight: 700; }
+.booking-readiness-grid > dt:last-of-type,
+.booking-readiness-grid > dd:last-of-type { border-bottom: 0; }
+.booking-readiness-grid > dd {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 10rem);
+    align-items: baseline;
+    column-gap: 12px;
+}
+.booking-readiness-grid .readiness-status { min-width: 0; }
+.booking-readiness-grid .readiness-action {
+    justify-self: start;
+    text-decoration: underline;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+.booking-information-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 345px), 1fr));
+    gap: 14px;
+    align-items: start;
+    margin-bottom: 1rem;
+}
+.admin .booking-information-grid > .booking-information-section {
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+}
+.booking-information-section .calendar-details {
+    display: grid;
+    grid-template-columns: minmax(100px, 1fr) minmax(0, 1.55fr);
+    align-items: start;
+    gap: 9px 12px;
+}
+.booking-information-section .calendar-details > :is(dt, dd) {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.booking-information-section h3 {
+    border-top: 1px solid var(--border, #e1dbe6);
+    padding-top: 12px;
+    margin-top: 17px;
+}
+@media (max-width: 560px) {
+    .booking-readiness .booking-readiness-grid {
+        grid-template-columns: minmax(78px, 1fr) minmax(0, 2fr);
+        column-gap: 10px;
+    }
+    .booking-readiness-grid > dd { grid-template-columns: minmax(0, 1fr); row-gap: 3px; }
+    .booking-information-section .calendar-details {
+        grid-template-columns: minmax(90px, 1fr) minmax(0, 1.4fr);
+        column-gap: 9px;
+    }
+}
+
+.booking-accepted-terms .accepted-terms-meta {
+    margin: 0 0 16px;
+    grid-template-columns: minmax(112px, 1fr) minmax(0, 2fr);
+}
+.booking-accepted-terms-copy {
+    border-top: 1px solid var(--border, #e1dbe6);
+    padding-top: 14px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+.booking-accepted-terms-copy > section + section {
+    border-top: 1px solid var(--border, #e1dbe6);
+    margin-top: 20px;
+    padding-top: 14px;
+}
+.booking-accepted-terms-copy h3 { font-size: 1.1rem; margin: 0 0 12px; }
+.booking-accepted-terms-copy h4 { font-size: 1rem; margin: 14px 0 5px; }
+.booking-accepted-terms-copy p { margin: 6px 0; }
+.booking-accepted-terms-copy ul, .booking-accepted-terms-copy ol { padding-inline-start: 24px; }
+@media (max-width: 560px) {
+    .booking-accepted-terms .accepted-terms-meta { grid-template-columns: minmax(100px, 1fr) minmax(0, 1.6fr); }
+}

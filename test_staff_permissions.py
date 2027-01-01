@@ -22,7 +22,7 @@ class StaffPermissionsTest(unittest.TestCase):
         exec(compile(ast.Module(body=[node],type_ignores=[]),'app.py','exec'),namespace)
         decorator=namespace['admin_required']
         self.writes=[]
-        for endpoint in ('admin_bookings','admin_dashboard','admin_settings','backups','admin_global_search'):
+        for endpoint in ('admin_bookings','admin_event_pack_workspace','admin_dashboard','admin_settings','backups','admin_global_search'):
             def view():
                 if request.method=='POST':self.writes.append(request.endpoint)
                 return 'Allowed '+request.endpoint
@@ -90,6 +90,8 @@ class StaffPermissionsTest(unittest.TestCase):
         page=login.get(response.location)
         self.assertEqual(page.status_code,200)
         self.assertIn(b'Bookings',page.data)
+        self.assertIn(b'Event packs',page.data)
+        self.assertEqual(login.get('/permission-test/admin_event_pack_workspace').status_code,200)
         self.assertIn(b'aria-label="Admin navigation"',page.data)
         self.assertIn(b'data-nav-group="Bookings &amp; calendar"',page.data)
         self.assertNotIn(b'Point of sale',page.data)
@@ -99,6 +101,8 @@ class StaffPermissionsTest(unittest.TestCase):
         self.assertEqual(login.get('/admin').status_code,302)
         person.permissions_json='[]';self.db.session.commit()
         self.assertIn(b'No areas assigned',login.get('/admin/staff').data)
+        self.assertNotIn(b'Event packs',login.get('/admin/staff').data)
+        self.assertEqual(login.get('/permission-test/admin_event_pack_workspace').status_code,403)
 
     def test_session_expiry_json_denial_and_unknown_routes_fail_closed(self):
         person=self.staff(['bookings'])

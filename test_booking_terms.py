@@ -62,10 +62,41 @@ class BookingTermsTest(unittest.TestCase):
         self.assertIn('Original booking wording.', snapshot['html'])
         self.publish('# Second version\n\nNew booking wording.')
         self.assertEqual(json.loads(booking.event_schedule)['booking_legal'], snapshot)
+        admin_page = self.admin.get(f'/admin/bookings/{booking.id}')
+        self.assertEqual(admin_page.status_code, 200)
+        agreement = admin_page.get_data(as_text=True).split('id="accepted-booking-terms">',1)[1].split('</details>',1)[0]
+        self.assertIn('Original booking wording.', agreement)
+        self.assertIn(version, agreement)
+        self.assertIn('Accepted on', agreement)
+        self.assertNotIn('New booking wording.', agreement)
         count = main.Booking.query.count()
         response = self.public.post('/booking', data=form)
         self.assertIn(b'booking terms changed', response.data)
         self.assertEqual(main.Booking.query.count(), count)
+
+    def test_saved_terms_display_rejects_missing_unconfirmed_and_unsafe_snapshots(self):
+        from booking_terms import accepted_booking_terms
+        from types import SimpleNamespace
+        from datetime import datetime
+        booking = SimpleNamespace(liability_acknowledged=True, signature='Example signature',
+            terms_accepted_at=datetime(2026,12,4), terms_version='bt-original', event_schedule='{}')
+        self.assertEqual(accepted_booking_terms(booking)['status'], 'unavailable')
+        booking.event_schedule = json.dumps({'booking_legal':{'version':'bt-other','html':'<p>Wrong version</p>'}})
+        self.assertEqual(accepted_booking_terms(booking)['status'], 'unavailable')
+        booking.event_schedule = json.dumps({'booking_legal':{'version':'bt-original','html':'<p onclick="alert(1)">Original &amp; exact &lt;script&gt;</p>'}})
+        display = accepted_booking_terms(booking)
+        self.assertEqual(display['status'], 'available')
+        self.assertIn('Original &amp; exact &lt;script&gt;', str(display['html']))
+        self.assertNotIn('onclick', str(display['html']))
+        booking.event_schedule = json.dumps({'booking_legal':{'version':'bt-original','html':'<script>alert(1)</script><p>Other</p>'}})
+        self.assertEqual(accepted_booking_terms(booking)['status'], 'unavailable')
+        from hashlib import sha256
+        prior = '<p>Earlier signed terms.</p>'
+        booking.event_schedule = json.dumps({'on_behalf': {'pending': False, 'terms_snapshot': prior,
+            'terms_hash': sha256(prior.encode()).hexdigest()}})
+        self.assertIn('Earlier signed terms.', str(accepted_booking_terms(booking)['html']))
+        booking.liability_acknowledged = False
+        self.assertEqual(accepted_booking_terms(booking)['status'], 'unconfirmed')
 
     def test_pending_client_agreement_uses_published_terms_and_rechecks_hash(self):
         booking = self.fixture.create()

@@ -117,6 +117,10 @@ def register(app, db, Change, Account, Code, Waiver, email_records, current_clie
                                 Code.query.filter(Code.email.in_((change.old_email, change.new_email))).update(
                                     {'consumed': True}, synchronize_session=False)
                                 now = datetime.utcnow()
+                                # A confirmed address change is not permission to resume marketing.
+                                carry = app.extensions.get('marketing_carry_withdrawal')
+                                if carry:
+                                    carry(change.old_email, change.new_email)
                                 account.email, account.email_changed_at = change.new_email, now
                                 change.active, change.completed_at = False, now
                                 db.session.commit()

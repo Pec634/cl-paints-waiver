@@ -4,7 +4,7 @@
 {% block title %}Client profile | CL Paints{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='admin-client-profile.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='admin-client-profile.css', v='20270101-profile-layout') }}">
 {% set can_upload_invoice = client_bookings and (not staff_portal or staff_can('upload_invoice_document')) %}
 <div class="client-profile">
     <div class="client-profile-workflow">
@@ -22,13 +22,26 @@
         </div>
     </header>
 
+    <section class="panel client-profile-contact" id="client-contact" aria-labelledby="client-contact-title">
+        <header class="client-profile-contact-heading"><h2 id="client-contact-title">Contact details</h2>{% if summary.repeat or summary.loyal %}<div class="client-action-row">
+            {% if summary.repeat %}<span class="dashboard-tag">Repeat client</span>{% endif %}
+            {% if summary.loyal %}<span class="dashboard-tag">Loyal client</span>{% endif %}
+        </div>{% endif %}</header>
+        <dl class="client-profile-contact-grid">
+            <div><dt>Email</dt><dd>{{ account.email }}</dd></div>
+            <div><dt>Phone</dt><dd>{{ account.phone or 'Not provided' }}</dd></div>
+            <div class="client-profile-contact-address"><dt>Address</dt><dd>{{ account.address or 'Not provided' }}</dd></div>
+            <div><dt>Account created</dt><dd>{{ account.created_at.strftime('%d/%m/%Y') }}</dd></div>
+            <div><dt>Last login</dt><dd>{{ summary.last_login|client_login_time }}</dd></div>
+            <div><dt>Recorded logins</dt><dd>{{ summary.login_count }}</dd></div>
+        </dl>
+        <div class="client-marketing-row">{% include '_client_marketing_status.html' %}<a class="btn small" href="{{ url_for('admin_edit_client',client_id=account.id) }}#client-marketing-preference">Manage preference</a></div>
+    </section>
+
     <nav class="client-profile-links" aria-label="Client tools">
         <a href="{{ url_for('admin_photo_library', q=account.email) }}">Client photographs and permissions</a>
         <a href="{{ url_for('pos_home', sale_q=account.email, _anchor='pos-history') }}">Till sale history</a>
         <a href="{{ url_for('admin_client_timeline', client_id=account.id) }}">Client activity timeline</a>
-        {% if can_upload_invoice %}
-        <a href="{{ url_for('admin_client_profile', client_id=account.id, tab='payments', upload=1, _anchor='client-invoice-upload') }}">Upload invoice</a>
-        {% endif %}
     </nav>
 
     <div id="client-profile-records">
@@ -42,7 +55,7 @@
                 ('notes', 'Admin notes'),
                 ('logins', 'Login history')
             ] %}
-            <a href="{{ url_for('admin_client_profile', client_id=account.id, tab=key, _anchor='client-profile-records') }}"{% if tab==key %} aria-current="page"{% endif %}>{{ label }}</a>
+            <a href="{{ url_for('admin_client_profile', client_id=account.id, tab=key) }}"{% if tab==key %} aria-current="page"{% endif %}>{{ label }}</a>
             {% endfor %}
         </nav>
 
@@ -104,10 +117,24 @@
                         {% endif %}
                         {% endif %}
                     </div>
-                    <div class="client-profile-links">
-                        <a href="{{ url_for('admin_booking_activity', booking_id=booking.id) }}">Booking timeline &amp; actions</a>
-                        <a href="{{ url_for('admin_share_booking', booking_id=booking.id) }}">Private booking link &amp; QR code</a>
-                        <a href="{{ url_for('admin_booking_messages', booking_id=booking.id) }}">Conversation</a>
+                    <div class="client-booking-panels" aria-label="Booking tools">
+                        {% for endpoint, label in [
+                            ('admin_booking_activity','Booking timeline & actions'),
+                            ('admin_share_booking','Private booking link & QR code'),
+                            ('admin_booking_messages','Conversation')
+                        ] if not staff_portal or staff_can(endpoint) %}
+                        <details class="client-booking-panel" data-client-booking-panel>
+                            <summary>{{ label }}</summary>
+                            <div class="client-booking-panel-body">
+                                <div class="client-booking-panel-actions">
+                                    <a class="btn small" href="{{ url_for(endpoint, booking_id=booking.id) }}" target="_blank" rel="noopener">Open full page</a>
+                                    <button type="button" class="btn small" data-close-client-booking-panel>Close section</button>
+                                </div>
+                                <div class="client-booking-panel-frame" data-client-booking-frame data-src="{{ url_for(endpoint, booking_id=booking.id) }}" data-title="{{ label }}"></div>
+                                <noscript><p><a href="{{ url_for(endpoint, booking_id=booking.id) }}">Open {{ label }}</a></p></noscript>
+                            </div>
+                        </details>
+                        {% endfor %}
                     </div>
                 </article>
                 {% else %}
@@ -231,10 +258,11 @@
                         <li>{{ summary.review }} booking {{ 'request' if summary.review == 1 else 'requests' }} awaiting review</li>
                         {% endif %}
                         {% if summary.unread %}
-                        <li><a href="{{ url_for('admin_client_profile', client_id=account.id, tab='messages', _anchor='client-profile-records') }}">{{ summary.unread }} unread client {{ 'message' if summary.unread == 1 else 'messages' }}</a></li>
+                        <li><a href="{{ url_for('admin_client_profile', client_id=account.id, tab='messages') }}">{{ summary.unread }} unread client {{ 'message' if summary.unread == 1 else 'messages' }}</a></li>
                         {% endif %}
                     </ul>
                     {% endif %}
+                    {% if summary.repeat or summary.loyal %}<p class="muted">Repeat clients have at least two booking requests. Loyal clients have at least two accepted bookings.</p>{% endif %}
                     <h3>Upcoming events</h3>
                     {% if upcoming %}
                     <ul class="client-profile-upcoming">
@@ -250,26 +278,10 @@
                     {% endif %}
                 </section>
 
-                <details class="panel admin-record-fold" id="client-contact">
-                    <summary>Contact details</summary>
-                    <dl class="client-detail">
-                        <dt>Email</dt><dd>{{ account.email }}</dd>
-                        <dt>Phone</dt><dd>{{ account.phone or 'Not provided' }}</dd>
-                        <dt>Address</dt><dd class="client-message">{{ account.address or 'Not provided' }}</dd>
-                        <dt>Account created</dt><dd>{{ account.created_at.strftime('%d/%m/%Y') }}</dd>
-                        <dt>Last login</dt><dd>{{ summary.last_login|client_login_time }}</dd>
-                        <dt>Recorded logins</dt><dd>{{ summary.login_count }}</dd>
-                    </dl>
-                    {% if summary.repeat or summary.loyal %}
-                    <div class="client-action-row">
-                        {% if summary.repeat %}<span class="dashboard-tag">Repeat client</span>{% endif %}
-                        {% if summary.loyal %}<span class="dashboard-tag">Loyal client</span>{% endif %}
-                    </div>
-                    <p>Repeat clients have at least two booking requests. Loyal clients have at least two accepted bookings.</p>
-                    {% endif %}
-                </details>
+
             </div>
         </div>
     </div>
 </div>
+<script src="{{ url_for('static', filename='client-profile-booking-panels.js') }}" defer></script>
 {% endblock %}

@@ -111,6 +111,20 @@ def register(app, db, Note, Account, Booking, Waiver, Participant, Message, Enqu
         if request.method == 'POST':
             if not secrets.compare_digest(csrf, request.form.get('csrf_token', '')):
                 abort(400)
+            action = request.form.get('action', 'save')
+            if action == 'withdraw_marketing':
+                channel = request.form.get('withdrawal_channel', '')
+                if request.form.get('client_requested_withdrawal') != 'yes' or channel not in ('Email', 'Phone', 'In person', 'Other explicit request'):
+                    flash('Confirm that the client directly requested withdrawal and select how they asked.', 'error')
+                else:
+                    access = app.extensions.get('pos_access')
+                    actor = access.actor() if access else 'Portal administrator'
+                    app.extensions['marketing_record_withdrawal'](account.email, 'client_request', channel, actor)
+                    db.session.commit()
+                    flash('Marketing emails turned off at the client’s request. Essential booking and account emails are unchanged.', 'success')
+                return redirect(url_for('admin_edit_client', client_id=account.id))
+            if action != 'save':
+                abort(400)
             values = request.form
             try:
                 changes = {key: values.get(key, '').strip() for key in ('first_name', 'last_name', 'phone')}
@@ -138,7 +152,7 @@ def register(app, db, Note, Account, Booking, Waiver, Participant, Message, Enqu
             values=values, form_data=values, billing_address_fields=FIELDS,
             legacy_address=account.address if not billing else '',
             google_maps_api_key=os.environ.get('GOOGLE_MAPS_API_KEY', ''),
-            error=error, client_csrf=csrf))
+            error=error, client_csrf=csrf, marketing_status=app.extensions['marketing_preference_status'](account.email)))
         response.headers['Cache-Control'] = 'private, no-store'
         return response
 
@@ -209,6 +223,7 @@ def register(app, db, Note, Account, Booking, Waiver, Participant, Message, Enqu
             tab=tab,rows=rows,pagination=pagination,payments=payments,invoices=invoices,members=members,client_bookings=bookings,
             upcoming=sorted(upcoming,key=lambda row:row['date'])[:3],
             enquiries=Enquiry.query.filter_by(client_id=account.id).order_by(Enquiry.created_at.desc()).limit(5).all(),
-            owners=Owner.query.filter_by(client_id=account.id).all(),today=today,client_csrf=csrf))
+            owners=Owner.query.filter_by(client_id=account.id).all(),today=today,client_csrf=csrf,
+            marketing_status=app.extensions['marketing_preference_status'](account.email)))
         response.headers['Cache-Control']='private, no-store'
         return response

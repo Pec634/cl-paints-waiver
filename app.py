@@ -4314,6 +4314,15 @@ def migrate_event_waiver_mode():
             connection.exec_driver_sql("ALTER TABLE event_display_settings ADD COLUMN waiver_mode VARCHAR(12) NOT NULL DEFAULT 'automatic'")
 
 
+def migrate_marketing_withdrawal_audit():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        columns = {c['name'] for c in inspect(connection).get_columns('marketing_preference')}
+        for field, definition in (('withdrawal_source','VARCHAR(30)'), ('withdrawal_channel','VARCHAR(30)'), ('withdrawal_actor','VARCHAR(200)')):
+            if field not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE marketing_preference ADD COLUMN {field} {definition}')
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
@@ -4348,6 +4357,7 @@ register_migrations(app, db, (
     ('0027_staff_return_to_work', lambda: [model.__table__.create(db.engine, checkfirst=True) for model in return_to_work_models]),
     ('0028_waiver_renewals', lambda: WaiverRenewal.__table__.create(db.engine, checkfirst=True)),
     ('0029_event_pack_versions', lambda: BookingPackRevision.__table__.create(db.engine, checkfirst=True)),
+    ('0030_marketing_withdrawal_audit', migrate_marketing_withdrawal_audit),
 ))
 
 

@@ -1,6 +1,8 @@
 .client-profile {
-  max-width: 1440px;
-  margin-inline: auto;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin-inline: 0;
   --profile-gap: clamp(12px, 2vw, 22px);
 }
 
@@ -92,6 +94,7 @@ nav.client-profile-links {
 
 .admin main .client-profile-tabs a {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
   min-height: 44px;
@@ -218,15 +221,57 @@ nav.client-profile-links {
   display: block;
 }
 
-.client-profile-sidebar #client-contact {
-  padding-block: 10px;
+.admin .client-profile-contact {
+  margin: var(--profile-gap) 0 0;
+  padding: clamp(12px, 1.5vw, 20px);
+  min-width: 0;
 }
-
-.client-profile-sidebar .client-detail {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 8px 12px;
+.client-profile-contact-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-
+.client-profile-contact-heading h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.client-profile-contact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px 16px;
+  margin: 12px 0 0;
+}
+.client-profile-contact-grid > div { min-width: 0; }
+.client-profile-contact-grid dt {
+  color: var(--workspace-muted, var(--muted));
+  font-size: .85rem;
+  margin-bottom: 3px;
+}
+.client-profile-contact-grid dd {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (min-width: 1080px) and (min-height: 700px) {
+  .admin .client-profile-contact {
+    position: sticky;
+    top: 8px;
+    z-index: 10;
+    max-height: 38vh;
+    overflow-y: auto;
+    box-shadow: 0 3px 15px #321e4215;
+  }
+}
+@media (max-width: 600px) {
+  .client-profile-contact-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+  .client-profile-contact-address { grid-column: 1 / -1; }
+}
 .client-profile-invoice-upload {
   margin: 8px 0 16px;
   padding: 0 12px;
@@ -256,7 +301,7 @@ nav.client-profile-links {
 
 @media (min-width: 1080px) {
   .client-profile-grid {
-    grid-template-columns: minmax(0, 1fr) clamp(260px, 26%, 345px);
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 28%, 410px);
   }
 }
 
@@ -270,3 +315,106 @@ nav.client-profile-links {
     padding-inline: 5px;
   }
 }
+
+/* Booking tools expand inside the client profile, using their existing routes. */
+.client-booking-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.client-booking-panel {
+  min-width: 0;
+  border: 1px solid var(--workspace-edge, var(--border));
+  border-radius: 9px;
+  background: #faf7fd;
+  align-self: start;
+}
+.client-booking-panel > summary {
+  min-height: 44px;
+  padding: 11px 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.client-booking-panel[open] {
+  grid-column: 1 / -1;
+  background: #fff;
+  border-color: #ba9dc9;
+}
+.client-booking-panel[open] > summary {
+  background: #f3eaf7;
+  border-bottom: 1px solid #e1d3e8;
+  border-radius: 8px 8px 0 0;
+}
+.client-booking-panel-body { padding: 10px; min-width: 0; }
+.client-booking-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.client-booking-panel-frame { min-width: 0; }
+.client-booking-panel-frame iframe {
+  display: block;
+  width: 100%;
+  min-height: 360px;
+  height: 620px;
+  border: 1px solid #e0d7e8;
+  border-radius: 7px;
+  background: #fff;
+}
+@media (max-width: 600px) {
+  .client-booking-panels { grid-template-columns: 1fr; }
+  .client-booking-panel-body { padding: 5px; }
+  .client-booking-panel-actions { justify-content: flex-start; }
+}
+
+/* The primary client shortcuts sit together above the section tabs.
+   Explicitly override the generic admin navigation's vertical grid. */
+.admin main nav.client-profile-links[aria-label="Client tools"] {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  align-items: stretch;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+}
+.admin main nav.client-profile-links[aria-label="Client tools"] > a {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  min-width: 0;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--workspace-edge, var(--border));
+  border-radius: 8px;
+  background: #fff;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.admin main nav.client-profile-links[aria-label="Client tools"] > a:hover {
+  background: #f5eaf8;
+  border-color: #bca2cc;
+}
+@media (max-width: 600px) {
+  .admin main nav.client-profile-links[aria-label="Client tools"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.client-marketing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border-top: 1px solid var(--workspace-edge, var(--border));
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.client-marketing-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.client-marketing-status p { margin: 0; font-size: .85rem; color: var(--workspace-muted, var(--muted)); }

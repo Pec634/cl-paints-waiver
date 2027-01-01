@@ -134,7 +134,7 @@ def register(app, db, Job, Submission, Preference, settings, send_email, Setting
             if first.id != job.id:
                 job.status = 'duplicate'; db.session.commit(); continue
             pref = db.session.get(Preference, entry.email)
-            if pref and pref.unsubscribed_at:
+            if app.extensions['marketing_is_withdrawn'](entry.email):
                 job.status = 'cancelled'; db.session.commit(); continue
             if not pref:
                 pref = Preference(email=entry.email, token=secrets.token_urlsafe(32))

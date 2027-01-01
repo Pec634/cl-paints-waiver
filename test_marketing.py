@@ -52,6 +52,8 @@ class MarketingTest(unittest.TestCase):
         with patch.object(main, 'send_client_email', return_value=True) as sender:
             self.post(campaign, 'test', test_email='staff@example.com')
             self.assertIn('/marketing/unsubscribe-preview', sender.call_args.args[2])
+            self.assertIn('Unsubscribe from marketing emails</a>', sender.call_args.args[3])
+            self.assertIn('padding:12px 20px', sender.call_args.args[3])
             self.assertEqual(Delivery.query.count(), 0)
             self.post(campaign, 'start')
             self.post(campaign, 'send')
@@ -66,12 +68,60 @@ class MarketingTest(unittest.TestCase):
         self.assertEqual(anonymous.get(link).status_code, 200)
         self.assertIsNone(pref.unsubscribed_at)
         self.assertEqual(anonymous.post(link).status_code, 200)
+        self.assertEqual(pref.withdrawal_source, 'client_unsubscribe_link')
+        self.assertEqual(main.app.extensions['marketing_preference_status'](pref.email)['state'], 'withdrawn')
+        self.assertIn(b'Essential booking, waiver and account emails are unaffected', anonymous.get(link).data)
         self.assertIsNotNone(pref.unsubscribed_at)
         self.assertTrue(self.waiver.marketing_consent)
         next_campaign = Campaign(subject='Another', body='Hello')
         main.db.session.add(next_campaign); main.db.session.commit()
         self.post(next_campaign, 'start')
         self.assertEqual(Delivery.query.filter_by(campaign_id=next_campaign.id).count(), 0)
+
+    def test_client_requested_withdrawal_is_one_way_and_blocks_queued_campaign(self):
+        account = self.fixture.account
+        path = f'/admin/clients/{account.id}/edit'
+        profile = self.admin.get(f'/admin/clients/{account.id}')
+        self.assertIn(b'Marketing emails', profile.data)
+        self.assertIn(b'Agreed', profile.data)
+        self.assertIn(b'Turn off marketing emails', self.admin.get(path).data)
+        campaign = self.campaign()
+        self.post(campaign, 'start')
+        self.assertEqual(Delivery.query.count(), 1)
+        self.assertEqual(main.app.test_client().post(path, data=dict(action='withdraw_marketing')).status_code, 302)
+        self.assertEqual(self.admin.post(path, data=dict(action='withdraw_marketing',csrf_token='bad')).status_code,400)
+        self.admin.post(path, data=dict(action='withdraw_marketing', csrf_token='admin-token', withdrawal_channel='Email'))
+        self.assertEqual(Preference.query.count(), 0)
+        response = self.admin.post(path, data=dict(action='withdraw_marketing', csrf_token='admin-token',
+            withdrawal_channel='Email', client_requested_withdrawal='yes'))
+        self.assertEqual(response.status_code,302)
+        item = Preference.query.one()
+        self.assertIsNotNone(item.unsubscribed_at)
+        self.assertEqual(item.withdrawal_source,'client_request')
+        self.assertEqual(item.withdrawal_channel,'Email')
+        self.assertTrue(item.withdrawal_actor)
+        self.assertTrue(self.waiver.marketing_consent)  # signed original retained
+        self.assertIn('Withdrawn — marketing off'.encode(), self.admin.get(f'/admin/clients/{account.id}').data)
+        self.assertNotIn(b'Turn off marketing emails</button>', self.admin.get(path).data)
+        self.assertEqual(self.admin.post(path, data=dict(action='subscribe_marketing',csrf_token='admin-token')).status_code,400)
+        self.assertEqual(self.admin.post(path,data=dict(action='withdraw_marketing',csrf_token='admin-token',
+            withdrawal_channel='Phone',client_requested_withdrawal='yes')).status_code,302)
+        self.assertEqual(item.withdrawal_channel,'Email')
+        with patch.object(main,'send_client_email') as sender:
+            self.post(campaign,'send')
+            sender.assert_not_called()
+        self.assertEqual(Delivery.query.one().status,'skipped')
+        main.app.extensions['marketing_carry_withdrawal'](account.email,'new@example.com')
+        main.db.session.commit()
+        self.assertEqual(main.app.extensions['marketing_preference_status']('new@example.com')['state'],'withdrawn')
+        self.assertEqual(main.app.extensions['marketing_preference_status'](account.email)['state'],'withdrawn')
+
+    def test_no_marketing_consent_is_inferred_from_account(self):
+        self.waiver.marketing_consent = False
+        main.db.session.commit()
+        status = main.app.extensions['marketing_preference_status']
+        self.assertEqual(status(self.fixture.account.email)['state'],'declined')
+        self.assertEqual(status('never-opted-in@example.com')['state'],'unknown')
 
     def test_failed_attempt_is_not_repeated(self):
         campaign = self.campaign(); self.post(campaign, 'start')

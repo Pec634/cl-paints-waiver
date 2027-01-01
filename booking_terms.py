@@ -76,6 +76,96 @@ def arrange_rescheduling_terms(text, html=False):
     return ''.join(result).rstrip()
 
 
+class SavedTermsDisplay(HTMLParser):
+    """Render only the wording and inert formatting from a stored agreement.
+
+    Never mark raw database HTML as trusted. Nested details are opened into
+    headings so the outer booking disclosure reveals the whole agreement.
+    """
+    tags = {
+        'details': 'section', 'summary': 'h3', 'div': 'div', 'section': 'section',
+        'h1': 'h4', 'h2': 'h4', 'h3': 'h4', 'h4': 'h4',
+        'p': 'p', 'ul': 'ul', 'ol': 'ol', 'li': 'li',
+        'strong': 'strong', 'b': 'strong', 'em': 'em', 'i': 'em',
+        'span': 'span', 'a': 'span',
+    }
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.stack = []
+        self.invalid = False
+        self.has_text = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'br':
+            self.parts.append(Markup('<br>'))
+        elif tag in self.tags:
+            mapped = self.tags[tag]
+            self.parts.append(Markup(f'<{mapped}>'))
+            self.stack.append((tag, mapped))
+        else:
+            # An unexpected/active element is not a verifiable original.
+            self.invalid = True
+
+    def handle_endtag(self, tag):
+        if tag == 'br':
+            return
+        if self.stack and self.stack[-1][0] == tag:
+            _, mapped = self.stack.pop()
+            self.parts.append(Markup(f'</{mapped}>'))
+        else:
+            self.invalid = True
+
+    def handle_data(self, data):
+        self.has_text |= bool(data.strip())
+        self.parts.append(escape(data))
+
+    def formatted(self):
+        return None if self.invalid or self.stack or not self.has_text else Markup('').join(self.parts)
+
+
+def accepted_booking_terms(booking):
+    """Read the terms captured at acceptance, not the currently published policy."""
+    accepted_at = booking.terms_accepted_at
+    version = booking.terms_version
+    result = dict(status='unconfirmed', accepted_at=None, version=None, html=None)
+    if (not booking.liability_acknowledged or not booking.signature or not accepted_at
+            or accepted_at == datetime.min or not version or version in ('pending-client', 'import-unverified')):
+        return result
+    result.update(status='unavailable', accepted_at=accepted_at, version=version)
+    try:
+        data = json.loads(booking.event_schedule or '{}')
+    except (TypeError, ValueError):
+        return result
+    if not isinstance(data, dict):
+        return result
+    snapshot = data.get('booking_legal')
+    html = None
+    if isinstance(snapshot, dict) and snapshot.get('version') == version:
+        html = snapshot.get('html')
+    elif isinstance(data.get('on_behalf'), dict):
+        # The original on-behalf workflow also stored the signed wording
+        # and its digest before booking_legal was introduced.
+        agreement = data['on_behalf']
+        saved = agreement.get('terms_snapshot')
+        if (not agreement.get('pending') and isinstance(saved, str)
+                and hashlib.sha256(saved.encode()).hexdigest() == agreement.get('terms_hash')):
+            html = saved
+    if not isinstance(html, str) or not html.strip():
+        return result
+    formatter = SavedTermsDisplay()
+    try:
+        formatter.feed(html)
+        formatter.close()
+        formatted = formatter.formatted()
+    except (ValueError, TypeError):
+        return result
+    if formatted is not None:
+        result.update(status='available', html=formatted)
+    return result
+
+
 def register(app, db, Setting, admin_required):
     default_html = (Path(app.root_path) / 'templates/_booking_terms_default.html').read_text(encoding='utf-8')
     amendment_html = (Path(app.root_path) / 'templates/_booking_rescheduling_terms.html').read_text(encoding='utf-8')
@@ -109,7 +199,8 @@ def register(app, db, Setting, admin_required):
     def snapshot():
         return dict(version=version(), html=str(app.jinja_env.get_template('_booking_legal_text.html').render()))
 
-    app.jinja_env.globals.update(booking_terms_html=terms_html, booking_terms_version=version)
+    app.jinja_env.globals.update(booking_terms_html=terms_html, booking_terms_version=version,
+                                 accepted_booking_terms=accepted_booking_terms)
     app.extensions['booking_terms_snapshot'] = snapshot
 
     @app.route('/admin/booking-terms', methods=['GET', 'POST'])

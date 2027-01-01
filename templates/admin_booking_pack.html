@@ -16,69 +16,71 @@
         {% endif %}
     {% endfor %}
 {% endmacro %}
-<h1>Event pack · {{ booking.public_reference }}</h1>
-<p>{{ booking.first_name }} {{ booking.last_name }}</p>
-<p data-workspace-status>{% if pack_review %}Ready for publish review{% elif draft %}Draft saved{% elif published %}{{ 'Pack hidden' if published.unpublished else 'Pack published' }}{% else %}New event pack{% endif %}</p>
-<div class="nav">
+<div class="pack-workspace" data-pack-workspace data-initial-tab="{{ 'publish-review' if pack_review else 'edit-pack' if draft else 'pack-setup' }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='event-pack-workspace.css') }}">
+<header class="pack-header">
+    <div><p class="pack-eyebrow">Booking preparation</p><h1>Event pack · {{ booking.public_reference }}</h1>
+    <p>{{ booking.first_name }} {{ booking.last_name }}{% if booking.event_date %} · {{ booking.event_date.strftime('%d %b %Y') }}{% endif %}</p></div>
+    <p class="pack-status" data-workspace-status>{% if pack_review %}Ready for publish review{% elif draft %}Draft saved{% elif published %}{{ 'Pack hidden' if published.unpublished else 'Pack published' }}{% else %}New event pack{% endif %}</p>
+</header>
+<div class="pack-toolbar" aria-label="Booking pack links">
     <a class="btn" href="{{ url_for('admin_event_pack_workspace') }}">All event packs</a>
     <a class="btn" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">Back to booking</a>
     <a class="btn" href="{{ url_for('admin_booking_pack_library', booking_id=booking.id) }}">Manage library</a>
-    {% if draft and not pack_review %}<a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, review='yes', _anchor='publish-review') }}">Review saved draft</a>{% endif %}
 </div>
-<style>
-.pack-quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.7rem}.pack-quick form{margin:0;border:1px solid #ddd3df;border-radius:.6rem;padding:.8rem}.pack-quick button{margin:.4rem 0 0}.pack-history-row{border:1px solid #ddd3df;border-radius:.6rem;padding:.8rem;margin:.65rem 0}.pack-history-row form{display:inline-block;margin:0}.pack-step-nav{display:flex;flex-wrap:wrap;gap:.5rem}.pack-step-nav a{flex:1;min-width:105px;text-align:center}.pack-documents{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.pack-documents label{border:1px solid #ddd3df;border-radius:.6rem;padding:.75rem}.pack-save-bar{position:sticky;bottom:0;background:#fff;padding:.65rem;border:1px solid #ded6e1;border-radius:.6rem;z-index:3;box-shadow:0 -3px 14px #291b3320}
-</style>
-<nav class="pack-step-nav nav" aria-label="Pack workspace"><a class="btn" href="#pack-setup">1 · Start or reuse</a><a class="btn" href="#edit-pack">2 · Edit</a><a class="btn" href="#pack-history">3 · Recall versions</a>{% if pack_review %}<a class="btn primary" href="#publish-review">Review</a>{% endif %}</nav>
-<section class="panel" id="pack-setup">
+<div class="pack-tabs" role="tablist" aria-label="Event pack workspace" hidden>
+    <button type="button" role="tab" id="tab-pack-setup" aria-controls="pack-setup" aria-selected="false">Start or reuse</button>
+    <button type="button" role="tab" id="tab-edit-pack" aria-controls="edit-pack" aria-selected="false">Edit pack</button>
+    <button type="button" role="tab" id="tab-pack-history" aria-controls="pack-history" aria-selected="false">Version history{% if revisions %} <span class="pack-count">{{ revisions|length }}</span>{% endif %}</button>
+    <button type="button" role="tab" id="tab-publish-review" aria-controls="publish-review" aria-selected="false">Review &amp; publish</button>
+    {% if published %}<button type="button" role="tab" id="tab-published-pack" aria-controls="published-pack" aria-selected="false">Published pack</button>{% endif %}
+</div>
+<section class="panel pack-view" id="pack-setup" data-pack-view role="tabpanel" aria-labelledby="tab-pack-setup">
     <h2>Start or reuse a pack</h2>
-    <p>These actions change only the saved draft. Review before publishing. The current draft is kept in version history before replacement.</p>
+    <p class="pack-muted">Choose a starting point. The existing saved draft is kept in version history; the published pack is never changed here.</p>
     <div class="pack-quick">
         <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><strong>Original checklist</strong><p>Start with the original six preparation tasks. Other documents stay intact.</p><button class="btn" name="action" value="restore_default">Use original checklist</button></form>
         {% if published %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><strong>Current published version</strong><p>Copy the client’s current pack back into the draft.</p><button class="btn" name="action" value="restore_published">Recall published pack</button></form>{% endif %}
         {% if reusable %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><strong>Reuse an existing pack</strong><p>Copies document choices and checklist, not booking details or client progress. Check for personal details before publishing.</p><label>Source pack <select name="reuse_source" required><option value="">Choose a pack</option>{% for ref,bid,is_published in reusable %}<option value="{{ bid }}:{{ 'published' if is_published else 'draft' }}">{{ ref }} · {{ 'Published' if is_published else 'Draft' }}</option>{% endfor %}</select></label><button class="btn" name="action" value="reuse_pack">Copy into draft</button></form>{% endif %}
     </div>
 {% if library %}
-<details open>
-    <summary>Choose items from the library</summary>
+<div class="pack-library-card">
+    <h3>Shared library</h3>
     <p>Selected items replace the corresponding contents in this booking’s draft.</p>
-    <form method="post" class="client-form">
+    <form method="post" class="pack-library-form">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <label><input type="checkbox" name="library_parts" value="insurance"> Insurance · {{ library.insurance_filename }}</label>
-        <label><input type="checkbox" name="library_parts" value="checklist"> Party checklist · {{ party_checklist_rows(library.checklist or default_checklist)|selectattr('0', 'equalto', 'task')|list|length }} tasks</label>
+        <div class="pack-choice-list"><label class="pack-choice"><input type="checkbox" name="library_parts" value="insurance"><span><strong>Insurance certificate</strong><small>{{ library.insurance_filename }}</small></span></label>
+        <label class="pack-choice"><input type="checkbox" name="library_parts" value="checklist"><span><strong>Party checklist</strong><small>{{ party_checklist_rows(library.checklist or default_checklist)|selectattr('0', 'equalto', 'task')|list|length }} tasks</small></span></label></div>
         <button class="btn" name="action" value="copy_library">Copy selected items to draft</button>
     </form>
-</details>
+</div>
 {% endif %}
 </section>
-<section class="panel" id="edit-pack">
+<section class="panel pack-view" id="edit-pack" data-pack-view role="tabpanel" aria-labelledby="tab-edit-pack">
     <h2>Edit pack</h2>
-    <p>Booking details are always included. Choose the other documents the client should receive.</p>
+    <p class="pack-muted">Select the documents and customise the party checklist. Booking details are always included.</p>
     <form method="post" enctype="multipart/form-data" class="client-form" data-workspace-draft>
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
         <input type="hidden" name="document_options" value="yes">
-        {% if source and source.insurance_filename %}<p>Insurance document: {{ source.insurance_filename }}</p>{% endif %}
+        <div class="pack-file-card"><h3>Insurance document</h3>
+        {% if source and source.insurance_filename %}<p>{{ source.insurance_filename }}</p>{% else %}<p>No insurance document attached.</p>{% endif %}
         <label>{{ 'Replace insurance document' if source and source.insurance_filename else 'Add insurance document' }}
             <input type="file" name="insurance" accept=".pdf,.jpg,.jpeg,.png,.webp">
         </label>
-        {% if source and source.insurance_filename %}<label><input type="checkbox" name="remove_insurance" value="yes"> Remove the current insurance document</label>{% endif %}
-        <div class="pack-documents"><label><input type="checkbox" name="include_dbs" value="yes" {% if not source or source.include_dbs %}checked{% endif %}> Include DBS verification instructions</label>
-        <label><input type="checkbox" name="include_checklist" value="yes" {% if source and source.include_checklist %}checked{% endif %}> Include the party checklist</label></div>
-        <details open>
-        <summary>Edit checklist content and design</summary>
+        {% if source and source.insurance_filename %}<label class="pack-choice"><input type="checkbox" name="remove_insurance" value="yes"><span>Remove the current insurance document</span></label>{% endif %}</div>
+        <div class="pack-documents"><label class="pack-choice"><input type="checkbox" name="include_dbs" value="yes" {% if not source or source.include_dbs %}checked{% endif %}><span>DBS verification instructions</span></label>
+        <label class="pack-choice"><input type="checkbox" name="include_checklist" value="yes" {% if source and source.include_checklist %}checked{% endif %}><span>Party checklist</span></label></div>
+        <details class="pack-checklist-section" open>
+        <summary>Checklist content and design</summary>
         {% include '_party_checklist_designer.html' %}
         </details>
-        <div class="nav pack-save-bar">
+        <div class="pack-save-bar">
             <button class="btn" name="action" value="save" data-workspace-action="Save draft">Save draft</button>
             <button class="btn primary" name="action" value="save_review" data-workspace-action="Save and review">Save and review</button>
         </div>
     </form>
-    {% if draft %}
-        <h3>Draft preview</h3>
-        {{ preview_files(draft_files) }}
-        <p><a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='draft') }}">Download draft ZIP</a></p>
-    {% endif %}
 </section>
-<section class="panel" id="pack-history">
+<section class="panel pack-view" id="pack-history" data-pack-view role="tabpanel" aria-labelledby="tab-pack-history">
     <h2>Version history</h2>
     <p>Previous draft and published document versions are saved automatically when replaced. Restoring creates an editable draft; it never publishes automatically. Downloads use the current booking details, not old payment or schedule data.</p>
     {% for revision in revisions %}
@@ -89,8 +91,8 @@
     </div>
     {% else %}<p>No previous versions recorded yet. The next replacement saves the existing version here.</p>{% endfor %}
 </section>
+<section id="publish-review" class="panel pack-view" data-pack-view role="tabpanel" aria-labelledby="tab-publish-review">
 {% if pack_review %}
-        <section id="publish-review" class="panel" aria-labelledby="publish-review-title">
             <h3 id="publish-review-title">Review before publishing</h3>
             <h4>What the client will receive</h4>
             {{ preview_files(review_files) }}
@@ -113,15 +115,24 @@
                 <input type="hidden" name="publish_token" value="{{ publish_token }}">
                 <button class="btn primary" name="action" value="publish">{{ 'Republish pack' if published and published.unpublished else 'Publish updated pack' if published else 'Publish to client portal' }}</button>
             </form>
-        </section>
+{% elif draft %}
+    <h2>Review saved draft</h2><p class="pack-muted">This is the last saved draft. Save your edits before reviewing.</p>
+    {{ preview_files(draft_files) }}
+    <div class="pack-toolbar"><a class="btn" href="{{ url_for('admin_booking_pack', booking_id=booking.id, preview='draft') }}">Download draft ZIP</a>
+    <a class="btn primary" href="{{ url_for('admin_booking_pack', booking_id=booking.id, review='yes') }}">Review changes before publishing</a></div>
+{% elif published and published.unpublished %}
+    <h2>Review and republish</h2><a class="btn primary" href="{{ url_for('admin_booking_pack', booking_id=booking.id, review='yes') }}">Review saved pack</a>
+{% else %}
+    <h2>Review &amp; publish</h2><p>Save a draft in Edit pack before publishing.</p>
 {% endif %}
+</section>
 {% if published %}
-<section class="panel">
+<section class="panel pack-view" id="published-pack" data-pack-view role="tabpanel" aria-labelledby="tab-published-pack">
     <h2>{{ 'Unpublished pack' if published.unpublished else 'Published pack' }}</h2>
     {% include '_admin_checklist_progress.html' %}
     {% if published.unpublished %}
     <p>This pack is hidden from the client portal. Saved checklist progress is retained.</p>
-    {% if not draft and not pack_review %}<a class="btn primary" href="{{ url_for('admin_booking_pack', booking_id=booking.id, review='yes', _anchor='publish-review') }}">Review and republish</a>{% endif %}
+    {% if not draft and not pack_review %}<a class="btn primary" href="{{ url_for('admin_booking_pack', booking_id=booking.id, review='yes') }}">Review and republish</a>{% endif %}
     {% else %}
     <p>The client can download this version from their booking. Saving a draft keeps this version available.</p>
     {% endif %}
@@ -138,4 +149,6 @@
     {% endif %}
 </section>
 {% endif %}
+</div>
+<script src="{{ url_for('static', filename='event-pack-tabs.js') }}" defer></script>
 {% endblock %}

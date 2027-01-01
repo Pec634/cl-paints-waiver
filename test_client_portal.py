@@ -243,6 +243,27 @@ class ClientPortalTest(unittest.TestCase):
         self.assertEqual(admin.get('/admin/bookings/event-packs?status=draft&q=Test').status_code, 200)
         self.assertEqual(main.app.test_client().get(editor + '?preview=revision&revision_id=' + str(revision.id)).status_code, 302)
 
+    def test_event_pack_uses_real_tabs_and_review_without_anchor(self):
+        booking = self.booking('example@example.com', status='Accepted')
+        admin = main.app.test_client()
+        with admin.session_transaction() as state:
+            state['admin_authenticated'] = True
+        path = f'/admin/bookings/{booking.id}/event-pack'
+        initial = admin.get(path)
+        self.assertEqual(initial.status_code, 200)
+        self.assertIn(b'role="tablist"', initial.data)
+        for panel in ('pack-setup','edit-pack','pack-history','publish-review'):
+            self.assertIn(f'aria-controls="{panel}"'.encode(), initial.data)
+            self.assertIn(f'id="{panel}"'.encode(), initial.data)
+            self.assertNotIn(f'href="#{panel}"'.encode(), initial.data)
+        self.assertIn(b'data-initial-tab="pack-setup"', initial.data)
+        response = admin.post(path, data=dict(action='save_review', csrf_token=self.csrf(admin),
+            include_checklist='yes', checklist='Sample task'))
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn('#', response.location)
+        self.assertIn(b'data-initial-tab="publish-review"', admin.get(response.location).data)
+        self.assertIn(b'data-initial-tab="edit-pack"', admin.get(path).data)
+
     def test_admin_clients_newest_joined_sort(self):
         older = main.ClientAccount(email='older@example.com', first_name='Zoe', last_name='Older',
                                    created_at=datetime(2025, 1, 1))

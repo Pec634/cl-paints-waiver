@@ -15,6 +15,9 @@ def define_models(db):
         email = db.Column(db.String(255), primary_key=True)
         token = db.Column(db.String(64), unique=True, nullable=False)
         unsubscribed_at = db.Column(db.DateTime)
+        withdrawal_source = db.Column(db.String(30))
+        withdrawal_channel = db.Column(db.String(30))
+        withdrawal_actor = db.Column(db.String(200))
     class MarketingCampaign(db.Model):
         id = db.Column(db.Integer, primary_key=True)
         subject = db.Column(db.String(200), nullable=False)
@@ -94,21 +97,95 @@ def register(app, db, models, Waiver, admin_required, send_email):
         if not secrets.compare_digest(csrf(), request.form.get('csrf_token', '')):
             abort(400)
 
-    def recipients():
-        # Most recent waiver determines consent; withdrawal overrides older opt-ins.
+    def normalized(email):
+        return (email or '').strip().casefold()
+
+    def consent_records(email=None):
+        # Use the same most-recent-declaration decision for the customer UI
+        # and actual campaign eligibility. Never infer consent from an account.
         latest = {}
-        for waiver in Waiver.query.order_by(Waiver.signed_date.desc(), Waiver.id.desc()).all():
-            latest.setdefault(waiver.responsible_email.strip().casefold(), waiver)
-        excluded = {p.email for p in Preference.query.filter(Preference.unsubscribed_at.isnot(None)).all()}
-        consent={email:(waiver.signed_date, bool(waiver.marketing_consent)) for email,waiver in latest.items()}
-        native_models=app.extensions.get('native_form_models')
+        waivers = Waiver.query
+        if email is not None:
+            waivers = waivers.filter(db.func.lower(db.func.trim(Waiver.responsible_email)) == normalized(email))
+        for waiver in waivers.order_by(Waiver.signed_date.desc(), Waiver.id.desc()):
+            latest.setdefault(normalized(waiver.responsible_email),
+                (waiver.signed_date, bool(waiver.marketing_consent), 'Waiver'))
+        native_models = app.extensions.get('native_form_models')
         if native_models:
-            for entry in native_models[1].query.order_by(native_models[1].created_at.desc()).all():
-                choice=json.loads(entry.answers_json).get('I would like marketing updates and news from CL Paints by email')
-                email=entry.email.strip().casefold()
-                if choice in ('Yes','No') and (email not in consent or entry.created_at>consent[email][0]):
-                    consent[email]=(entry.created_at,choice=='Yes')
-        return sorted(email for email,(_,allowed) in consent.items() if allowed and email not in excluded and '@' in email)
+            Submission = native_models[1]
+            entries = Submission.query
+            if email is not None:
+                entries = entries.filter(db.func.lower(db.func.trim(Submission.email)) == normalized(email))
+            for entry in entries.order_by(Submission.created_at.desc(), Submission.id.desc()):
+                try:
+                    choice = json.loads(entry.answers_json).get('I would like marketing updates and news from CL Paints by email')
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                address = normalized(entry.email)
+                if choice in ('Yes','No') and (address not in latest or entry.created_at > latest[address][0]):
+                    latest[address] = (entry.created_at, choice == 'Yes', 'Form submission')
+        return latest
+
+    def withdrawal(email):
+        return Preference.query.filter(
+            db.func.lower(db.func.trim(Preference.email)) == normalized(email),
+            Preference.unsubscribed_at.isnot(None)
+        ).order_by(Preference.unsubscribed_at.asc()).first()
+
+    def preference_status(email):
+        address = normalized(email)
+        declaration = consent_records(address).get(address)
+        withdrawn = withdrawal(address)
+        return dict(
+            state='withdrawn' if withdrawn else 'agreed' if declaration and declaration[1]
+                else 'declined' if declaration else 'unknown',
+            consent_date=declaration[0] if declaration else None,
+            consent_source=declaration[2] if declaration else None,
+            consent_agreed=declaration[1] if declaration else None,
+            withdrawn_at=withdrawn.unsubscribed_at if withdrawn else None,
+            withdrawal_source=withdrawn.withdrawal_source if withdrawn else None,
+            withdrawal_channel=withdrawn.withdrawal_channel if withdrawn else None,
+            withdrawal_actor=withdrawn.withdrawal_actor if withdrawn else None)
+
+    def recipients():
+        excluded = {normalized(p.email) for p in Preference.query.filter(Preference.unsubscribed_at.isnot(None))}
+        return sorted(email for email,(_,allowed,_) in consent_records().items()
+                      if allowed and email not in excluded and '@' in email)
+
+    def record_withdrawal(email, source, channel=None, actor=None, at=None):
+        """One-way suppression. Caller commits in the same transaction.
+        Do not overwrite a previously recorded client withdrawal.
+        """
+        email = normalized(email)
+        prior = withdrawal(email)
+        if prior:
+            return prior
+        item = Preference.query.filter_by(email=email).with_for_update().first()
+        if item is None:
+            try:
+                with db.session.begin_nested():
+                    item = Preference(email=email, token=secrets.token_urlsafe(32))
+                    db.session.add(item)
+                    db.session.flush()
+            except IntegrityError:
+                item = Preference.query.filter_by(email=email).with_for_update().first_or_404()
+        if item.unsubscribed_at is None:
+            item.unsubscribed_at = at or datetime.utcnow()
+            item.withdrawal_source = source
+            item.withdrawal_channel = channel
+            item.withdrawal_actor = actor
+        return item
+
+    def carry_withdrawal(old_email, new_email):
+        old = withdrawal(old_email)
+        if old:
+            record_withdrawal(new_email, old.withdrawal_source or 'previous_withdrawal',
+                              old.withdrawal_channel, old.withdrawal_actor, old.unsubscribed_at)
+
+    app.extensions['marketing_preference_status'] = preference_status
+    app.extensions['marketing_record_withdrawal'] = record_withdrawal
+    app.extensions['marketing_carry_withdrawal'] = carry_withdrawal
+    app.extensions['marketing_is_withdrawn'] = lambda email: withdrawal(email) is not None
 
     def preference(email):
         item = db.session.get(Preference, email)
@@ -128,7 +205,7 @@ def register(app, db, models, Waiver, admin_required, send_email):
         text = campaign.body
         if config['button_url']:
             text += '\n\n' + config['button_label'] + ': ' + config['button_url']
-        text += '\n\n' + config['footer'] + '\n\nUnsubscribe: ' + link
+        text += '\n\n' + config['footer'] + '\n\nUnsubscribe from marketing emails (no sign-in required): ' + link + '\nEssential booking, waiver and account emails will continue.'
         content = render_template('marketing_email.html', campaign=campaign, design=config, images=images, unsubscribe=link)
         return text, content
 
@@ -235,6 +312,9 @@ def register(app, db, models, Waiver, admin_required, send_email):
         pref = Preference.query.filter_by(token=token).first_or_404()
         if request.method == 'POST':
             # The unguessable email token authorises only withdrawal of marketing consent.
-            pref.unsubscribed_at = pref.unsubscribed_at or datetime.utcnow()
+            if pref.unsubscribed_at is None:
+                pref.unsubscribed_at = datetime.utcnow()
+                pref.withdrawal_source = 'client_unsubscribe_link'
+                pref.withdrawal_channel = 'unsubscribe link'
             db.session.commit()
         return render_template('marketing_unsubscribe.html', unsubscribed=bool(pref.unsubscribed_at))

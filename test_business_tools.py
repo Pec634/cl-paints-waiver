@@ -513,6 +513,28 @@ class BusinessToolsTest(unittest.TestCase):
         self.assertIn(calendar_link, detail.data)
         self.assertIn('no-store', detail.headers['Cache-Control'])
 
+    def test_admin_booking_separates_event_and_client_details(self):
+        self.booking.status = "Accepted"
+        main.db.session.commit()
+        page = self.admin.get(f'/admin/bookings/{self.booking.id}')
+        self.assertEqual(page.status_code, 200)
+        html = page.get_data(as_text=True)
+        event = html.split('<summary>Event details</summary>', 1)[1].split('</details>', 1)[0]
+        client = html.split('<summary>Client details</summary>', 1)[1].split('</details>', 1)[0]
+        self.assertIn('class="booking-information-grid"', html)
+        self.assertIn('class="calendar-details booking-readiness-grid"', html)
+        readiness = html.split('<summary>Event readiness</summary>', 1)[1].split('</details>', 1)[0]
+        self.assertEqual(readiness.count('class="readiness-status"'), 4)
+        self.assertIn('class="readiness-action"', readiness)
+        self.assertIn('Scheduled hours', event)
+        self.assertIn('Pricing and payment arrangements', event)
+        self.assertNotIn('Client address', event)
+        self.assertIn('Client address', client)
+        self.assertIn('Email address', client)
+        self.assertIn('Client signature', client)
+        self.assertNotIn('Scheduled hours', client)
+        self.assertIn('Event packs</a>', html)
+
     def test_bookings_and_calendar_results_order_by_event_date(self):
         expected_dates = [(2099, 1, 3), (2099, 1, 8), (2001, 1, 8), (2001, 1, 3)]
         bookings = {}

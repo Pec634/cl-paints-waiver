@@ -1,0 +1,11 @@
+{% set marketing_labels = {'agreed':'Agreed', 'declined':'Not agreed', 'unknown':'No consent recorded', 'withdrawn':'Withdrawn — marketing off'} %}
+<div class="client-marketing-status" aria-label="Marketing email preference">
+    <strong>Marketing emails</strong>
+    <span class="workspace-badge" data-tone="{{ 'success' if marketing_status.state == 'agreed' else 'info' }}">{{ marketing_labels[marketing_status.state] }}</span>
+    {% if marketing_status.withdrawn_at %}
+        <p>Withdrawn {{ marketing_status.withdrawn_at.strftime('%d %b %Y, %H:%M') }} UTC{% if marketing_status.withdrawal_channel %} · {{ marketing_status.withdrawal_channel }}{% endif %}{% if marketing_status.withdrawal_actor %} · Recorded by {{ marketing_status.withdrawal_actor }}{% endif %}.</p>
+    {% endif %}
+    {% if marketing_status.consent_date %}
+        <p>Last declaration: {{ 'Agreed' if marketing_status.consent_agreed else 'Not agreed' }} · {{ marketing_status.consent_source }} · {{ marketing_status.consent_date.strftime('%d %b %Y') }}.</p>
+    {% endif %}
+</div>

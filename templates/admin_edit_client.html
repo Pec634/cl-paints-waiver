@@ -18,4 +18,23 @@
 <div class="client-action-row" data-admin-sticky-save><button class="btn primary" type="submit">Save client details</button><a class="btn" href="{{ url_for('admin_client_profile',client_id=account.id) }}">Cancel</a></div>
 </form>
 </section>
+<section class="panel" id="client-marketing-preference" aria-labelledby="marketing-preference-heading">
+<h2 id="marketing-preference-heading">Marketing preferences</h2>
+{% include '_client_marketing_status.html' %}
+<p>Only turn marketing off here when the client explicitly asks. Their original declaration is retained, and essential booking and account emails continue. Staff cannot turn marketing back on.</p>
+{% if marketing_status.state != 'withdrawn' %}
+<form method="post" class="client-form">
+    <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
+    <input type="hidden" name="action" value="withdraw_marketing">
+    <label>How did the client request withdrawal?
+        <select name="withdrawal_channel" required>
+            <option value="">Select how the client asked</option>
+            {% for channel in ['Email','Phone','In person','Other explicit request'] %}<option>{{ channel }}</option>{% endfor %}
+        </select>
+    </label>
+    <label class="portal-control-check"><input type="checkbox" name="client_requested_withdrawal" value="yes" required> The client has directly and explicitly asked CL Paints to stop marketing emails.</label>
+    <button class="btn" type="submit">Turn off marketing emails</button>
+</form>
+{% else %}<p><strong>Marketing is off.</strong> No staff opt-in is available.</p>{% endif %}
+</section>
 {% endblock %}

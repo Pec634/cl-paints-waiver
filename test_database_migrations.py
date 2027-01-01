@@ -43,6 +43,9 @@ class DatabaseMigrationTest(unittest.TestCase):
                 # losing saved mode, announcement, prices or closing timing.
                 connection.execute("DELETE FROM portal_schema_revision WHERE revision='0020_event_display_starting_soon'")
                 connection.execute('ALTER TABLE event_display_settings DROP COLUMN starting_soon_minutes')
+                connection.execute("DELETE FROM portal_schema_revision WHERE revision='0030_marketing_withdrawal_audit'")
+                for field in ('withdrawal_source','withdrawal_channel','withdrawal_actor'):
+                    connection.execute(f'ALTER TABLE marketing_preference DROP COLUMN {field}')
                 connection.execute("DELETE FROM portal_schema_revision WHERE revision='0029_event_pack_versions'")
                 connection.execute('DROP TABLE booking_pack_revision')
                 connection.execute("DELETE FROM portal_schema_revision WHERE revision='0027_staff_return_to_work'")
@@ -81,6 +84,7 @@ class DatabaseMigrationTest(unittest.TestCase):
             self.assertIn('0026_event_waiver_mode',pending_models.stderr)
             self.assertIn('0027_staff_return_to_work',pending_models.stderr)
             self.assertIn('0029_event_pack_versions',pending_models.stderr)
+            self.assertIn('0030_marketing_withdrawal_audit',pending_models.stderr)
             model_upgrade = command('db-upgrade')
             self.assertEqual(model_upgrade.returncode, 0, model_upgrade.stderr)
             self.assertIn('0015_participant_photos', model_upgrade.stdout)
@@ -94,6 +98,7 @@ class DatabaseMigrationTest(unittest.TestCase):
             self.assertIn('0026_event_waiver_mode',model_upgrade.stdout)
             self.assertIn('0027_staff_return_to_work',model_upgrade.stdout)
             self.assertIn('0029_event_pack_versions',model_upgrade.stdout)
+            self.assertIn('0030_marketing_withdrawal_audit',model_upgrade.stdout)
             with closing(sqlite3.connect(database)) as connection:
                 self.assertEqual(connection.execute('SELECT COUNT(*) FROM staff_return_policy').fetchone()[0], 0)
                 self.assertEqual(connection.execute('SELECT COUNT(*) FROM staff_return_record').fetchone()[0], 0)
