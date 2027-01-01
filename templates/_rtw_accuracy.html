@@ -1,0 +1,3 @@
+<p class="rtw-small">Submitted on behalf of staff by {{ row.submitted_by_owner }} on {{ row.created_at.strftime('%d/%m/%Y %H:%M UTC') }}.</p>
+{% if row.accuracy_state=='confirmed' %}<span class="rtw-badge green">Information confirmed by staff</span>{% elif row.accuracy_state=='correction' %}<span class="rtw-badge red">Corrections requested</span>{% else %}<span class="rtw-badge amber">Awaiting staff accuracy confirmation</span>{% endif %}
+{% if row.accuracy_responded_at %}<p class="rtw-small">Staff response on {{ row.accuracy_responded_at.strftime('%d/%m/%Y %H:%M UTC') }}.{% if row.accuracy_comment %} <strong>Comment:</strong> {{ row.accuracy_comment }}{% endif %}</p>{% endif %}

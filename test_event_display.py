@@ -35,6 +35,15 @@ class EventDisplayTest(unittest.TestCase):
         self.assertEqual(self.anon.get(self.url+'x/status').status_code,404)
         self.assertNotIn('mode',response.json)
         self.event.status='Archived';main.db.session.commit();self.assertEqual(self.anon.get(self.url+'/status').status_code,404)
+    def test_age_policy_stays_visible_in_all_layouts_with_options_hidden(self):
+        for layout in ('balanced','qr_focus','event_focus'):
+            self.post(action='preferences',advanced_display='1',layout=layout,
+                      starting_soon_minutes='15',closing_soon_minutes='15')
+            page=self.anon.get(self.url)
+            self.assertEqual(page.status_code,200)
+            self.assertIn(b'id="display-age-policy"><strong>Face painting for ages 3 and over</strong>',page.data)
+            self.assertIn(b'id="prices" aria-label="Face painting prices" hidden',page.data)
+
     def test_status_timing_and_overrides(self):
         day=self.event.event_date;timing=timing_payload(day,time(12),time(15))
         def state(h,m,**options):return display_payload(self.event,timing,[],datetime.combine(day,time(h,m),UK).astimezone(timezone.utc),options)['status']

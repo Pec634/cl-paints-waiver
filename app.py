@@ -23,7 +23,7 @@ from cloudinary.exceptions import Error as CloudinaryError
 from dotenv import load_dotenv
 from email_validator import EmailNotValidError, validate_email
 from business_settings import DEFAULTS as DEFAULT_BUSINESS_SETTINGS
-from waiver_eligibility import UK_ZONE, expiry_window, signed_waiver_status, uk_today
+from waiver_eligibility import UK_ZONE, expiry_window, signed_waiver_status, uk_today, paint_age_warning, parse_waiver_age
 from waiver_search import find_waivers, search_query
 
 load_dotenv()
@@ -36,7 +36,7 @@ ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "")
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")
 
-TERMS_VERSION = "2026-09-10"
+TERMS_VERSION = "2027-01-01"
 TERMS_TEMPLATE_PATH = Path(__file__).parent / "templates" / "terms_and_liability.html"
 resend.api_key = RESEND_API_KEY
 
@@ -209,6 +209,15 @@ class Participant(db.Model):
     allergy_status = db.Column(db.String(3), nullable=True)
     allergy_details = db.Column(db.String(250), nullable=True)
     allergy_consent_version = db.Column(db.String(30), nullable=True)
+
+    @property
+    def paint_age_warning(self):
+        warning = paint_age_warning(self.age)
+        if warning:
+            return warning
+        if any(record.used_at for record in self.renewal_records):
+            return 'Renewed — use the newer signed waiver.'
+        return ''
 
     @property
     def paint_ingredient_review(self):
@@ -564,6 +573,8 @@ from booking_preparation_pack import define_model as define_booking_pack_model
 from booking_preparation_pack import define_library_model as define_booking_pack_library_model
 BookingPreparationPack = define_booking_pack_model(db)
 BookingPackLibrary = define_booking_pack_library_model(db)
+from booking_preparation_pack import define_revision_model as define_booking_pack_revision_model
+BookingPackRevision = define_booking_pack_revision_model(db)
 from booking_cashup import define_model as define_cashup_model
 BookingCashup = define_cashup_model(db)
 from cashup_invoice_payments import define_allocation_model
@@ -601,6 +612,8 @@ from record_imports import define_models as define_record_import_models
 record_import_models = define_record_import_models(db)
 from legacy_waivers import define_model as define_legacy_waiver_model
 LegacyWaiver = define_legacy_waiver_model(db)
+from waiver_renewals import define_model as define_waiver_renewal_model
+WaiverRenewal = define_waiver_renewal_model(db, loyalty_models[3])
 from phone_push import define_models as define_phone_push_models
 phone_push_models = define_phone_push_models(db)
 from admin_client_profiles import define_model as define_admin_client_note
@@ -646,6 +659,8 @@ from pos_finances import define_refund_model
 PosRefund = define_refund_model(db)
 from pos_staff import define_models as define_pos_staff_models
 pos_staff_models = define_pos_staff_models(db)
+from staff_return_to_work import define_models as define_return_to_work_models
+return_to_work_models = define_return_to_work_models(db)
 from portal_passkeys import define_models as define_passkey_models
 from portal_passkeys import passkey_signin_confirmation, remember_passkey_return
 PortalPasskey, PasskeyChallenge = define_passkey_models(db)
@@ -824,10 +839,17 @@ def admin_dashboard():
                     due=fee['deadline'],link=url_for('admin_booking_detail',booking_id=booking.id,_anchor='pitch-fee-tracker'),priority=1))
     actions.extend(pitch_actions)
     actions.extend(sorted(overdue_pitch_actions,key=lambda item:item['due'])[:15])
+    staff_return_summary = app.extensions['staff_return_dashboard']()
+    if staff_return_summary and (staff_return_summary['off'] or staff_return_summary['restricted']):
+        actions.insert(0, dict(label='Staff absence / return-to-work review',
+            detail=f"{staff_return_summary['off']} not cleared · {staff_return_summary['restricted']} restricted",
+            due=today, link=url_for('staff_return_to_work', _anchor='current-staff-records'),
+            priority=0 if staff_return_summary['off'] else 1))
+    staff_return_action_count = int(bool(staff_return_summary and (staff_return_summary['off'] or staff_return_summary['restricted'])))
     reward_count = fetch_one("SELECT COUNT(*) AS total FROM referrals WHERE status = 'earned'")["total"]
     return render_template(
         "admin_dashboard.html", today=today, outstanding_balance=outstanding_balance,
-        dashboard_actions=actions, document_reviews=document_reviews, missing_pitch_count=missing_pitch_count,
+        dashboard_actions=actions, staff_return_summary=staff_return_summary, document_reviews=document_reviews, missing_pitch_count=missing_pitch_count,
         review_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
         till_float=app.extensions['till_float_view'](),
         event_float=app.extensions['event_float_view'](
@@ -835,7 +857,7 @@ def admin_dashboard():
         saved_booking_draft_count=app.extensions['booking_drafts'].active().count(),
         overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
         dashboard_action_total=(pending_query.count() + expiring_query.count() + web_enquiries.count()
-                                + portal_enquiries.count() + orders.count() + bool(email_action_count) + bool(unresolved) + len(staff_actions) + len(document_actions) + missing_pitch_count + len(overdue_pitch_actions)),
+                                + portal_enquiries.count() + orders.count() + bool(email_action_count) + bool(unresolved) + len(staff_actions) + len(document_actions) + missing_pitch_count + len(overdue_pitch_actions) + staff_return_action_count),
         pending_count=pending_query.count(),
         awaiting_payment_count=Booking.query.filter_by(status="Awaiting Payment").count(),
         client_signup_count=ClientAccount.query.count(),
@@ -1412,7 +1434,7 @@ def create_waiver(event_id=None):
     return save_waiver(request.get_json(), current_event, account=account)
 
 
-def save_waiver(data, current_event, *, account=None, till_reference=None, social_waiver=False):
+def save_waiver(data, current_event, *, account=None, till_reference=None, social_waiver=False, renewal=None):
     if not isinstance(data, dict) or not data:
         return jsonify({
             "success": False,
@@ -1466,11 +1488,9 @@ def save_waiver(data, current_event, *, account=None, till_reference=None, socia
         if not all(isinstance(name, str) and 1 <= len(name.strip()) <= 100 for name in (first_name, last_name)):
             return jsonify(success=False, error='Each participant must have a first and last name of up to 100 characters each.'), 400
         try:
-            age = int(person.get('age'))
-        except (TypeError, ValueError, OverflowError):
-            return jsonify(success=False, error='Each participant must have a valid age.'), 400
-        if not 2 <= age <= 120:
-            return jsonify(success=False, error='Participant age must be between 2 and 120.'), 400
+            age = parse_waiver_age(person.get('age'))
+        except (TypeError, ValueError, OverflowError) as error:
+            return jsonify(success=False, error=f'Participant {len(people)+1}: {error}'), 400
         gender = person.get('gender')
         if gender not in ('Male', 'Female', 'Gender Neutral'):
             return jsonify(success=False, error='Invalid participant gender.'), 400
@@ -1487,6 +1507,9 @@ def save_waiver(data, current_event, *, account=None, till_reference=None, socia
                            allergy_status=allergy if disclosed else None,
                            allergy_details=details.strip() if allergy == 'yes' else None,
                            allergy_consent_version='2026-12-24-v2' if disclosed else None))
+
+    if renewal and not renewal.accepts(adult, people):
+        return jsonify(success=False,error='The responsible email and participant name must match the original waiver. Contact CL Paints if your details have changed.'),400
 
     acknowledgements = ('liability_acknowledged', 'responsible_authority', 'responsible_accuracy')
     if any(data.get(key) is not True for key in acknowledgements):
@@ -1534,6 +1557,16 @@ def save_waiver(data, current_event, *, account=None, till_reference=None, socia
         )
         waiver.participants = [Participant(**person) for person in people]
         db.session.add(waiver)
+        if renewal:
+            from waiver_renewals import utcnow
+            db.session.flush()
+            used=utcnow()
+            claimed=WaiverRenewal.query.filter_by(id=renewal.id).filter(
+                WaiverRenewal.used_at.is_(None),WaiverRenewal.revoked_at.is_(None),
+                WaiverRenewal.expires_at > used).update({'used_at':used,'renewed_waiver_id':waiver.id},synchronize_session=False)
+            if claimed != 1:
+                db.session.rollback()
+                return jsonify(success=False,error='This renewal link has already been used or expired.'),409
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
@@ -3349,6 +3382,9 @@ def delete_waiver(waiver_id):
 
     _, balance_model, visit_model, custodian_model, transfer_model = loyalty_models
     member_ids = [person.id for person in waiver.participants]
+    if WaiverRenewal.query.filter(db.or_(WaiverRenewal.source_participant_id.in_(member_ids),
+            WaiverRenewal.renewed_waiver_id == waiver.id)).first():
+        return jsonify(error='This waiver is linked to a renewal. Archive it instead to preserve the consent history.'),409
     protected = (balance_model.query.filter(balance_model.participant_id.in_(member_ids)).first()
         or visit_model.query.filter(visit_model.participant_id.in_(member_ids)).first()
         or custodian_model.query.filter(db.or_(custodian_model.participant_id.in_(member_ids), custodian_model.waiver_id == waiver.id)).first()
@@ -3812,7 +3848,7 @@ register_sumup_invoices(app, db, BookingInvoice, Booking, admin_required, get_cu
 from invoice_documents import register as register_invoice_documents
 register_invoice_documents(app, db, InvoiceDocument, BookingInvoice, Booking, ClientAccount, admin_required, get_current_client)
 from booking_preparation_pack import register as register_booking_pack
-register_booking_pack(app, db, BookingPreparationPack, BookingPackLibrary, Booking, admin_required, get_current_client)
+register_booking_pack(app, db, BookingPreparationPack, BookingPackLibrary, BookingPackRevision, Booking, admin_required, get_current_client)
 from sumup_checkout import register as register_sumup_checkout
 register_sumup_checkout(app, db, SumupCheckout, Booking, tool_models[1], get_current_client, admin_required, get_business_settings)
 from pos import register as register_pos
@@ -3826,6 +3862,8 @@ app.extensions['pos_access'] = pos_access
 from booking_extensions import BookingExtensions
 app.extensions['booking_extensions'] = BookingExtensions(app, db, Booking, PosSale, get_business_settings, get_current_client)
 pos_access.register()
+from staff_return_to_work import register as register_return_to_work
+register_return_to_work(app, db, return_to_work_models, pos_access, admin_required)
 from portal_passkeys import register as register_passkeys
 register_passkeys(app, db, PortalPasskey, PasskeyChallenge, ClientAccount, ClientLoginEvent, pos_staff_models[0], get_current_client)
 register_pos(app, db, PosSale, Waiver, Participant, pos_access.required, PosProduct, send_client_email, pos_loyalty,
@@ -3990,6 +4028,8 @@ register_portal_experience(app, db, PortalRead, Booking, ClientAccount, Waiver, 
     notification_models[0], notification_models[1], tool_models[1], native_form_models[0], native_form_models[1],
     booking_lifecycle_models, get_current_client, admin_required, ClientEnquiry, tool_models[3], BookingInvoice,
     InvoiceDocument, tool_models[6], (Participant, loyalty_models[3], LegacyWaiver))
+from waiver_renewals import register as register_waiver_renewals
+register_waiver_renewals(app, db, WaiverRenewal, Participant, LegacyWaiver, loyalty_models[3], loyalty_models[1], admin_required, save_waiver, get_business_settings)
 from record_imports import register as register_record_imports
 register_record_imports(app, db, record_import_models, ClientAccount, Booking, LegacyWaiver, admin_required)
 
@@ -4305,6 +4345,9 @@ register_migrations(app, db, (
     ('0024_pitch_fee_deadlines', lambda: PitchFeeDeadline.__table__.create(db.engine, checkfirst=True)),
     ('0025_pitch_fee_corrections', lambda: PitchFeeCorrection.__table__.create(db.engine, checkfirst=True)),
     ('0026_event_waiver_mode', migrate_event_waiver_mode),
+    ('0027_staff_return_to_work', lambda: [model.__table__.create(db.engine, checkfirst=True) for model in return_to_work_models]),
+    ('0028_waiver_renewals', lambda: WaiverRenewal.__table__.create(db.engine, checkfirst=True)),
+    ('0029_event_pack_versions', lambda: BookingPackRevision.__table__.create(db.engine, checkfirst=True)),
 ))
 
 

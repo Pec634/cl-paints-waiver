@@ -35,3 +35,5 @@ body[data-status="Starting Soon"]{--status:#975b09;--status-tint:#fff2cc}
 .qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])) .qr-card p{font-size:clamp(11px,1.1vw,15px);line-height:1.3}
 .qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])) .eyebrow{font-size:clamp(9px,1vw,13px)}
 @media(max-width:350px){.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])){grid-template-columns:1fr}.qr-area:has(#designs-qr:not([hidden])):has(:is(#event-qr,#social-qr):not([hidden])) .qr-card img{width:min(70vw,230px)}}
+
+.display-age-policy{border:2px solid #a72c58;background:#fce5ed;color:#791639;border-radius:14px;padding:clamp(8px,1.3vh,15px);font-size:clamp(16px,2.7vh,28px);font-weight:850;line-height:1.2;text-align:center}

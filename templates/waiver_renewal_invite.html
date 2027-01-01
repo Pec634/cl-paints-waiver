@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}Renew waiver | CL Paints{% endblock %}
+{% block body %}
+<div class="admin"><main id="portal-main" class="pos-main" style="max-width:800px;margin:auto;padding:20px">
+<a class="btn" href="{{ back_url }}">← Back to waiver</a>
+<section class="panel"><h1>Renew waiver</h1>
+<p><strong>{{ source_name }}</strong> · {{ reference }}</p>
+<p class="paint-age-flag" role="alert">Keep the original signed waiver. Face painting is for ages 3 and over; the responsible adult must confirm current age, allergies and the latest terms.</p>
+{% if loyalty_points %}<p><strong>Existing loyalty: {{ loyalty_points }} points.</strong> Points and visits remain on the original record; review the linked history before awarding or redeeming rewards.</p>{% endif %}
+{% if complete %}
+<p><strong>Renewal completed.</strong> Open the newer signed waiver to check the current details.</p>
+<a class="btn primary" href="{{ url_for('pos_waiver_detail' if session.get('pos_staff_id') and staff_can('pos_waiver_detail') else 'admin_waiver_detail',waiver_id=complete.renewed_waiver_id) }}">View renewed waiver</a>
+{% elif not recipient %}
+<p>The original responsible adult email is missing, invalid or no longer current. Verify the responsible adult and obtain a new waiver directly.</p>
+{% elif not link %}
+<p>Prepare a one-time link valid for 30 days. It will not send an email automatically. A new link replaces any previous unused invitation.</p>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="btn primary">Generate renewal link</button></form>
+{% else %}
+<h2>Renewal link ready</h2><p>Use this link with the responsible adult, or open the email draft to review and send. It is confidential and can be used once.</p>
+<label>Secure renewal link<input id="renewal-link" type="url" value="{{ link }}" readonly style="width:100%;box-sizing:border-box"></label>
+<div class="client-action-row"><a class="btn primary" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open renewal form</a><button class="btn" type="button" id="renewal-copy">Copy link</button><a class="btn" href="{{ mailto }}">Open email draft</a></div>
+<p id="renewal-copy-status" role="status"></p>
+<details><summary>Review email before sending</summary><p>To: {{ recipient }}<br>Subject: {{ subject }}</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ body }}</pre></details>
+<script src="{{ url_for('static',filename='waiver-renewal.js') }}" defer></script>
+{% endif %}
+</section></main></div>
+{% endblock %}

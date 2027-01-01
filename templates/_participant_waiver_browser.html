@@ -21,7 +21,7 @@
                     <td data-label="Waiver reference">{{ waiver.waiver_reference }}</td>
                     <td data-label="Signed">{{ waiver.signed_date.strftime('%d/%m/%Y') }}</td>
                     <td data-label="Status">{{ waiver.current_status }}</td>
-                    <td data-label="Actions"><div class="participant-actions">{{ photo_button(participant, true) }} {{ waiver_actions(waiver, true) }}</div></td>
+                    <td data-label="Actions"><div class="participant-actions">{{ photo_button(participant, true) }} {{ waiver_actions(waiver, true) }} <a class="btn small" href="{{ url_for('waiver_renewal_invite',kind='participant',source_id=participant.id) }}">Renew waiver</a></div></td>
                 </tr>
             {% endfor %}</tbody>
         </table>

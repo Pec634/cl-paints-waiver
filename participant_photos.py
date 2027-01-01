@@ -12,6 +12,9 @@ from sqlalchemy.orm import defer
 
 PHOTO_UPLOAD_LIMIT_MB = 15
 PHOTO_UPLOAD_LIMIT_BYTES = PHOTO_UPLOAD_LIMIT_MB * 1_000_000
+PHOTO_DECODE_PIXEL_LIMIT = 25_000_000
+PHOTO_JPEG_SOURCE_PIXEL_LIMIT = 64_000_000
+PHOTO_STORAGE_SIZE = (1600, 1600)
 PHOTO_INPUT_TYPES = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif'
 PHOTO_INPUT_FORMATS = 'JPG, PNG, WebP or HEIC/HEIF'
 
@@ -149,10 +152,19 @@ def register(app, db, Photo, Participant, Account, Custodian, current_client, ad
                     with Image.open(BytesIO(raw)) as source:
                         if source.format not in ('JPEG', 'MPO', 'PNG', 'WEBP', 'HEIF'):
                             raise ValueError(f'Choose a {PHOTO_INPUT_FORMATS} photograph.')
-                        if source.width * source.height > 25_000_000:
-                            raise ValueError('Choose a photograph with no more than 25 megapixels.')
+                        pixels = source.width * source.height
+                        if pixels > PHOTO_DECODE_PIXEL_LIMIT:
+                            # JPEG's reduced-resolution decoder avoids allocating a
+                            # 48/50 MP full-size frame on the web worker. Other
+                            # formats still require a bounded decode; the browser
+                            # resizes large readable originals before upload.
+                            if source.format not in ('JPEG', 'MPO') or pixels > PHOTO_JPEG_SOURCE_PIXEL_LIMIT:
+                                raise ValueError('This photo is too large to decode safely. Use Add image to resize it automatically, or choose a smaller JPG photograph.')
+                            source.draft('RGB', PHOTO_STORAGE_SIZE)
+                            if source.width * source.height > PHOTO_DECODE_PIXEL_LIMIT:
+                                raise ValueError('This photo could not be reduced safely. Choose a smaller JPG photograph.')
                         image = ImageOps.exif_transpose(source)
-                        image.thumbnail((1600, 1600))
+                        image.thumbnail(PHOTO_STORAGE_SIZE)
                         # Copy pixels into a fresh image so camera/location metadata is removed.
                         clean = Image.new('RGB', image.size, 'white')
                         if image.mode in ('RGBA', 'LA') or 'transparency' in image.info:

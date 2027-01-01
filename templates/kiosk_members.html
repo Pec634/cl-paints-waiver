@@ -1,12 +1,12 @@
-{% extends 'base.html' %}{% block body %}
+{% from '_allergy_flag.html' import age_flag %}{% extends 'base.html' %}{% block body %}
 <main id="portal-main" tabindex="-1" class="kiosk-customer panel">
-  <h1>Who is being painted?</h1><p>These members have a current waiver. Select only the people being painted, then show the next screen to staff.</p>
+  <h1>Who is being painted?</h1><p>These members have a current waiver. Face painting is for ages 3 and over. Select only the people being painted, then show the next screen to staff.</p>
   {% for category, message in get_flashed_messages(with_categories=true) %}<p role="status">{{ message }}</p>{% endfor %}
   <form class="client-form" method="post" action="{{ url_for('kiosk_confirm_members') }}"><input type="hidden" name="csrf_token" value="{{ item.csrf }}">
-    {% for row in rows %}<fieldset class="kiosk-choice"><legend>Waiver {{ row.reference }}</legend>
-      {% for person in row.members %}<label class="client-remember-choice"><input type="checkbox" name="member_id" value="{{ person.id }}"><span>{{ person.first_name }} {{ person.last_name }}</span></label>{% endfor %}
+    {% set choices = namespace(count=0) %}{% for row in rows %}<fieldset class="kiosk-choice"><legend>Waiver {{ row.reference }}</legend>
+      {% for person in row.members %}{% if not person.paint_age_warning %}{% set choices.count = choices.count + 1 %}{% endif %}<label class="client-remember-choice"><input type="checkbox" name="member_id" value="{{ person.id }}" {% if person.paint_age_warning %}disabled{% endif %}><span>{{ person.first_name }} {{ person.last_name }}</span></label>{{ age_flag(person) }}{% endfor %}
     </fieldset>{% endfor %}
-    <button class="btn primary" {% if not rows %}disabled{% endif %}>Confirm selected members</button>
+    <button class="btn primary" {% if not choices.count %}disabled{% endif %}>Confirm selected members</button>
   </form>
   <p>This check does not award loyalty points. Use the event loyalty QR on your own device for points.</p>
   <form id="kioskStartOver" method="post" action="{{ url_for('kiosk_start_over') }}"><input type="hidden" name="csrf_token" value="{{ item.csrf }}"><button class="btn">Start over / next customer</button></form>

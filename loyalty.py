@@ -8,7 +8,7 @@ from io import BytesIO
 from client_email_change import waiver_owner_filter
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for, send_file
 from sqlalchemy.exc import IntegrityError
-from waiver_eligibility import uk_today as today, valid_signed_waiver
+from waiver_eligibility import uk_today as today, valid_signed_waiver, paint_age_eligible
 
 
 def define_models(db):
@@ -132,7 +132,7 @@ def register_loyalty(app, db, models, Account, Waiver, Participant, Event, Booki
             balance = db.session.get(Balance, person.id)
             visit = Visit.query.filter_by(participant_id=person.id, event_id=event.id).first() if event else None
             correction = db.session.get(app.extensions['loyalty_correction_model'], visit.id) if visit else None
-            rows.append(dict(person=person, waiver=waiver, valid=valid_waiver(waiver), points=balance.points if balance else 0,
+            rows.append(dict(person=person, waiver=waiver, valid=valid_waiver(waiver) and paint_age_eligible(person), points=balance.points if balance else 0,
                 visit=visit, corrected=bool(correction)))
         return render_template('admin_check_in.html', events=events, event=event, query=query, rows=rows,
             event_open=open_event(event) if event else False)
@@ -178,7 +178,7 @@ def register_loyalty(app, db, models, Account, Waiver, Participant, Event, Booki
         event = db.session.get(Event, record.event_id) if record else None
         if not open_event(event):
             abort(410, 'This loyalty code is unavailable. Scan the code at an open public event on its event date.')
-        people = [p for p in members(account) if valid_waiver(current_waiver(p))]
+        people = [p for p in members(account) if valid_waiver(current_waiver(p)) and paint_age_eligible(p)]
         if request.method == 'POST':
             check()
             ids = set(request.form.getlist('member_id', type=int))

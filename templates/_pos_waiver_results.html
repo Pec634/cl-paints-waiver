@@ -3,6 +3,8 @@
         <article class="pos-waiver" data-consent-status="{{ status }}"><strong class="pos-waiver-name">{% if name_matches(waiver.responsible_first_name, waiver.responsible_last_name) %}<mark>{{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}</mark><small> — Account holder match</small>{% else %}{{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}{% endif %}</strong>
           <p class="pos-waiver-identifiers"><span class="pos-waiver-email">Email: {{ waiver.responsible_email }}</span><span class="pos-waiver-ref">Reference: {{ waiver.waiver_reference }}</span></p>
           <p><b>{{ status }}</b> · Expires {{ waiver.expiry_date.strftime('%d/%m/%Y') }}</p>
+          {% set renewal_people = waiver_people[waiver.id]|selectattr('paint_age_warning')|list %}
+          {% if renewal_people %}<div class="allergy-alert-box" role="alert"><strong>⚠ Waiver renewal required before face painting</strong><p>One or more participants on this waiver are not eligible for painting with the recorded consent. Check the red warning beside their name and choose Renew waiver. Other eligible participants may still be served.</p></div>{% endif %}
           {% set allergic_people = waiver_people[waiver.id]|selectattr('allergy_status','defined')|selectattr('allergy_status','equalto','yes')|list %}
           {% if allergic_people %}
           <div class="allergy-alert-box" role="status"><strong>⚠ Allergies declared — check before painting</strong>
@@ -16,10 +18,12 @@
               {% for person in waiver_people[waiver.id] %}
               {% set full_name = person.first_name ~ ' ' ~ person.last_name %}
               <li>
-                {% if can_link %}<label><input type="checkbox" class="pos-paint-person" value="{{ person.id }}" data-person-name="{{ full_name }}">{% endif %}
+                {% if can_link %}<label><input type="checkbox" class="pos-paint-person" {% if person.paint_age_warning %}disabled{% endif %} value="{{ person.id }}" data-person-name="{{ full_name }}">{% endif %}
                 <span>{% if name_matches(person.first_name, person.last_name) %}<mark>{{ full_name }}</mark> <small>Participant match</small>{% else %}{{ full_name }}{% endif %}</span>
                 {% if can_link %}</label>{% endif %}
                 {{ allergy_flag(person, show_ingredient=false) }}
+                {% if person.paint_age_warning or status not in ('Valid', 'Expiring Soon') or status == 'Expiring Soon' %}
+                <a class="btn small" href="{{ url_for('waiver_renewal_invite',kind='participant',source_id=person.id) }}" target="_blank" rel="noopener">Renew waiver</a>{% endif %}
               </li>
               {% endfor %}
             </ul>
@@ -29,7 +33,7 @@
           <p>{{ waiver.event_name }}</p>
           <a href="{{ url_for('pos_waiver_detail' if session.get('pos_staff_id') else 'admin_waiver_detail', waiver_id=waiver.id) }}">View waiver</a>
           <a href="{{ url_for('pos_home', history_waiver=waiver.id, _anchor='pos-history') }}">Sale history</a>
-          {% if can_link %}<label>Participant (optional)<select class="pos-participant"><option value="">Whole waiver / account</option>{% for person in waiver_people[waiver.id] %}<option value="{{ person.id }}" data-points="{{ loyalty_balances.get(person.id, 0) }}" {% if waiver_people[waiver.id]|length == 1 %}selected{% endif %}>{{ person.first_name }} {{ person.last_name }}</option>{% endfor %}</select></label><button type="button" data-waiver-id="{{ waiver.id }}" data-waiver-email="{{ waiver.responsible_email }}" data-waiver-label="{{ waiver.waiver_reference }} — {{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}">Link to sale</button>{% endif %}
+          {% if can_link %}<label>Participant (optional)<select class="pos-participant"><option value="">Whole waiver / account</option>{% for person in waiver_people[waiver.id] %}<option value="{{ person.id }}" data-age-eligible="{{ 'false' if person.paint_age_warning else 'true' }}" data-points="{{ 0 if person.paint_age_warning else loyalty_balances.get(person.id, 0) }}" {% if waiver_people[waiver.id]|length == 1 and not person.paint_age_warning %}selected{% endif %}>{{ person.first_name }} {{ person.last_name }}{% if person.paint_age_warning %} (not eligible for face painting){% endif %}</option>{% endfor %}</select></label><button type="button" data-waiver-id="{{ waiver.id }}" data-waiver-email="{{ waiver.responsible_email }}" data-waiver-label="{{ waiver.waiver_reference }} — {{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}">Link to sale</button>{% endif %}
           {% if pos_giveaway_available %}<a class="btn pos-giveaway-link" data-pos-giveaway href="{{ url_for('pos_waiver_giveaway', waiver_id=waiver.id) }}" aria-label="Enter giveaway for {{ waiver.responsible_first_name }} {{ waiver.responsible_last_name }}">Enter giveaway</a>{% endif %}
         </article>
       {% else %}{% if recent %}<p role="status">No matching waivers completed in the last 24 hours. Choose “Search all waivers” to include older records.</p>{% elif q %}<p role="status">No matching waivers across all completion dates. Try a participant’s name, the account email or waiver reference.</p>{% else %}<p>Start typing a name, email or waiver reference.</p>{% endif %}{% endfor %}

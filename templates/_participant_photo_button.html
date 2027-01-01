@@ -22,7 +22,8 @@
       <input type="hidden" name="action" value="upload">
       <div class="client-action-row"><button type="button" class="btn" data-photo-camera>Take photo</button><button type="button" class="btn" data-photo-device>Choose from device</button></div>
       <input type="file" accept="image/*" capture="environment" data-photo-camera-input hidden>
-      <label>Photo ({{ participant_photo_input_formats }}, up to {{ participant_photo_upload_limit_mb }} MB)<input type="file" name="image" accept="{{ participant_photo_input_types }}" data-photo-input data-photo-limit-mb="{{ participant_photo_upload_limit_mb }}" required></label>
+      <label>Photo ({{ participant_photo_input_formats }}, larger images resized automatically)<input type="file" name="image" accept="{{ participant_photo_input_types }}" data-photo-input data-photo-limit-mb="{{ participant_photo_upload_limit_mb }}" required></label>
+      <p class="muted">Large readable camera photos are resized on your device before upload. The original stays on your device.</p>
       <p><a class="client-text-link" href="{{ url_for(endpoint, participant_id=person.id, upload=1) }}">Use the standard upload form</a></p>
       <img data-photo-preview class="participant-photo-preview" alt="Selected photograph preview" hidden>
       <p data-photo-status role="status" aria-live="polite"></p>

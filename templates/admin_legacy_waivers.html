@@ -4,7 +4,7 @@
 <header class="admin-clients-heading">
     <div>
         <h1>Legacy waivers</h1>
-        <p>Historical records from previous waiver forms, kept for reference.</p>
+        <p>Historical records from previous waiver forms, kept for reference.</p><p class="paint-age-flag">Face painting for ages 3 and over. Age is not verified by these imported records; obtain a new, accurate waiver before painting.</p>
     </div>
     {% if not staff_portal or staff_can('admin_record_imports') %}
     <a class="btn" href="{{ url_for('admin_record_imports', kind='waivers') }}">Import legacy waivers</a>
@@ -29,6 +29,7 @@
         <strong>{{ values.get('responsible_name') or name or values.get('source_reference') or 'Name not recorded' }}</strong>
         {% if values.get('event_name') %}<span>{{ values['event_name'] }}</span>{% endif %}
         {% if values.get('signed_date') %}<span>Signed {{ values['signed_date'] }}</span>{% endif %}
+        <a class="btn small" href="{{ url_for('waiver_renewal_invite',kind='legacy',source_id=record.id) }}">Renew waiver</a>
         <details{% if selected_record == record.id %} open{% endif %}>
             <summary>View record</summary>
             <dl class="client-detail">

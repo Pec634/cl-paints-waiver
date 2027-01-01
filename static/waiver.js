@@ -118,6 +118,23 @@
         };
     }
 
+    function ageWarning(age) {
+        if (age.value.trim() === '' || !Number.isInteger(age.valueAsNumber) || age.valueAsNumber < 0) return '';
+        if (age.valueAsNumber < 2) return 'UNDER 2 — not eligible for face painting. Minimum age is 3.';
+        if (age.valueAsNumber < 3) return 'UNDER 3 — not eligible for face painting. Minimum age is 3.';
+        return '';
+    }
+
+    panels.addEventListener('input', event => {
+        if (!event.target.matches('[data-field="age"]')) return;
+        const warning = event.target.closest('.person-panel').querySelector('[data-age-warning]');
+        const message = ageWarning(event.target);
+        warning.textContent = message;
+        warning.hidden = !message;
+        if (message) event.target.setAttribute('aria-invalid', 'true');
+        else if (errorField !== event.target) event.target.removeAttribute('aria-invalid');
+    });
+
     panels.addEventListener('change', event => {
         if (!event.target.hasAttribute('data-allergy-choice')) return;
         const row = event.target.closest('.person-panel');
@@ -157,8 +174,8 @@
             const gender = row.querySelector('[data-field="gender"]');
             if (!first.value.trim()) return showFieldError(first, 'Enter the first name for person ' + number + '.');
             if (!last.value.trim()) return showFieldError(last, 'Enter the last name for person ' + number + '.');
-            if (!Number.isInteger(age.valueAsNumber) || age.valueAsNumber < 2 || age.valueAsNumber > 120) {
-                return showFieldError(age, 'Enter a whole-number age from 2 to 120 for person ' + number + '.');
+            if (!Number.isInteger(age.valueAsNumber) || age.valueAsNumber < 3 || age.valueAsNumber > 120) {
+                return showFieldError(age, ageWarning(age) || 'Enter a whole-number age from 3 to 120 for person ' + number + '.');
             }
             if (!gender.value) return showFieldError(gender, 'Select the gender for person ' + number + '.');
             const allergy = row.querySelector('[data-field="allergy_status"]');

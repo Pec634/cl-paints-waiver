@@ -51,6 +51,10 @@ Waiver Details | CL Paints
 
     </div>
 
+        {% for renewal in waiver.renewed_from %}
+        <section class="panel"><strong>Renewed waiver</strong>
+        {% if renewal.source_participant %}<a class="btn small" href="{{ url_for('admin_waiver_detail',waiver_id=renewal.source_participant.waiver_id) }}">View original signed waiver</a>{% elif renewal.source_legacy %}<a class="btn small" href="{{ url_for('admin_legacy_waivers',record=renewal.source_legacy_id) }}">Original imported record</a>{% endif %}
+        </section>{% endfor %}
         <section class="panel">
 
             <h2>Responsible Adult</h2>
@@ -122,6 +126,9 @@ Waiver Details | CL Paints
                 {{ participant.gender }}
             </p>
             <p>{{ allergy_flag(participant) }}</p>
+            {% if not staff_portal or staff_can('admin_waiver_detail') %}
+            <a class="btn small" href="{{ url_for('waiver_renewal_invite',kind='participant',source_id=participant.id) }}">Renew waiver</a>
+            {% endif %}
             {% if participant.allergy_status in ('yes','no') and not session.get('pos_staff_id') and session.get('admin_authenticated') %}
             <details><summary>Remove recorded allergy answer</summary>
                 <form method="post" action="{{ url_for('admin_clear_participant_allergy', waiver_id=waiver.id, participant_id=participant.id) }}">

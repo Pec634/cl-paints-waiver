@@ -1,0 +1,1 @@
+{% if row.review_notes %}<ol class="rtw-note-list">{% for note in row.review_notes|reverse %}<li><div class="rtw-note-meta"><strong>{{ note.author }}</strong> · {{ note.date }}</div><p>{{ note.text }}</p></li>{% endfor %}</ol>{% else %}<p class="rtw-small">No notes yet.</p>{% endif %}

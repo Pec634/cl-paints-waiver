@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
 <title>CL Paints | Customer display</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='event-display.css',v='20261230-display-qr-pair') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='event-display.css',v='20270101-age-policy') }}">
 <script src="{{ url_for('static', filename='event-display.js',v='20261230-display-qr-pair') }}" defer></script>
 </head>
 <body data-status="{{ state.status }}" data-layout="{{ state.layout }}" data-status-url="{{ status_url }}">
@@ -14,6 +14,7 @@
 <div class="status" aria-live="polite"><span class="status-dot"></span><span id="status">{{ state.status|upper }}</span><span class="status-caption" id="status-caption">Please speak to our team</span></div>
 <div class="event"><span class="eyebrow">EVENT SESSION</span><h1 id="event-name">{{ state.name }}</h1><p id="event-date">{{ state.date }}</p></div>
 <div class="timing" id="display-timing" {% if not state.show_times and not state.show_countdown %}hidden{% endif %}><div id="session-time-card" {% if not state.show_times %}hidden{% endif %}><span class="eyebrow">SESSION TIMES · UK</span><strong id="session-time">{{ state.start_label or 'TBC' }} – {{ state.finish_label or 'TBC' }}</strong></div><div id="countdown-card" {% if not state.show_countdown %}hidden{% endif %}><span class="eyebrow" id="countdown-label">SESSION STATUS</span><strong id="countdown">—</strong></div></div>
+<div class="display-age-policy" id="display-age-policy"><strong>Face painting for ages 3 and over</strong></div>
 <div class="pricing" id="prices" aria-label="Face painting prices" {% if not state.show_prices or (state.status not in ('Open','Closing Soon') and not state.show_prices_outside_session) %}hidden{% endif %}>{% for price in state.prices %}<div><span>{{ price.label }}</span><strong>{{ price.price }}</strong></div>{% else %}<div><span>Pay per paint</span><strong>Ask our team</strong></div>{% endfor %}</div>
 <div id="announcement" class="display-announcement" {% if not state.announcement %}hidden{% endif %}><span class="eyebrow">A MESSAGE FROM OUR TEAM</span><p id="announcement-text">{{ state.announcement }}</p></div>
 </section>

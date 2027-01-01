@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import json
 from zoneinfo import ZoneInfo
 from sqlalchemy import func
+from waiver_eligibility import paint_age_eligible
 from sqlalchemy.exc import IntegrityError
 
 
@@ -36,15 +37,17 @@ class PosLoyalty:
         ids = set(form.getlist('loyalty_participant_id', type=int))
         if not ids:
             return None, []
-        allowed = {person.id for person in self.people(waiver)} if waiver else set()
+        allowed = {person.id for person in self.people(waiver) if paint_age_eligible(person)} if waiver else set()
         if not ids <= allowed:
-            raise ValueError('Choose loyalty participants belonging to the linked waiver.')
+            raise ValueError('Choose eligible loyalty participants aged 3 or over belonging to the linked waiver.')
         event_id = form.get('loyalty_event_id', type=int)
         if event_id not in {event.id for event in self.events()}:
             raise ValueError('Choose an open public event for today to award loyalty points.')
         return event_id, sorted(ids)
 
     def claim_reward(self, sale, person_id):
+        if not paint_age_eligible(self.db.session.get(self.Participant, person_id)):
+            raise ValueError('A participant must be aged 3 or over on their signed waiver to claim a face paint.')
         changed = self.Balance.query.filter_by(participant_id=person_id, points=3).update(
             {'points': 0}, synchronize_session=False)
         if not changed:

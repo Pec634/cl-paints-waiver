@@ -8,6 +8,15 @@
         <header class="top"><div><small>CL PAINTS MANAGEMENT SYSTEM</small><h1>Dashboard</h1><p>Your daily overview, with the next steps ready to hand.</p></div><div class="dashboard-date"><span id="dashboardDate">{{ today.strftime('%A, %d %B %Y') }}</span><time id="dashboardClock" aria-label="Current UK time"></time></div></header>
         {% if passkeys_enabled and not owner_has_passkey %}<section class="panel admin-biometric-setup" aria-label="Biometric sign-in setup"><h2>Fingerprint / Face ID sign-in</h2><p>Set up biometric sign-in for your admin account on this device.</p><a class="btn primary" href="{{ passkey_management_url('owner') }}">Set up biometric sign-in</a></section>{% endif %}
         {% include '_dashboard_cash_warning.html' %}
+        {% if staff_return_summary and (staff_return_summary.off or staff_return_summary.restricted) %}
+          <section class="panel" aria-label="Staff availability">
+            <div class="panel-heading"><h2>Staff absence &amp; return to work</h2><a class="btn" href="{{ url_for('staff_return_to_work', _anchor='current-staff-records') }}">Open SSOW records</a></div>
+            {% if staff_return_summary.off %}<p><span class="workspace-badge" data-tone="danger">{{ staff_return_summary.off }} staff not cleared to return</span> {{ staff_return_summary.reported }} absence reported · {{ staff_return_summary.pending }} awaiting review · {{ staff_return_summary.red }} not fit to return.</p>{% endif %}
+            {% if staff_return_summary.restricted %}<p><span class="workspace-badge" data-tone="warning">{{ staff_return_summary.restricted }} restricted duties only</span></p>{% endif %}
+            {% if not staff_return_summary.enabled %}<p>New submissions paused. Existing restrictions still require follow-up.</p>{% endif %}
+            <p>Review privately and arrange cover if needed. No automatic rota changes.</p>
+          </section>
+        {% endif %}
         <div class="dashboard-action-row">
         <details class="dashboard-quick">
             <summary>Quick actions</summary>

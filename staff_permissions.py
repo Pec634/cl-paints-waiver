@@ -19,6 +19,7 @@ AREAS = (
     ('forms','Forms & offers','forms_offers','Build forms, manage entries, files, offers and giveaway draws.'),
     ('rota','Staff rota','connecteam_rota','View the staff rota.'),
     ('timesheets','Clocking & timesheets','admin_staff_timesheets','Manage staff clocking records and timesheets.'),
+    ('return_to_work','My return to work','staff_return_to_work','Privately report illness, request a review and view only your own records.'),
     ('staff_reports','Staff reports','staff_reports','Create and manage staff reports and their attachments.'),
     ('communications','Messages, enquiries & email history','communications_messages','Read and manage correspondence and outgoing email records.'),
     ('email_templates','Email templates & layout','communications_templates','Edit email content and layout; excludes server configuration.'),
@@ -54,7 +55,7 @@ MODULE_AREAS = {
     'qr_analytics':'qr_analytics','record_imports':'imports','studio_community':'gallery',
     'website_pages':'website','website_reports':'website',
 }
-ENDPOINT_AREAS = {}
+ENDPOINT_AREAS = {'staff_return_to_work': 'return_to_work'}
 for area, names in {
     'bookings': 'admin_bookings admin_booking_detail admin_booking_requests_pdf admin_manage_booking admin_create_booking_events admin_booking_on_behalf admin_booking_pack admin_booking_pack_library admin_event_pack_workspace',
     'events': 'admin_events admin_event_display admin_event_display_controls admin_event_from_booking admin_create_event admin_event_start_time admin_rename_event admin_set_event_status admin_archive_event admin_restore_event admin_delete_event admin_event_waiver_qr admin_event_waiver_print admin_social_waiver_qr admin_social_waiver_png',
@@ -75,12 +76,12 @@ for area, names in {
     ENDPOINT_AREAS.update(dict.fromkeys(names.split(),area))
 
 # These must never be delegated, even when a module contains other allowed routes.
-OWNER_ONLY = frozenset(('pos_staff_manage','admin_dashboard','admin_settings','settings_qr_code',
+OWNER_ONLY = frozenset(('admin_return_to_work_settings','admin_return_to_work_review','admin_return_to_work_remove','admin_return_to_work_on_behalf','admin_return_to_work_arrangements','admin_return_to_work_note','pos_staff_manage','admin_dashboard','admin_settings','settings_qr_code',
     'backups','rewards.download_database_backup','rewards.import_legacy_data','import_rewards_transfer',
     'admin_global_search','admin_clear_participant_allergy','admin_document_reviews','communications_configuration','wedding_followup_settings',
     'communications_automated_emails','workflow_email_page','workflow_email_data','staff_check_rules',
     'google_calendar_connect','google_calendar_callback','google_calendar_disconnect','admin_google_calendar'))
-SHARED_PRIVATE = frozenset(('invoice_document','participant_photo_image','native_media','native_field_file','sumup_payment_refresh'))
+SHARED_PRIVATE = frozenset(('waiver_renewal_invite','invoice_document','participant_photo_image','native_media','native_field_file','sumup_payment_refresh'))
 
 
 def permissions(staff):

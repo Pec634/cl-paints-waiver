@@ -1,4 +1,68 @@
 (() => {
+  // Keep the server's 15 MB / bounded pixel checks. For large camera
+  // originals, reduce to the same dimensions the private gallery stores,
+  // on the device before any upload. No original is stored or sent.
+  const localLimit = 60_000_000;
+  const decodeLimit = 25_000_000;
+  const storedDimension = 1600;
+  async function prepareUpload(file, limitMb, preview) {
+    if (!file) throw new Error('Choose a photograph or take one with your camera.');
+    if (file.size > localLimit) throw new Error('This device image is too large to resize safely. Choose a photograph under 60 MB.');
+    let image = preview;
+    let url;
+    try {
+      if (!image || !image.complete || !image.naturalWidth) {
+        url = URL.createObjectURL(file);
+        image = new Image();
+        image.src = url;
+        try {
+          if (typeof image.decode === 'function') await image.decode();
+          else await new Promise((resolve, reject) => {
+            if (image.complete) return image.naturalWidth ? resolve() : reject(new Error('Preview unavailable'));
+            image.onload = resolve; image.onerror = reject;
+          });
+        } catch (_) {
+          // Some Android WebViews cannot preview HEIF. The server supports
+          // ordinary HEIF/HEIC directly within its safe decode limit.
+          if (file.size <= limitMb * 1_000_000) return file;
+          throw new Error('This image format cannot be resized on your device. Choose a JPG image or a smaller photo.');
+        }
+      }
+      const width = image.naturalWidth, height = image.naturalHeight;
+      if (!width || !height) return file;
+      if (width * height <= decodeLimit && file.size <= limitMb * 1_000_000) return file;
+      const scale = Math.min(1, storedDimension / Math.max(width, height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      try {
+        const context = canvas.getContext('2d', {alpha:false});
+        if (!context) throw new Error('Image resizing unavailable');
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        // Browser applies embedded orientation when drawing a decoded image;
+        // the server still cleans metadata and normalizes JPEG on receipt.
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((resolve, reject) => {
+          canvas.toBlob(result => result ? resolve(result) : reject(new Error('Unable to encode image')), 'image/jpeg', 0.88);
+        });
+        if (blob.size > limitMb * 1_000_000) throw new Error('Unable to reduce photo size');
+        return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', {type:'image/jpeg'});
+      } catch (_) {
+        if (file.size <= limitMb * 1_000_000) return file; // bounded JPEG fallback on server
+        throw new Error('This device could not resize the photograph. Try a smaller JPG image.');
+      } finally {
+        canvas.width = canvas.height = 1;
+      }
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+  function uploadStatus(response, result, limitMb) {
+    if (response.redirected || response.status === 401) return 'Your session may have expired. Sign in again before retrying.';
+    if (response.status === 403) return 'This staff account does not have permission to upload participant photos. Check your Waivers, participants & photos permission.';
+    return result.error || (response.status === 413 ? 'The resized photo exceeds the upload limit. Choose a smaller photograph.' : 'The photo could not be saved. Please try again.');
+  }
   function initialize() {
     document.querySelectorAll('[data-participant-photo]').forEach(control => {
       if (control.dataset.initialized) return;
@@ -31,8 +95,8 @@
         input.required = !capturedFile;
         const file = capturedFile || input.files[0];
         if (!file) { status.textContent = ''; return; }
-        if (file.size > limitMb * 1_000_000) {
-          input.setCustomValidity(`Choose a photograph up to ${limitMb} MB.`);
+        if (file.size > localLimit) {
+          input.setCustomValidity('Choose a photograph under 60 MB.');
           status.textContent = input.validationMessage;
           return;
         }
@@ -94,11 +158,16 @@
         saving = true;
         save.disabled = true;
         save.textContent = 'Saving photo…';
-        status.textContent = 'Uploading your photograph. Please keep this page open.';
+        status.textContent = 'Preparing your photograph and resizing if needed. Please keep this page open.';
         let navigating = false;
         try {
           const body = new FormData(form);
-          if (capturedFile) body.set('image', capturedFile, capturedFile.name);
+          const file = capturedFile || input.files[0];
+          let prepared;
+          try { prepared = await prepareUpload(file, limitMb, preview); }
+          catch (error) { status.textContent = error.message; return; }
+          body.set('image', prepared, prepared.name);
+          status.textContent = 'Uploading your photograph. Please keep this page open.';
           const response = await fetch(uploadUrl, {
             method: 'POST', body, headers: {Accept: 'application/json'}
           });
@@ -115,8 +184,7 @@
             location.assign(result.redirect_url);
             navigating = true;
           } else {
-            status.textContent = result.error || (response.status === 413
-              ? `Choose a photograph up to ${limitMb} MB.` : 'The photo could not be saved. Please try again.');
+            status.textContent = uploadStatus(response, result, limitMb);
           }
         } catch (_) {
           status.textContent = 'The upload could not be confirmed. Check your connection and view photos before retrying.';
@@ -126,6 +194,39 @@
             save.disabled = false;
             save.textContent = saveLabel;
           }
+        }
+      });
+    });
+    document.querySelectorAll('[data-photo-standard]').forEach(form => {
+      if (form.dataset.initialized) return;
+      form.dataset.initialized = 'true';
+      const input = form.querySelector('input[name=image]');
+      const status = form.querySelector('[data-photo-status]');
+      const save = form.querySelector('button[type=submit]');
+      const limitMb = Number(input.dataset.photoLimitMb);
+      const label = save.textContent;
+      let saving = false;
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (saving) return;
+        saving = true; save.disabled = true; save.textContent = 'Saving photo…';
+        status.textContent = 'Preparing your photograph and resizing if needed.';
+        let navigating = false;
+        try {
+          const body = new FormData(form);
+          let prepared;
+          try { prepared = await prepareUpload(input.files[0], limitMb); }
+          catch (error) { status.textContent = error.message; return; }
+          body.set('image', prepared, prepared.name);
+          status.textContent = 'Uploading your photograph. Please keep this page open.';
+          const response = await fetch(form.getAttribute('action'), {method:'POST', body, headers:{Accept:'application/json'}});
+          const result = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : {};
+          if (response.ok && result.redirect_url) { location.assign(result.redirect_url); navigating = true; }
+          else status.textContent = uploadStatus(response, result, limitMb);
+        } catch (_) {
+          status.textContent = 'The upload could not be confirmed. Check your connection and view photos before retrying.';
+        } finally {
+          if (!navigating) { saving = false; save.disabled = false; save.textContent = label; }
         }
       });
     });

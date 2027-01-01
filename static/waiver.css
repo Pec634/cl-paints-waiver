@@ -178,3 +178,5 @@
 
 .waiver .waiver-allergy-details textarea{display:block;width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #b6c8dd;border-radius:8px;margin-top:6px;resize:vertical}
 .waiver-live-status{display:grid;gap:.4rem;margin-top:.7rem}.waiver-live-status span{justify-self:start}.waiver-live-status p{margin:0}.waiver-live-status #waiver-countdown{font-size:1.15rem;font-weight:750;font-variant-numeric:tabular-nums}.waiver-live-status [hidden],#waiver-live-notice[hidden]{display:none!important}#waiver-live-notice{padding:12px;border:1px solid #d0a33c;background:#fff4d5;border-radius:8px;margin-bottom:12px}
+
+.waiver-age-policy{padding:12px 14px;border:2px solid #9f2846;border-radius:12px;background:#fff0f1;color:#741932;font-size:1.05rem;line-height:1.45}.paint-age-alert{background:#fce3e6;color:#83142a;border:2px solid #b62743;border-radius:9px;padding:10px 12px;font-weight:800}.paint-age-alert[hidden]{display:none!important}

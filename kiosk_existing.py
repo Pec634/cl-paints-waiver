@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import secrets
 import re
-from waiver_eligibility import valid_signed_waiver
+from waiver_eligibility import valid_signed_waiver, paint_age_eligible
 from email_validator import validate_email, EmailNotValidError
 from client_email_change import waiver_owner_filter
 from flask import abort, flash, redirect, render_template, request, session, url_for
@@ -179,7 +179,7 @@ def register(app, db, Waiver, Participant, Account, Code, Custodian, active, cle
         for waiver_id in session.get('kiosk_waivers', []):
             waiver = db.session.get(Waiver, waiver_id)
             if valid(waiver):
-                candidates.update({p.id:(p,waiver.id) for p in people(waiver, session.get('kiosk_email'))})
+                candidates.update({p.id:(p,waiver.id) for p in people(waiver, session.get('kiosk_email')) if paint_age_eligible(p)})
         try:
             ids = {int(value) for value in request.form.getlist('member_id')}
         except ValueError:

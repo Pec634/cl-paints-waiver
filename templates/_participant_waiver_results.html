@@ -39,7 +39,7 @@
                 {% for person in match.participants %}
                 <div>
                     {{ person.first_name }} {{ person.last_name }} {{ allergy_flag(person) }}
-                    {% if can_manage %}{{ photo_button(person, true) }}{% endif %}
+                    {% if can_manage %}{{ photo_button(person, true) }}{% endif %} <a class="btn small" href="{{ url_for('waiver_renewal_invite',kind='participant',source_id=person.id) }}">Renew waiver</a>
                 </div>
                 {% else %}
                 Not recorded
@@ -72,10 +72,10 @@
             <dd>{{ values.expiry_date }}</dd>
             {% endif %}
             <dt>Participants</dt>
-            <dd class="client-message">{{ values.get('participants') or 'Not recorded' }}<br><span class="allergy-flag allergy-unrecorded">Allergy status not recorded — ask before painting</span></dd>
+            <dd class="client-message">{{ values.get('participants') or 'Not recorded' }}<br><span class="allergy-flag allergy-unrecorded">Allergy status not recorded — ask before painting</span><br><span class="paint-age-flag">Age not verified from legacy record — obtain a current accurate waiver before painting.</span></dd>
         </dl>
         <div class="client-action-row">
-            <a class="btn small" href="{{ url_for('admin_legacy_waivers', record=legacy.id) }}">View legacy waiver</a>
+            <a class="btn small" href="{{ url_for('admin_legacy_waivers', record=legacy.id) }}">View legacy waiver</a> <a class="btn small" href="{{ url_for('waiver_renewal_invite',kind='legacy',source_id=legacy.id) }}">Renew waiver</a>
         </div>
     </article>
     {% endif %}

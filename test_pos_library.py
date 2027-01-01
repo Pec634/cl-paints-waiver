@@ -96,6 +96,11 @@ class PosLibraryTest(unittest.TestCase):
             waiver_id = self.db.Column(self.db.Integer, self.db.ForeignKey('waiver.id'))
             first_name = self.db.Column(self.db.String(100))
             last_name = self.db.Column(self.db.String(100))
+            age = self.db.Column(self.db.Integer, default=8)
+            @property
+            def paint_age_warning(self):
+                from waiver_eligibility import paint_age_warning
+                return paint_age_warning(self.age)
         class Event(self.db.Model):
             id = self.db.Column(self.db.Integer, primary_key=True)
             name = self.db.Column(self.db.String(100))
@@ -156,6 +161,7 @@ class PosLibraryTest(unittest.TestCase):
         for endpoint in ('event_day_dashboard','connecteam_rota','payments_overview'):
             self.app.add_url_rule('/test/'+endpoint,endpoint,lambda:'Test')
         self.app.add_url_rule('/admin/waivers/<int:waiver_id>', 'admin_waiver_detail', lambda waiver_id: 'Waiver')
+        self.app.add_url_rule('/admin/waivers/renew/<kind>/<int:source_id>', 'waiver_renewal_invite', lambda kind,source_id: 'Renewal')
         self.app.add_url_rule('/admin/login','admin_login',lambda:'Admin sign-in')
         self.app.add_url_rule('/admin/events/<int:event_id>/loyalty','loyalty.event_admin',lambda event_id:'Loyalty')
         self.context = self.app.app_context()
@@ -1124,6 +1130,30 @@ class PosLibraryTest(unittest.TestCase):
         self.assertEqual([person['id'] for person in sale.selected_participants],[person.id for person in people])
         self.assertIn(b'Being painted:',self.client.get(f'/admin/pos/sales/{sale.id}').data)
         self.assertEqual(self.loyalty_models[2].query.count(),0)
+
+    def test_underage_participants_cannot_be_selected_even_by_forged_post(self):
+        waiver,people,event,data=self.loyalty_fixture()
+        data['items']=json.dumps([self.saved_tile(name='Face painting',quantity=2,price='7.50')])
+        people[0].age=1;people[1].age=2;self.db.session.commit()
+        html=self.client.get('/admin/pos/waivers?q=Member0').json['html']
+        self.assertIn('UNDER 2 at signing',html)
+        self.assertIn('UNDER 3 at signing',html)
+        self.client.post('/admin/pos/sales',data=data)
+        self.assertEqual(self.Sale.query.count(),0)
+        data.pop('loyalty_participant_id'); data.pop('loyalty_event_id')
+        data['painted_participant_id']=[str(person.id) for person in people]
+        self.client.post('/admin/pos/sales',data=data)
+        self.assertEqual(self.Sale.query.count(),0)
+        people[1].age=3;self.db.session.commit()
+        data['painted_participant_id']=[str(people[0].id)]
+        self.client.post('/admin/pos/sales',data=data)
+        self.assertEqual(self.Sale.query.count(),0)
+        data.pop('painted_participant_id')
+        data['participant_id']=str(people[0].id)
+        data['items']=json.dumps([self.saved_tile(name='Souvenir pen',quantity=1,price='2.00')])
+        self.client.post('/admin/pos/sales',data=data)
+        self.assertEqual(self.Sale.query.count(),1)
+        self.assertEqual(self.Sale.query.one().participant_id,people[0].id)
 
     def test_search_identifies_matched_person_and_expired_waiver(self):
         waiver,people,event,data=self.loyalty_fixture()

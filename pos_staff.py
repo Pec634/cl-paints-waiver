@@ -55,6 +55,9 @@ class PosAccess:
         if not session.get('pos_staff_id'):return bool(session.get('admin_authenticated'))
         staff=self.staff()
         area=required_area(endpoint,self.app.view_functions.get(endpoint))
+        if endpoint=='waiver_renewal_invite':
+            granted=permissions(staff) if staff else set()
+            area='waivers' if 'waivers' in granted else ('pos' if (request.view_args or {}).get('kind')=='participant' else None)
         if endpoint=='native_field_file' and hasattr(self.db,'_native_extra_models'):
             identity=(request.view_args or {}).get('file_id')
             record=self.db.session.get(self.db._native_extra_models[-1],identity) if identity else None

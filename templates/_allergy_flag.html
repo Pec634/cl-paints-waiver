@@ -18,7 +18,12 @@
 {% endif %}
 {%- endmacro %}
 
+{% macro age_flag(person) -%}
+{% if person.paint_age_warning %}<span class="paint-age-flag" role="alert">⚠ {{ person.paint_age_warning }}{% if person.age in (0, 1, 2) %} If now aged 3 or over, complete a new waiver.{% endif %}</span>{% endif %}
+{%- endmacro %}
+
 {% macro allergy_flag(person, show_ingredient=true) -%}
+{{ age_flag(person) }}
 {% if person.allergy_status == 'yes' %}
 <span class="allergy-flag allergy-warning">⚠ Allergy declared: {{ person.first_name }} {{ person.last_name }} — {{ person.allergy_details or 'Details not recorded; ask before painting' }}{% if show_ingredient %}{{ ingredient_alert(person) }}{% endif %}</span>
 {% elif person.allergy_status == 'no' %}

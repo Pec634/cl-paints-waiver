@@ -13,7 +13,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from urllib.error import URLError
 from zoneinfo import ZoneInfo
-from waiver_eligibility import signed_waiver_status as waiver_status, valid_signed_waiver
+from waiver_eligibility import signed_waiver_status as waiver_status, valid_signed_waiver, paint_age_eligible
 from pos_receipt_templates import render_receipt
 
 from flask import abort, flash, has_request_context, redirect, render_template, request, session, url_for, jsonify, Response
@@ -1226,9 +1226,15 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
             allowed_people = loyalty.people(waiver) if loyalty and waiver else (list(waiver.participants) if waiver else [])
             if participant_id and (not participant or participant.id not in {person.id for person in allowed_people}):
                 raise ValueError('Choose a participant belonging to the linked waiver.')
+            if painting_quantity and waiver and not any(paint_age_eligible(person) for person in allowed_people):
+                raise ValueError('This waiver has no participants eligible for face painting. Minimum age is 3.')
             selected_ids = {int(value) for value in request.form.getlist('painted_participant_id')}
             if not selected_ids.issubset({person.id for person in allowed_people}):
                 raise ValueError('Choose painted participants belonging to the linked waiver.')
+            if painting_quantity and participant and not paint_age_eligible(participant):
+                raise ValueError('Participant is not eligible for face painting: minimum age 3. Use a current accurate waiver.')
+            if painting_quantity and any(person.id in selected_ids and not paint_age_eligible(person) for person in allowed_people):
+                raise ValueError('A selected participant is under 3 or age is not verified. Do not paint.')
             event_id, loyalty_ids = loyalty.prepare(waiver, sale_form) if loyalty else (None, [])
             trading_id, booking_id, event_index = ledger.prepare(sale_form) if ledger else (None, None, None)
             # Gate only a public event's face-painting sale, not private/prepaid
@@ -1247,12 +1253,16 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                         selected_ids = {participant.id}
                 if len(selected_ids) != painting_quantity:
                     raise ValueError(f'Choose {painting_quantity} participant(s) being painted on the linked waiver before taking payment. Selected: {len(selected_ids)}.')
+                if any(person.id in selected_ids and not paint_age_eligible(person) for person in allowed_people):
+                    raise ValueError('A selected participant is under 3 or age is not verified. Do not paint.')
                 if not set(loyalty_ids) <= selected_ids:
                     raise ValueError('Only selected painted participants may receive loyalty points for this sale.')
             selected_people = [dict(id=person.id, name=f'{person.first_name} {person.last_name}')
                                for person in allowed_people if person.id in selected_ids]
             reward_person = None
             if loyalty and reward_index is not None and participant and loyalty.balances([participant]).get(participant.id) == 3:
+                if not paint_age_eligible(participant):
+                    raise ValueError('This participant is not eligible for a free face paint. Minimum age is 3.')
                 if public_painting and participant.id not in selected_ids:
                     raise ValueError('The free face-paint recipient must be one of the painted participants.')
                 reward_person = participant
@@ -1385,25 +1395,33 @@ def register(app, db, Sale, Waiver, Participant, admin_required, Product, send_e
                 # Recheck a still-unstarted public face-painting checkout before
                 # opening the reader. Already-started payments must be reconciled,
                 # never blocked from verification by a later consent change.
+                catalog = {product.id: product for product in Product.query.filter(
+                    Product.id.in_([item.get('product_id') for item in items if item.get('product_id')]))}
+                quantity = sum(item['quantity'] for item in items
+                               if item.get('product_id') in catalog and catalog[item['product_id']].painting_item)
                 if ledger and sale.trading_event_id and app.extensions.get('kiosk_public_event'):
                     trading = db.session.get(ledger.Event, sale.trading_event_id)
                     if trading and app.extensions['kiosk_public_event'](trading):
-                        catalog = {product.id: product for product in Product.query.filter(
-                            Product.id.in_([item.get('product_id') for item in items if item.get('product_id')]))}
-                        quantity = sum(item['quantity'] for item in items
-                                       if item.get('product_id') in catalog and catalog[item['product_id']].painting_item)
                         if quantity:
                             current = db.session.get(Waiver, sale.waiver_id) if sale.waiver_id else None
                             ids = {row['id'] for row in sale.selected_participants}
                             permitted = {person.id for person in (loyalty.people(current) if loyalty and current else
-                                          list(current.participants) if current else [])}
+                                          list(current.participants) if current else []) if paint_age_eligible(person)}
                             if not valid_signed_waiver(current) or len(ids) != quantity or not ids <= permitted:
                                 raise ValueError('The linked waiver or selected participants changed. Review the checkout before taking payment.')
+                if quantity and sale.waiver_id:
+                    current = db.session.get(Waiver, sale.waiver_id)
+                    selected = {row['id'] for row in sale.selected_participants}
+                    if sale.participant_id: selected.add(sale.participant_id)
+                    allowed_age_ids = {person.id for person in (loyalty.people(current) if loyalty and current else
+                        list(current.participants) if current else []) if paint_age_eligible(person)}
+                    if not allowed_age_ids or not selected <= allowed_age_ids:
+                        raise ValueError('A selected participant is under 3 or age is not verified. Review the checkout before taking payment.')
                 sale.reserved_stock_json = json.dumps(take_stock(items))
                 for item in items:
                     if loyalty and item.get('reward_participant_id'):
                         waiver = db.session.get(Waiver, sale.waiver_id)
-                        if not valid_signed_waiver(waiver) or item['reward_participant_id'] not in {p.id for p in loyalty.people(waiver)}:
+                        if not valid_signed_waiver(waiver) or item['reward_participant_id'] not in {p.id for p in loyalty.people(waiver) if paint_age_eligible(p)}:
                             raise ValueError('The participant needs a current linked waiver to redeem their reward.')
                         loyalty.claim_reward(sale, item['reward_participant_id'])
                 db.session.commit()

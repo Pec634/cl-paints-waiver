@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block title %}{{ 'Face Painting Waiver' if pos_waiver or social_waiver else 'Public Event Waiver' }} | CL Paints{% endblock %}{% block body %}
-<link rel="stylesheet" href="{{ url_for('static', filename='waiver.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='waiver.css', v='20270101-minimum-age') }}">
 {% set signing_account = responsible_account if not pos_waiver else none %}
 {% set waiver_available = pos_waiver or account_waiver or social_waiver or (waiver_live.accepting if waiver_live is defined else (current_event and current_event.status in ['Open','Closing Soon'])) %}
 <div
@@ -7,7 +7,7 @@
     id="waiverApp"
     data-event-id="{{ current_event.id if current_event else '' }}"
     {% if waiver_live is defined %}data-waiver-live-url="{{ url_for('waiver_event_status',event_id=current_event.id) }}" {% endif %}
-    data-submit-url="{{ url_for('pos_waiver_new') if pos_waiver else (url_for('kiosk_submit') if kiosk_item else (url_for('create_social_media_waiver') if social_waiver else (url_for('create_waiver') if account_waiver else url_for('create_waiver', event_id=current_event.id)))) }}"
+    data-submit-url="{{ url_for('waiver_renewal_submit',token=renewal_token) if renewal else url_for('pos_waiver_new') if pos_waiver else (url_for('kiosk_submit') if kiosk_item else (url_for('create_social_media_waiver') if social_waiver else (url_for('create_waiver') if account_waiver else url_for('create_waiver', event_id=current_event.id)))) }}"
     data-csrf-token="{{ kiosk_item.csrf if kiosk_item else (client_csrf if account_waiver or pos_waiver or social_waiver else '') }}"
     {% if pos_waiver %}data-pos-waiver-token="{{ pos_waiver_token }}"{% endif %}
     {% if pos_waiver_embedded %}data-pos-waiver-embedded{% endif %}>
@@ -24,7 +24,7 @@
 <section class="step active" data-step="1">
     <b>Step 1 of 2</b>
 
-    <h1 tabindex="-1">Face painting waiver</h1>
+    <h1 tabindex="-1">{{ 'Renew your face painting waiver' if renewal else 'Face painting waiver' }}</h1>
 
     <strong>
     {% if pos_waiver %}
@@ -43,6 +43,8 @@
 
     {% if pos_waiver %}
         <p>Your waiver lasts 12 months, provided the information remains accurate.</p>
+    {% elif renewal %}
+        <p>Please enter the same responsible adult email{% if renewal_single %} and the participant's name as the original waiver{% endif %}. Confirm their current age, allergy answers and new consent. The original waiver will remain on file.</p>
     {% elif social_waiver %}
         <span class="open">Always available</span>
         <p>Complete this waiver before visiting a CL Paints public event. It is valid for 12 months, provided the information remains accurate. Keep your reference or confirmation email. At each visit, staff will confirm the people covered and check that consent and health information are still current.</p>
@@ -77,6 +79,7 @@
     {% endif %}
 </div>
 {% if waiver_available %}
+<p class="waiver-age-policy"><strong>Face painting is for ages 3 and over.</strong> Children under 3 cannot be painted.</p>
 
 <hr class="section-divider">
 
@@ -114,9 +117,9 @@
 
     <div class="choices" role="group" aria-label="Number of people">
         <button type="button" data-count="1">1 person</button>
-        <button type="button" data-count="2">2 people</button>
+        {% if not renewal_single %}<button type="button" data-count="2">2 people</button>
         <button type="button" data-count="3">3 people</button>
-        <button type="button" data-count="4">4 people</button>
+        <button type="button" data-count="4">4 people</button>{% endif %}
     </div>
 
     <hr class="section-divider">
@@ -295,7 +298,8 @@
         <h2></h2>
         <label>First name<input data-field="first_name" maxlength="100" autocomplete="{{ 'off' if pos_waiver or kiosk_item else 'given-name' }}" required></label>
         <label>Last name<input data-field="last_name" maxlength="100" autocomplete="{{ 'off' if pos_waiver or kiosk_item else 'family-name' }}" required></label>
-        <label>Age<input type="number" data-field="age" min="2" max="120" step="1" required></label>
+        <label>Age (3 years and over)<input type="number" data-field="age" min="3" max="120" step="1" required></label>
+        <p class="paint-age-alert" data-age-warning role="alert" hidden></p>
         <label>Gender<select data-field="gender" required>
             <option value="">Please select</option>
             <option value="Male">Male</option>
@@ -328,7 +332,7 @@
 <noscript><p>Enable JavaScript to sign this waiver, or ask CL Paints staff for help.</p></noscript>
 {% endif %}
 </main></div>
-<script src="{{ url_for('static', filename='waiver.js', v='20261231-live-event') }}" defer></script>
+<script src="{{ url_for('static', filename='waiver.js', v='20270101-minimum-age') }}" defer></script>
 {% if waiver_live is defined %}<script src="{{ url_for('static',filename='waiver-event-status.js') }}" defer></script>{% endif %}
 {% endblock %}
 {% block brand_footer %}{% if not pos_waiver_embedded %}{{ super() }}{% endif %}{% endblock %}

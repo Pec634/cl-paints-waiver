@@ -2819,3 +2819,6 @@ label.moodboard-admin-card > div {
 .waiver-allergy-confirmation h2{font-size:1.12rem;margin:0 0 6px;color:inherit}
 .waiver-allergy-confirmation p,.waiver-valid .waiver-allergy-confirmation p{margin:6px 0;color:inherit}
 .waiver-allergy-confirmation:focus{outline:3px solid currentColor;outline-offset:2px}
+
+/* Persistent high-contrast age warning, without strobing. */
+.paint-age-flag{display:inline-block;background:#ffe5e8;color:#7c1026;border:2px solid #b41c3a;border-radius:8px;padding:7px 10px;margin:4px 0;font-size:0.95rem;font-weight:850;line-height:1.4;white-space:normal}

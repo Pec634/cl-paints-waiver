@@ -21,7 +21,7 @@ PROTECTED = {
 }
 REQUEST_TABLES = {'booking_activity', 'booking_change', 'booking_date_proposal', 'booking_email_delivery',
     'booking_message', 'booking_request', 'payment_plan', 'booking_design_media', 'pitch_fee_deadline',
-    'invoice_document', 'form_booking_record', 'form_field_file', 'booking_access', 'booking_preparation_pack'}
+    'invoice_document', 'form_booking_record', 'form_field_file', 'booking_access', 'booking_preparation_pack', 'booking_pack_revision'}
 
 
 def register(app, db, Booking, admin_required):

@@ -105,7 +105,8 @@
     }
     const required = !!publicEvent && quantity > 0;
     let error = '';
-    if (required && !waiver) error = 'A valid waiver is required before taking payment for face painting.';
+    if (quantity > 0 && waiver?.participantAgeEligible === false) error = 'This participant is not eligible for face painting. Minimum age is 3.';
+    else if (required && !waiver) error = 'A valid waiver is required before taking payment for face painting.';
     else if (required && ids.length !== quantity) error = `Select ${quantity} painted participant${quantity===1?'':'s'} on the waiver. ${ids.length} selected.`;
     else if (required && loyaltyIds.some(id=>!ids.includes(id))) error = 'Loyalty recipients must be among the painted participants.';
     else if (required && rewardDiscount() && waiver?.participantId && !ids.includes(String(waiver.participantId))) error = 'Select the free face-paint recipient as one of the painted participants.';
@@ -212,6 +213,7 @@
     if (waiver) get('pos-sale-options').open = true;
     if (!list) {updateEventSelection();return;}
     list.replaceChildren();
+    people = people.filter(person => person.dataset.ageEligible !== 'false');
     people.forEach(person => {
       const label = document.createElement('label'); label.className = 'pos-loyalty-person';
       const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
@@ -224,7 +226,7 @@
   }
   function rewardDiscount() {
     const person = waiver?.people?.find(person => String(person.id) === waiver.participantId);
-    if (Number(person?.points) !== 3) return 0;
+    if (waiver?.participantAgeEligible === false || Number(person?.points) !== 3) return 0;
     const line = items.find(item => {
       const product = products.find(button => Number(button.dataset.productId) === item.product_id);
       return product?.dataset.loyaltyReward === 'true' &&
@@ -1210,8 +1212,9 @@
     const paintedPeople = [...button.closest('.pos-waiver').querySelectorAll('.pos-paint-person:checked')].map(field=>({id:field.value,name:field.dataset.personName}));
     waiver = {id:button.dataset.waiverId, label:button.dataset.waiverLabel,
       paintedPeople,
+      participantAgeEligible:participant?.selectedOptions[0]?.dataset.ageEligible !== 'false',
       participantId:participant?.value || '', participantName:participant?.value ? participant.selectedOptions[0].textContent : '',
-      people:participant ? [...participant.options].filter(option=>option.value).map(option=>({id:option.value,name:option.textContent,points:option.dataset.points || '0'})) : []}; render();
+      people:participant ? [...participant.options].filter(option=>option.value && option.dataset.ageEligible !== 'false').map(option=>({id:option.value,name:option.textContent,points:option.dataset.points || '0'})) : []}; render();
     updateLoyalty(participant ? [...participant.options].filter(option => option.value) : [], participant?.value || '');
     if(paintedPeople.length){
       document.querySelectorAll('input[name=loyalty_participant_id]').forEach(field=>{field.checked=!field.disabled && paintedPeople.some(person=>person.id===field.value) && Number(waiver.people.find(person=>person.id===field.value)?.points || 0)<3;});

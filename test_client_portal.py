@@ -213,6 +213,36 @@ class ClientPortalTest(unittest.TestCase):
         self.assertEqual(published.insurance_filename, '')
         self.assertTrue(published.include_checklist)
 
+    def test_event_pack_revision_restore_and_reuse(self):
+        booking = self.booking('example@example.com', status='Accepted')
+        other = self.booking('other@example.com', status='Accepted')
+        admin = main.app.test_client()
+        with admin.session_transaction() as state:
+            state['admin_authenticated'] = True
+        editor = f'/admin/bookings/{booking.id}/event-pack'
+        self.assertEqual(admin.get(editor).status_code, 200)
+        csrf = self.csrf(admin)
+        for value in ('First checklist', 'Second checklist'):
+            self.assertEqual(admin.post(editor, data=dict(action='save', csrf_token=csrf,
+                include_checklist='yes', checklist=value)).status_code, 302)
+        revision = main.BookingPackRevision.query.filter_by(booking_id=booking.id).one()
+        self.assertEqual(revision.checklist, 'First checklist')
+        self.assertEqual(admin.get(editor + '?preview=revision&revision_id=' + str(revision.id)).status_code, 200)
+        self.assertEqual(admin.post(f'/admin/bookings/{other.id}/event-pack', data=dict(
+            action='restore_revision', csrf_token=csrf, revision_id=revision.id)).status_code, 404)
+        self.assertEqual(admin.post(editor, data=dict(action='restore_revision', csrf_token=csrf,
+            revision_id=revision.id)).status_code, 302)
+        self.assertEqual(main.db.session.get(main.BookingPreparationPack, (booking.id, False)).checklist, 'First checklist')
+        self.assertIsNone(main.db.session.get(main.BookingPreparationPack, (booking.id, True)))
+        self.assertEqual(main.BookingPackRevision.query.filter_by(booking_id=booking.id).count(), 2)
+        self.assertEqual(admin.post(f'/admin/bookings/{other.id}/event-pack', data=dict(
+            action='reuse_pack', csrf_token=csrf, reuse_source=f'{booking.id}:draft')).status_code, 302)
+        self.assertEqual(main.db.session.get(main.BookingPreparationPack, (other.id, False)).checklist, 'First checklist')
+        self.assertEqual(admin.post(editor, data=dict(action='restore_default', csrf_token=csrf)).status_code, 302)
+        self.assertIn('Check the venue address', main.db.session.get(main.BookingPreparationPack, (booking.id, False)).checklist)
+        self.assertEqual(admin.get('/admin/bookings/event-packs?status=draft&q=Test').status_code, 200)
+        self.assertEqual(main.app.test_client().get(editor + '?preview=revision&revision_id=' + str(revision.id)).status_code, 302)
+
     def test_admin_clients_newest_joined_sort(self):
         older = main.ClientAccount(email='older@example.com', first_name='Zoe', last_name='Older',
                                    created_at=datetime(2025, 1, 1))

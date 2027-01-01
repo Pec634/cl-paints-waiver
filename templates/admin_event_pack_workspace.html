@@ -3,8 +3,23 @@
 {% block content %}
 <h1>Event packs</h1>
 <div class="nav">
+    <a class="btn primary" href="{{ url_for('admin_event_pack_workspace', status='new') }}">Create a pack</a>
     <a class="btn" href="{{ url_for('admin_booking_pack_library') }}">Edit shared library</a>
 </div>
+<style>
+.pack-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem;margin:1rem 0}.pack-summary a{padding:.8rem;border-radius:.65rem;border:1px solid #d9ccd8;background:#fff;color:#3d2541;text-decoration:none;display:block}.pack-summary strong{display:block;font-size:1.6rem}.pack-summary a[aria-current="page"]{border:2px solid #8c2855;background:#f4e9f2}.pack-search{display:flex;gap:.75rem;align-items:end;flex-wrap:wrap}.pack-search label{flex:1;min-width:160px}.pack-search input,.pack-search select{width:100%}
+@media(max-width:600px){.pack-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<div class="pack-summary">
+{% for key,label in [('draft','Drafts'),('published','Published'),('hidden','Hidden'),('new','Not created')] %}
+<a href="{{ url_for('admin_event_pack_workspace',status=key,q=search) }}" {% if status==key %}aria-current="page"{% endif %}><strong>{{ counts[key] }}</strong>{{ label }}</a>
+{% endfor %}
+</div>
+<form class="pack-search" method="get">
+<label>Search packs<input name="q" value="{{ search }}" placeholder="Reference, client or date"></label>
+<label>Status<select name="status">{% for key,label in [('all','All packs'),('draft','Drafts'),('published','Published'),('hidden','Hidden'),('new','Not created')] %}<option value="{{ key }}" {% if status==key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<button class="btn primary">Search</button><a class="btn" href="{{ url_for('admin_event_pack_workspace') }}">Clear</a>
+</form>
 {% if bookings %}
 <section class="panel">
     <h2>Booking packs</h2>
@@ -26,6 +41,6 @@
     </div>
 </section>
 {% else %}
-<p>Booking packs will appear here when a booking is ready for a pack.</p>
+<p>No packs match this view. Clear the filter or select another status.</p>
 {% endif %}
 {% endblock %}

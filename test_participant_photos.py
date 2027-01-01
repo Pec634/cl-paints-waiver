@@ -290,6 +290,56 @@ class ParticipantPhotosTest(unittest.TestCase):
             session['admin_last_activity'] = datetime.utcnow().timestamp() - 1900
         self.assertEqual(self.admin.get(f'/participant-photos/{photo.id}/image').status_code, 302)
 
+    def test_high_resolution_camera_jpeg_is_reduced_and_saved_privately(self):
+        # Use synthetic 50 MP grayscale pixels, never a real participant's photo.
+        raw = BytesIO()
+        exif = Image.Exif()
+        exif[274] = 6
+        exif[270] = 'PRIVATE CAMERA METADATA'
+        Image.new('L', (8000, 6250), 127).save(raw, 'JPEG', exif=exif)
+        raw.seek(0)
+        response = self.upload(self.admin, self.admin_path, headers={'Accept':'application/json'},
+                    image=(raw, '50MP-camera.jpg'))
+        self.assertEqual(response.status_code, 200, response.data)
+        photo = main.ParticipantPhoto.query.one()
+        with Image.open(BytesIO(photo.content)) as saved:
+            self.assertEqual(saved.format, 'JPEG')
+            self.assertEqual(max(saved.size), 1600)
+            self.assertLess(saved.width, saved.height)
+            self.assertFalse(saved.getexif())
+        self.assertEqual(main.app.test_client().get(f'/participant-photos/{photo.id}/image').status_code, 401)
+
+    def test_large_nonjpeg_and_extreme_jpeg_remain_bounded(self):
+        # 26 MP PNG is not safe to decode directly, the browser resizes it.
+        png = BytesIO()
+        Image.new('L', (5200, 5000), 0).save(png, 'PNG')
+        png.seek(0)
+        invalid = self.upload(self.admin, self.admin_path, headers={'Accept':'application/json'},
+                    image=(png, 'large.png'))
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn('too large to decode safely', invalid.json['error'])
+        self.assertEqual(main.ParticipantPhoto.query.count(), 0)
+        # Alter only JPEG's SOF dimensions (72 MP) to test the safety gate,
+        # without allocating 72 MP or attempting to decode its invalid payload.
+        jpg = BytesIO()
+        Image.new('L', (100, 100), 1).save(jpg, 'JPEG')
+        header = bytearray(jpg.getvalue())
+        offset = header.index(b'\xff\xc0')
+        header[offset+5:offset+7] = (8000).to_bytes(2,'big')
+        header[offset+7:offset+9] = (9000).to_bytes(2,'big')
+        excessive = self.upload(self.admin, self.admin_path, headers={'Accept':'application/json'},
+                    image=(BytesIO(header),'oversized-camera.jpg'))
+        self.assertEqual(excessive.status_code, 400)
+        self.assertIn('too large to decode safely', excessive.json['error'])
+        self.assertEqual(main.ParticipantPhoto.query.count(), 0)
+
+    def test_standard_upload_exposes_automatic_resize_control(self):
+        page = self.admin.get(self.admin_path+'?upload=1')
+        self.assertEqual(page.status_code,200)
+        self.assertIn(b'data-photo-standard',page.data)
+        self.assertIn(b'larger images resized automatically',page.data)
+        self.assertIn(b'20270101-auto-resize',page.data)
+
     def test_mobile_dialog_preview_cancel_and_file_choices(self):
         if not browsers.EDGE.is_file():
             self.skipTest('Microsoft Edge is not installed')

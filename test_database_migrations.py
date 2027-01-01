@@ -43,6 +43,11 @@ class DatabaseMigrationTest(unittest.TestCase):
                 # losing saved mode, announcement, prices or closing timing.
                 connection.execute("DELETE FROM portal_schema_revision WHERE revision='0020_event_display_starting_soon'")
                 connection.execute('ALTER TABLE event_display_settings DROP COLUMN starting_soon_minutes')
+                connection.execute("DELETE FROM portal_schema_revision WHERE revision='0029_event_pack_versions'")
+                connection.execute('DROP TABLE booking_pack_revision')
+                connection.execute("DELETE FROM portal_schema_revision WHERE revision='0027_staff_return_to_work'")
+                connection.execute("DROP TABLE staff_return_record")
+                connection.execute("DROP TABLE staff_return_policy")
                 connection.execute("DELETE FROM portal_schema_revision WHERE revision='0026_event_waiver_mode'")
                 connection.execute('ALTER TABLE event_display_settings DROP COLUMN waiver_mode')
                 connection.execute("DELETE FROM portal_schema_revision WHERE revision='0021_event_display_advanced_settings'")
@@ -74,6 +79,8 @@ class DatabaseMigrationTest(unittest.TestCase):
             self.assertIn('0024_pitch_fee_deadlines',pending_models.stderr)
             self.assertIn('0025_pitch_fee_corrections',pending_models.stderr)
             self.assertIn('0026_event_waiver_mode',pending_models.stderr)
+            self.assertIn('0027_staff_return_to_work',pending_models.stderr)
+            self.assertIn('0029_event_pack_versions',pending_models.stderr)
             model_upgrade = command('db-upgrade')
             self.assertEqual(model_upgrade.returncode, 0, model_upgrade.stderr)
             self.assertIn('0015_participant_photos', model_upgrade.stdout)
@@ -85,7 +92,11 @@ class DatabaseMigrationTest(unittest.TestCase):
             self.assertIn('0024_pitch_fee_deadlines',model_upgrade.stdout)
             self.assertIn('0025_pitch_fee_corrections',model_upgrade.stdout)
             self.assertIn('0026_event_waiver_mode',model_upgrade.stdout)
+            self.assertIn('0027_staff_return_to_work',model_upgrade.stdout)
+            self.assertIn('0029_event_pack_versions',model_upgrade.stdout)
             with closing(sqlite3.connect(database)) as connection:
+                self.assertEqual(connection.execute('SELECT COUNT(*) FROM staff_return_policy').fetchone()[0], 0)
+                self.assertEqual(connection.execute('SELECT COUNT(*) FROM staff_return_record').fetchone()[0], 0)
                 photo_columns = {column[1] for column in connection.execute('PRAGMA table_info(participant_photo)')}
                 self.assertTrue({'id','participant_id','client_id','content','created_at','uploaded_by'} <= photo_columns)
                 outcome_columns = {column[1] for column in connection.execute('PRAGMA table_info(event_float_outcome)')}
