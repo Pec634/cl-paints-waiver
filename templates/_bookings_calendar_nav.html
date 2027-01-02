@@ -1,8 +1,10 @@
-<nav class="bookings-calendar-nav" aria-label="Bookings and availability">
-    {% if not staff_portal or staff_can('admin_bookings') %}
-    <a class="btn" href="{{ url_for('admin_bookings') }}" data-bookings-switch{% if request.endpoint == 'admin_bookings' %} aria-current="page"{% endif %}>Bookings</a>
-    {% endif %}
-    {% if not staff_portal or staff_can('admin_calendar') %}
-    <a class="btn" href="{{ url_for('admin_calendar') }}" data-bookings-switch{% if request.endpoint == 'admin_calendar' %} aria-current="page"{% endif %}>Availability calendar</a>
-    {% endif %}
+<nav class="bookings-calendar-nav workspace-section-tabs" aria-label="Bookings and availability">
+{% if not staff_portal or staff_can('admin_bookings') %}
+<a class="btn" href="{{ url_for('admin_bookings') }}" data-bookings-switch{% if request.endpoint in ['admin_bookings','admin_calendar'] %} aria-current="page"{% endif %}>Bookings &amp; calendar</a>
+{% elif staff_can('admin_calendar') %}
+<a class="btn" href="{{ url_for('admin_calendar') }}"{% if request.endpoint=='admin_calendar' %} aria-current="page"{% endif %}>Availability calendar</a>
+{% endif %}
+{% for endpoint,label in [('admin_booking_drafts','Booking drafts'),('admin_event_pack_workspace','Event packs')] %}
+{% if not staff_portal or staff_can(endpoint) %}<a class="btn" href="{{ url_for(endpoint) }}"{% if request.endpoint==endpoint %} aria-current="page"{% endif %}>{{ label }}</a>{% endif %}
+{% endfor %}
 </nav>

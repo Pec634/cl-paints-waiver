@@ -3,7 +3,7 @@
 {% block content %}
 {% include '_communications_nav.html' %}
 <div class="top"><div><small>CL PAINTS STAFF</small><h1>Staff rota &amp; event checks</h1><p>Give each assigned person their checklist before their event. These rules never email customers.</p></div></div>
-<nav class="client-action-row" aria-label="Staff check sections"><a class="btn" href="#event-rota">Event rota</a><a class="btn" href="#staff-email-addresses">Staff emails</a><a class="btn" href="#staff-check-rules">Reminder rules</a><a class="btn" href="#check-history">Replies &amp; delivery</a></nav>
+<nav class="client-action-row" aria-label="Staff check sections" data-section-tabs><a class="btn" href="#event-rota">Event rota</a><a class="btn" href="#staff-email-addresses">Staff emails</a><a class="btn" href="#staff-check-rules">Reminder rules</a><a class="btn" href="#check-history">Replies &amp; delivery</a></nav>
 {% for category, message in get_flashed_messages(with_categories=true) %}<p class="{{ 'booking-admin-error' if category == 'error' else 'booking-admin-notice' }}" role="status">{{ message }}</p>{% endfor %}
 <section class="panel" id="event-rota"><h2>Upcoming staffing</h2>
   <p><a class="btn" href="{{ url_for('admin_staff_timesheets', _anchor='staff-setup') }}">Manage staff and assignments</a> <a class="btn" href="{{ url_for('connecteam_rota') }}">Open Connecteam rota</a></p>

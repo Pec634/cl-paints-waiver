@@ -10,7 +10,7 @@
         {% for item in (cell["items"] if cell.in_month else []) %}
         <a class="calendar-event calendar-event--{{ status_class(item) }}"{% if item.booking and cell.date == item.start.date() %} id="calendar-booking-{{ item.booking.id }}-{{ item.day }}"{% endif %} href="#calendar-detail-{{ detail_prefix }}{{ rows.index(item) }}" data-calendar-detail="calendar-detail-{{ detail_prefix }}{{ rows.index(item) }}" aria-haspopup="dialog">
           <span class="calendar-event-time">{{ item.start.strftime('%H:%M') }}–{{ item.end.strftime('%H:%M') }}</span>
-          <span>{{ event_title(item) if item.booking else item.label }}</span>
+          <span>{{ event_title(item) if item.booking else (item.label ~ ' · ' ~ item.block.contact_name) if item.get('planning') else item.label }}</span>
           <span class="calendar-event-status">{{ 'Collection game' if item.get('collection') else item.booking.status if item.booking else item.block_status }}{% if item.conflicts %} · Possible overlap{% endif %}</span>
         </a>
         {% endfor %}

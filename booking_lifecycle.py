@@ -165,7 +165,8 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
     def available(booking, index, start, end):
         buffer = timedelta(minutes=int(settings()['calendar_buffer_minutes']))
         client_id = app.extensions['booking_calendar_client_id'](booking)
-        if app.extensions['blocked_booking_time'](start - buffer, end + buffer, client_id):
+        if (app.extensions['blocked_booking_time'](start - buffer, end + buffer, client_id) or
+                app.extensions['booking_slot_reserved'](start-buffer,end+buffer,booking.id)):
             return False
         for row in app.extensions['calendar_rows']():
             if not row['booking']:
@@ -360,6 +361,7 @@ def register(app, db, models, Booking, Event, Change, Message, BookingRequest, E
         if not account:
             return redirect(url_for('client.login'))
         check()
+        app.extensions['lock_booking_slots'](booking_id)
         # Lock confirmed bookings in a consistent order before checking shared availability.
         Booking.query.filter(Booking.status == 'Accepted').order_by(Booking.id).with_for_update().all()
         app.extensions['availability_block_model'].query.order_by(app.extensions['availability_block_model'].id).with_for_update().all()

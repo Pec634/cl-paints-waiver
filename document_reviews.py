@@ -5,7 +5,7 @@ import json
 import secrets
 from uuid import uuid4
 
-from flask import abort, flash, redirect, request, session, url_for
+from flask import abort, flash, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError
 from waiver_eligibility import uk_today
 
@@ -29,6 +29,13 @@ def register(app,db,Setting,admin_required):
 
     app.extensions['document_review_snapshot']=snapshot
 
+    @app.get('/admin/safety/document-reviews')
+    @admin_required
+    def admin_document_review_page():
+        if session.get('pos_staff_id') or not session.get('admin_authenticated'):
+            abort(403)
+        return render_template('admin_document_reviews.html', document_reviews=snapshot(), review_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)))
+
     @app.post('/admin/dashboard/document-reviews')
     @admin_required
     def admin_document_reviews():
@@ -41,7 +48,7 @@ def register(app,db,Setting,admin_required):
         data=snapshot()
         if data['error'] or request.form.get('version')!=data['version']:
             flash('The document review list changed or could not be read. Reload it before editing.','error')
-            return redirect(url_for('admin_dashboard',_anchor='document-reviews'))
+            return redirect(url_for('admin_document_review_page'))
         records=[dict(id=item['id'],title=item['title'],due=item['due'].isoformat()) for item in data['items']]
         identity=request.form.get('id','')
         action=request.form.get('action')
@@ -55,7 +62,7 @@ def register(app,db,Setting,admin_required):
             except ValueError: due=None
             if not title or len(title)>120 or not due or not 2000<=due.year<=2100:
                 flash('Enter a document name and a valid review or expiry date.','error')
-                return redirect(url_for('admin_dashboard',_anchor='document-reviews'))
+                return redirect(url_for('admin_document_review_page'))
             if identity and not current: abort(404)
             if current:
                 current.update(title=title,due=due.isoformat())
@@ -63,7 +70,7 @@ def register(app,db,Setting,admin_required):
                 records.append(dict(id=uuid4().hex,title=title,due=due.isoformat()))
             else:
                 flash('The document review list supports up to 100 entries.','error')
-                return redirect(url_for('admin_dashboard',_anchor='document-reviews'))
+                return redirect(url_for('admin_document_review_page'))
         else: abort(400)
         try:
             if row is None:
@@ -75,4 +82,4 @@ def register(app,db,Setting,admin_required):
         except IntegrityError:
             db.session.rollback()
             flash('The list changed. Reload and try again.','error')
-        return redirect(url_for('admin_dashboard',_anchor='document-reviews'))
+        return redirect(url_for('admin_document_review_page'))

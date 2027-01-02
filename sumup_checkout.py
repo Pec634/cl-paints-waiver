@@ -223,11 +223,11 @@ def register(app,db,Checkout,Booking,Entry,current_client,admin_required,setting
 
     def create(booking, purpose, *, client_payment=False):
         if not configured():raise ValueError('Online payments have not been enabled yet. Please contact CL Paints to arrange payment.')
-        if db.engine.dialect.name == 'sqlite':
-            # SQLite ignores FOR UPDATE. Take its write lock before checking for an active checkout.
-            Booking.query.filter_by(id=booking.id).update({Booking.status: Booking.status}, synchronize_session=False)
+        app.extensions['lock_booking_slots'](booking.id)
         db.session.refresh(booking, with_for_update={'key_share': True})
         if not payments_allowed(booking):raise ValueError('CL Paints must review this booking and mark it Awaiting Payment before online payment is available.')
+        if booking.status == AWAITING_PAYMENT and app.extensions['booking_confirmation_time_blocked'](booking):
+            raise ValueError('This date and time is no longer available or is reserved during another payment. Contact CL Paints before paying.')
         widget = client_payment and booking.status == AWAITING_PAYMENT
         amount = payment_amounts(booking)[purpose]
         if amount <= 0:

@@ -30,6 +30,28 @@ class AdminLayoutTest(unittest.TestCase):
         self.assertIn(b'data-tone="warning"',page.data)
         self.assertIn(b'admin-layout.js',page.data)
 
+    def test_navigation_has_single_primary_destination_and_document_editor(self):
+        page=self.admin.get('/admin/dashboard')
+        html=page.get_data(as_text=True)
+        nav=html.split('aria-label="Admin navigation"',1)[1].split('</nav>',1)[0]
+        self.assertEqual(nav.count('href="/admin/communications/outgoing-emails"'),1)
+        self.assertNotIn('href="/admin/communications/history"',nav)
+        self.assertNotIn('href="/admin/legacy-waivers"',nav)
+        self.assertNotIn('dashboard-tools-row',html)
+        self.assertNotIn('name="title" maxlength="120"',html)
+        self.assertIn('data-section-tabs',html)
+        editor=self.admin.get('/admin/safety/document-reviews')
+        self.assertEqual(editor.status_code,200)
+        self.assertIn(b'name="version"',editor.data)
+        self.assertEqual(main.app.test_client().get('/admin/safety/document-reviews').status_code,302)
+        settings=self.admin.get('/admin/settings?section=booking')
+        self.assertIn(b'data-section-tabs',settings.data)
+        self.assertNotIn(b'id="admin-booking-email"',settings.data)
+        communications=self.admin.get('/admin/communications/configuration')
+        self.assertEqual(communications.status_code,200)
+        self.assertIn(b'id="admin-booking-email"',communications.data)
+        self.assertIn(b'data-section-tabs',communications.data)
+
     def test_records_detail_and_edit_keep_original_permissions_and_forms(self):
         path=f'/admin/clients/{self.account.id}'
         page=self.admin.get(path)

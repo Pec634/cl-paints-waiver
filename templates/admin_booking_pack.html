@@ -29,11 +29,11 @@
     <a class="btn" href="{{ url_for('admin_booking_pack_library', booking_id=booking.id) }}">Manage library</a>
 </div>
 <div class="pack-tabs" role="tablist" aria-label="Event pack workspace" hidden>
-    <button type="button" role="tab" id="tab-pack-setup" aria-controls="pack-setup" aria-selected="false">Start or reuse</button>
     <button type="button" role="tab" id="tab-edit-pack" aria-controls="edit-pack" aria-selected="false">Edit pack</button>
-    <button type="button" role="tab" id="tab-pack-history" aria-controls="pack-history" aria-selected="false">Version history{% if revisions %} <span class="pack-count">{{ revisions|length }}</span>{% endif %}</button>
-    <button type="button" role="tab" id="tab-publish-review" aria-controls="publish-review" aria-selected="false">Review &amp; publish</button>
     {% if published %}<button type="button" role="tab" id="tab-published-pack" aria-controls="published-pack" aria-selected="false">Published pack</button>{% endif %}
+    <button type="button" role="tab" id="tab-publish-review" aria-controls="publish-review" aria-selected="false">Review &amp; publish</button>
+    <button type="button" role="tab" id="tab-pack-setup" aria-controls="pack-setup" aria-selected="false">Start or reuse</button>
+    <button type="button" role="tab" id="tab-pack-history" aria-controls="pack-history" aria-selected="false">Version history{% if revisions %} <span class="pack-count">{{ revisions|length }}</span>{% endif %}</button>
 </div>
 <section class="panel pack-view" id="pack-setup" data-pack-view role="tabpanel" aria-labelledby="tab-pack-setup">
     <h2>Start or reuse a pack</h2>

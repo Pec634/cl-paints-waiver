@@ -18,92 +18,12 @@ Bookings | CL Paints
                 <h1>Bookings</h1>
                 <p>Client requests submitted through the CL Paints booking form.</p>
             </div>
-            <details class="booking-actions-menu">
-                <summary class="btn primary">Booking actions</summary>
-                <nav aria-label="Booking actions">
-                    <span class="booking-menu-heading">New bookings</span>
-                    {% if not staff_portal or staff_can('admin_booking_on_behalf') %}<a href="{{ url_for('admin_booking_on_behalf') }}">Create booking for a client</a>{% endif %}
-                    <a href="{{ url_for('booking_request') }}" target="_blank" rel="noopener">Customer booking form <span>(new tab)</span></a>
-                    {% if not staff_portal or staff_can('admin_choose_client_booking') %}
-                    <span class="booking-menu-heading">Client records</span><a href="{{ url_for('admin_choose_client_booking') }}">Create client profile from a booking</a>
-                    {% endif %}
-                    {% if not staff_portal or staff_can('admin_import_bookings') %}
-                    <span class="booking-menu-heading">Import existing bookings</span><a href="{{ url_for('admin_import_bookings') }}">Import bookings</a>
-                    {% endif %}
-                </nav>
-            </details>
+            {% include '_booking_actions_menu.html' %}
         </div>
         {% include '_bookings_calendar_nav.html' %}
 
         {% include '_booking_workflow_nav.html' %}
-        {% include '_admin_booking_notices.html' %}
-        <section class="panel" aria-labelledby="booking-requests-title">
-            <div class="panel-heading">
-                <div><h2 id="booking-requests-title">Booking requests</h2><p>Upcoming dates first, then past dates with the most recent first.</p></div>
-            </div>
-            {% if may_view_pitch %}
-            <link rel="stylesheet" href="{{ url_for('static',filename='pitch-fee-tracker.css') }}">
-            <a class="booking-pitch-overview" href="{{ url_for('admin_bookings',filter='pitch_fees',q=booking_query or none) }}"><strong>£{{ '%.2f'|format(pitch_outstanding) }} pitch fees outstanding</strong><span>{{ pitch_overdue }} overdue date{{ '' if pitch_overdue == 1 else 's' }} · view outstanding pitch fees</span></a>
-            {% endif %}
-            <form class="waiver-tools booking-list-controls" method="get" action="{{ url_for('admin_bookings') }}">
-                <label for="bookingStatusFilter">Show bookings</label>
-                <select name="filter" id="bookingStatusFilter">
-                    {% for value, label in booking_filters %}<option value="{{ value }}" {% if active_booking_filter == value %}selected{% endif %}>{{ label }} ({{ booking_filter_counts[value] }})</option>{% endfor %}
-                </select>
-                <label for="bookingSearch">Search bookings</label>
-                <input id="bookingSearch" name="q" value="{{ booking_query }}" type="search" placeholder="Name, email, phone, reference, event or date" maxlength="150">
-                <button class="btn primary" type="submit">Apply</button>
-                {% if booking_query %}<a class="btn" href="{{ url_for('admin_bookings', filter=active_booking_filter) }}">Clear search</a>{% endif %}
-            </form>
-            {% if booking_matches %}<p role="status">{{ booking_matches }} matching {{ 'booking' if booking_matches == 1 else 'bookings' }}</p>{% endif %}
-            {% if request.args.get('pdf_empty') %}<p role="alert">Select at least one booking request to preview.</p>{% endif %}
-            {% if visible_bookings %}
-            <form id="booking-pdf-form" method="post" action="{{ url_for('admin_booking_requests_pdf') }}" class="client-action-row">
-                <input type="hidden" name="csrf_token" value="{{ booking_pdf_csrf }}">
-                <input type="hidden" name="filter" value="{{ active_booking_filter }}">
-                <input type="hidden" name="q" value="{{ booking_query }}">
-                <input type="hidden" name="page" value="{{ booking_page }}">
-                <button class="btn" type="submit">Preview selected PDFs</button>
-            </form>
-            {% endif %}
-            <div class="booking-table booking-request-list">
-                {% for booking in visible_bookings %}
-                <article class="booking-row booking-request-card" id="booking-{{ booking.id }}" aria-labelledby="booking-title-{{ booking.id }}">
-                    <header class="booking-card-heading">
-                        <div class="booking-card-client"><h3 id="booking-title-{{ booking.id }}">
-                            {% if booking.id in booking_account_ids %}<a class="client-text-link" href="{{ url_for('admin_client_profile', client_id=booking_account_ids[booking.id]) }}">{{ booking.first_name }} {{ booking.last_name }}</a>{% else %}{{ booking.first_name }} {{ booking.last_name }}{% endif %}
-                        </h3><small>{{ booking.public_reference }}</small></div>
-                        {% set display_day = booking_days[booking.id][1] %}
-                        <div class="booking-card-event"><strong>{{ booking.event_type }}</strong><time datetime="{{ display_day.date().isoformat() }}">{{ display_day.strftime('%d %b %Y') }}</time></div>
-                        <div class="booking-card-status">
-                            {% set badge_status = booking.status %}{% include '_status_badge.html' %}
-                            {% if booking_pending_agreement(booking) %}<small>Client signature pending</small>{% endif %}
-                            {% if booking.id in pending_acknowledgements %}<small>Awaiting client acknowledgement</small>{% endif %}
-                            {% set progress = booking_checklists.get(booking.id) %}
-                            {% if progress %}<small>Checklist &middot; {{ progress.completed|length }} of {{ progress['items']|length }} tasks complete{% if progress.unpublished %} &middot; Unpublished{% endif %}</small>{% endif %}
-                        </div>
-                    </header>
-                    {% set pitch = pitch_summaries.get(booking.id) if pitch_summaries is defined else none %}
-                    {% if pitch and pitch.rows %}<a class="booking-pitch-overview compact" href="{{ url_for('admin_booking_detail',booking_id=booking.id,_anchor='pitch-fee-tracker') }}"><strong>Pitch fees: £{{ '%.2f'|format(pitch.remaining) }} left to pay</strong><span>£{{ '%.2f'|format(pitch.paid) }} paid of £{{ '%.2f'|format(pitch.total) }}{% if pitch.overdue %} · {{ pitch.overdue }} overdue{% endif %}{% if pitch.unknown %} · Some fees not set{% endif %}</span></a>{% endif %}
-                    <div class="booking-card-actions">
-                        <label class="booking-pdf-select"><input type="checkbox" name="booking_id" value="{{ booking.id }}" form="booking-pdf-form" aria-label="Select {{ booking.public_reference }} for PDF"> Select for PDF</label>
-                        <button class="btn small" type="submit" name="single" value="{{ booking.id }}" form="booking-pdf-form">Preview PDF</button>
-                        <a class="btn small primary" href="{{ url_for('admin_booking_detail', booking_id=booking.id) }}">View booking details</a>
-                        {% if booking_calendar_links.get(booking.id) and (not staff_portal or staff_can('admin_calendar')) %}<a class="btn small" href="{{ booking_calendar_links[booking.id] }}">Show on calendar</a>{% endif %}
-                        {% if not staff_portal or staff_can('admin_payments') %}<a class="btn small" href="{{ url_for('admin_payments', booking_id=booking.id) }}">Payments &amp; invoices</a>{% endif %}
-                        {% if not staff_portal or staff_can('admin_booking_pack') %}<a class="btn small" href="{{ url_for('admin_booking_pack', booking_id=booking.id) }}">Edit event pack</a>{% endif %}
-                    </div>
-                </article>
-                {% else %}<p class="booking-empty">No bookings match this filter.</p>{% endfor %}
-            </div>
-            {% if booking_pages > 1 %}
-            <nav class="calendar-booking-pages" aria-label="Booking pages">
-                {% if booking_page > 1 %}<a class="btn small" href="{{ url_for('admin_bookings', filter=active_booking_filter, q=booking_query or none, page=booking_page-1) }}">Previous page</a>{% endif %}
-                <span>Page {{ booking_page }} of {{ booking_pages }}</span>
-                {% if booking_page < booking_pages %}<a class="btn small" href="{{ url_for('admin_bookings', filter=active_booking_filter, q=booking_query or none, page=booking_page+1) }}">Next page</a>{% endif %}
-            </nav>
-            {% endif %}
-        </section>
+        {% include '_admin_booking_list.html' %}
     </main>
 </div>
 <script src="{{ url_for('static', filename='admin-booking-list.js') }}" defer></script>

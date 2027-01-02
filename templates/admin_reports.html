@@ -29,7 +29,7 @@
 <div class="report-controls panel">
 <div class="report-toolbar">
   <nav class="report-view-nav" aria-label="Report views">
-    {% for key, label in [('overview','Overview'),('targets','Targets & financial years'),('details','Detailed reports'),('locations','Locations')] %}
+    {% for key, label in [('details','Detailed reports'),('locations','Locations'),('overview','Overview'),('targets','Targets & financial years')] %}
     <button class="btn{% if key == 'overview' %} primary{% endif %}" type="button" data-report-tab="{{ key }}" aria-pressed="{{ 'true' if key == 'overview' else 'false' }}">{{ label }}</button>
     {% endfor %}
   </nav>

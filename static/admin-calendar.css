@@ -15,7 +15,7 @@
 .calendar-month-jump input { max-width: 100%; }
 .calendar-workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
 @media (min-width: 1100px) {
-  .calendar-workspace { grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr); }
+  .calendar-workspace:not(.calendar-workspace-tabs) { grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr); }
 }
 .admin main .calendar-workspace > .panel { min-width: 0; padding: 16px; }
 .calendar-bookings-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -41,11 +41,15 @@
   .calendar-month-controls .btn { flex: 1 1 0; min-width: 0; }
 }
 .calendar-status { display: inline-block; border-radius: 6px; padding: 5px 9px; font-size: .8rem; font-weight: 700; }
-.calendar-status--review, .availability-day .calendar-event--review { background: #fff3ce; color: #704b00; border-color: #bb890e; }
+.calendar-status--review, .availability-day .calendar-event--review { background: #dbeafe; color: #173b82; border-color: #3b70bd; }
+.calendar-status--payment, .availability-day .calendar-event--payment { background: #fff3ce; color: #704b00; border-color: #bb890e; }
 .calendar-status--accepted, .availability-day .calendar-event--accepted { background: #e0f3e7; color: #175735; border-color: #2e8754; }
 .calendar-status--inactive, .availability-day .calendar-event--inactive { background: #f5f5f5; color: #454545; border-color: #898989; }
-.calendar-status--unavailable, .availability-day .calendar-event--unavailable { background: #e9edf3; color: #394557; border-color: #758297; }
-.calendar-status--draft, .availability-day .calendar-event--draft { background: #f5edfd; color: #51336d; border-color: #8660a3; border-style: dashed; }
+.calendar-status--unavailable, .availability-day .calendar-event--unavailable { background: #fee2e2; color: #8d2020; border-color: #c24747; }
+.calendar-status--leave, .availability-day .calendar-event--leave { background: #f5e6d4; color: #693c19; border-color: #a76b39; }
+.calendar-status--legacy, .availability-day .calendar-event--legacy { background: #dce2f6; color: #333b75; border-color: #6876b4; }
+.calendar-status--collection, .availability-day .calendar-event--collection { background: #d6eaff; color: #124f73; border-color: #2e799e; border-style:dotted; }
+.calendar-status--draft, .availability-day .calendar-event--draft { background: #f2f4f8; color: #334155; border-color: #64748b; border-style: dashed; }
 .calendar-scroll { overflow-x: auto; }
 .calendar-scroll .availability-month { min-width: 366px; gap: 3px; }
 .calendar-workspace .availability-day { min-height: 65px; padding: 4px; }
@@ -90,14 +94,58 @@
 .calendar-day-number > span { display: inline; margin: 0; padding: 0; background: transparent; color: inherit; font-size: inherit; }
 .calendar-day-number > .calendar-agenda-date, .calendar-agenda-empty { display: none; }
 
+/* Keep the actual Mon–Sun month grid on phones, including empty dates. */
+.calendar-workspace-tabs { grid-template-columns: minmax(0,1fr); }
 @media (max-width: 600px) {
-  .calendar-scroll .availability-month { grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; margin-block: 8px; }
-  .availability-month > strong, .calendar-workspace .availability-day:not(.today, :has(.calendar-event)),
-  .calendar-day-number > .calendar-grid-date { display: none; }
-  .calendar-day-number > .calendar-agenda-date { display: inline; }
-  .calendar-month-panel:not(:has(.calendar-event)) > .calendar-agenda-empty { display: block; }
-  .calendar-workspace .availability-day { min-height: 0; padding: 10px; }
-  .availability-day a.calendar-event { min-height: 44px; padding: 8px 10px; font-size: .875rem; }
+  .admin main .calendar-workspace > .panel { padding: 8px; }
+  .calendar-scroll .availability-month { grid-template-columns: repeat(7,minmax(0,1fr)); min-width: 0; gap: 3px; margin-block: 8px; }
+  .calendar-scroll .availability-month > strong { display:block; text-align:center; font-size:.68rem; min-width:0; overflow-wrap:normal; }
+  .calendar-workspace .availability-day { display:block; min-height:50px; min-width:0; border-radius:6px; padding:3px 2px; }
+  .calendar-day-number > .calendar-grid-date { display:inline; }
+  .calendar-day-number > .calendar-agenda-date, .calendar-agenda-empty { display:none; }
+  .availability-day > .calendar-day-number { font-size:.8rem; }
+  .availability-day.today > .calendar-day-number { padding:0 4px; }
+  .availability-day a.calendar-event {
+    min-height:44px; padding:3px 2px; margin-top:3px; font-size:.66rem; line-height:1.15;
+    border-radius:4px; overflow:hidden; position:relative;
+  }
+  .availability-day .calendar-event span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+  .availability-day .calendar-event-time { font-size:.63rem; }
+  .availability-day .calendar-event-status { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
   .calendar-page-tools > .btn { flex: 1 1 auto; }
   .calendar-event-dialog { max-height: 85dvh; }
+}
+
+.calendar-status--planning,.availability-day .calendar-event--planning{background:#fce7f3;color:#872653;border-color:#c05a90}
+.calendar-status--note,.availability-day .calendar-event--note{background:#dff5f2;color:#115e59;border-color:#268e87}
+.calendar-status--giveaway,.availability-day .calendar-event--giveaway{background:#eee5ff;color:#523483;border-color:#8064ba}
+[data-planning-fields][hidden],[data-hold-period][hidden],[data-calendar-account][hidden],[data-calendar-account-hint][hidden]{display:none!important}
+#calendar-entries .client-grid{gap:12px}
+
+.calendar-workspace-tabs:not(:has([data-workspace-tab-panel]:not([hidden]))):has([data-workspace-tab-panel]){display:none}
+
+.combined-booking-calendar{grid-template-columns:minmax(0,1fr);gap:20px}
+.combined-booking-list{min-width:0}
+.calendar-entry-workspace{margin-top:16px}
+.calendar-entry-workspace > summary{cursor:pointer;padding:12px}
+.calendar-entry-workspace[open] > summary{margin-bottom:12px}
+
+/* One workspace, two independent columns when there is enough actual space.
+   Narrow phones keep the calendar's complete seven-day grid above the bookings. */
+.admin main:has(.combined-booking-calendar){container-name:bookingworkspace;container-type:inline-size}
+@media(min-width:1100px){
+ .combined-booking-calendar{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start;gap:16px}
+}
+@container bookingworkspace (min-width:760px){
+ .combined-booking-calendar{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start;gap:16px}
+ .combined-booking-list .booking-request-list{max-height:68vh;max-height:68dvh;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px}
+ .combined-booking-list .booking-card-heading{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}
+ .combined-booking-list .booking-card-event{grid-row:2;grid-column:1 / -1}
+ .combined-booking-list .booking-card-status{text-align:end;max-width:10rem}
+ .combined-booking-list .booking-list-controls{display:flex;align-items:center;flex-wrap:wrap}
+ .combined-booking-list .booking-list-controls select,.combined-booking-list .booking-list-controls input[type=search]{width:100%;min-width:0;flex:1 1 100%}
+ .combined-booking-calendar .calendar-scroll .availability-month{min-width:0}
+}
+@container bookingworkspace (max-width:759px){
+ .combined-booking-calendar{grid-template-columns:minmax(0,1fr)}
 }

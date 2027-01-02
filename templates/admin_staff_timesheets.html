@@ -2,7 +2,7 @@
 {% block title %}Staff clocking & timesheets | CL Paints{% endblock %}
 {% block content %}
 <div class="top"><div><small>STAFF &amp; EVENTS</small><h1>Staff clocking &amp; timesheets</h1><p>Assign staff, see who is working and review hours. All displayed times use UK time.</p></div></div>
-<nav class="client-action-row" aria-label="Timesheet sections"><a class="btn" href="#working-now">Working now</a><a class="btn" href="#time-records">Timesheets</a><a class="btn" href="#staff-setup">Staff &amp; assignments</a></nav>
+<nav class="client-action-row" aria-label="Timesheet sections" data-section-tabs><a class="btn" href="#working-now">Working now</a><a class="btn" href="#time-records">Timesheets</a><a class="btn" href="#staff-setup">Staff &amp; assignments</a></nav>
 {% if assign_booking %}
 <link rel="stylesheet" href="{{ url_for('static',filename='operational-sheets.css') }}">
 <button class="btn primary" type="button" data-open-sheet hidden>Select booking staff</button>

@@ -26,6 +26,7 @@ def register(app, db, Booking, Event, admin_required, schedule, settings):
     def admin_edit_booking(booking_id):
         from payment_workflow import NO_PAYMENT_REQUIRED, validate_payment_preference
 
+        if request.method=='POST':app.extensions['lock_booking_slots'](booking_id)
         booking = Booking.query.filter_by(id=booking_id).with_for_update().first_or_404()
         if booking.status not in ('Under Review', 'Awaiting Payment', 'Accepted'):
             return jsonify(error='Only active bookings can be edited here.'), 409
@@ -155,13 +156,16 @@ def register(app, db, Booking, Event, admin_required, schedule, settings):
             timing_fields = ('date', 'start_time', 'finish_time')
             original_times = [tuple(event[field] for field in timing_fields) for event in original_events]
             updated_times = [tuple(event[field] for field in timing_fields) for event in updated_events]
+            if updated_times!=original_times and app.extensions['booking_has_open_checkout'](booking.id):
+                raise ValueError('A payment checkout is still open. Verify or close it before changing the event dates.')
             if booking.status == 'Accepted':
                 if updated_times != original_times:
                     raise ValueError('Use Activity & date changes to propose new dates or times for an accepted booking.')
             client_id = app.extensions['booking_calendar_client_id'](booking)
             for event_date, starts, ends in set(updated_times) - set(original_times):
-                if app.extensions['blocked_booking_time'](datetime.fromisoformat(event_date + 'T' + starts),
-                        datetime.fromisoformat(event_date + 'T' + ends), client_id):
+                start=datetime.fromisoformat(event_date+'T'+starts);end=datetime.fromisoformat(event_date+'T'+ends)
+                if (app.extensions['blocked_booking_time'](start,end,client_id) or
+                        app.extensions['booking_slot_reserved'](start,end,booking.id)):
                     raise ValueError('The new time overlaps unavailable time or a hold for another client.')
             keys = [(event['date'], event['start_time']) for event in updated_events]
             if len(set(keys)) != len(keys):

@@ -7,7 +7,13 @@
 <div class="admin">{% include '_admin_sidebar.html' %}<main class="settings-main" data-settings-section="{{ request.form.get('section', '') }}">{% include '_editor_workspace_nav.html' %}
 {% if active_tab == 'email' %}{% include '_communications_nav.html' %}{% else %}<header class="top"><div><small>CL PAINTS MANAGEMENT SYSTEM</small><h1>Settings</h1><p>Manage your business details, booking rules and admin account.</p></div></header>{% endif %}
 {% for category, message in get_flashed_messages(with_categories=true) %}<p class="{{ 'booking-admin-error' if category == 'error' else 'booking-admin-notice' }}" role="status">{{ message }}</p>{% endfor %}
-{% if active_tab == 'general' %}<p class="report-note">Pricing changes apply to new booking requests. Existing bookings keep their saved event estimates and travel rules. Service credentials remain in your server configuration.</p>{% endif %}
+{% if active_tab == 'general' %}
+<nav class="workspace-section-tabs" data-section-tabs data-default-section="{{ request.form.get('section') or request.args.get('section','business') }}" aria-label="Settings sections">
+{% for key,label in [('account','Account & security'),('operations','Availability settings'),('booking','Booking rules & pricing'),('business','Business details'),('website_giveaway','Giveaway announcements'),('login-reviews','Login page reviews'),('qr-generator','QR code generator'),('social','Social media & reviews'),('travel','Travel charges')] %}
+<a class="btn" href="#{{ key }}">{{ label }}</a>
+{% endfor %}
+</nav>
+<p class="report-note">Pricing changes apply to new booking requests. Existing bookings keep their saved event estimates and travel rules. Service credentials remain in your server configuration.</p>{% endif %}
 <div class="settings-grid{% if active_tab == 'general' %} settings-columns{% endif %}">
 {% if active_tab == 'email' %}
 {% include '_email_composer.html' %}
@@ -16,30 +22,23 @@
 <form id="business" method="post" class="panel"><h2>Business details</h2><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="section" value="business"><div class="booking-fields">
 {{ field('Business name', 'business_name') }}{{ field('Contact email', 'contact_email', 'email') }}{{ field('Phone', 'phone', 'tel') }}{{ field('Website', 'website', 'url') }}
 </div><button data-admin-sticky-save class="btn primary" type="submit">Save business details</button></form>
-<form id="admin-booking-email" method="post" class="panel client-form">
-<h2>Booking emails for CL Paints</h2>
-<p>Receive new bookings, client change and cancellation requests, and booking messages at {{ settings.contact_email }}.</p>
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<input type="hidden" name="section" value="admin_booking_email">
-<label><input type="checkbox" name="enabled" value="yes" {% if settings.admin_booking_email_enabled == 'yes' %}checked{% endif %}> Email me booking updates</label>
-<button class="btn primary">Save booking email preference</button>
-</form>
+
 <form id="booking" method="post" class="panel"><h2>Booking rules</h2><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="section" value="booking"><div class="booking-fields">
-{{ field('Hourly rate (Ãƒâ€šÃ‚Â£)', 'hourly_rate', 'number', '0.01', '10000', '0.01') }}<label class="booking-field"><span>Extra time per 15 minutes (GBP)</span><input type="number" name="extra_time_rate" min="1" max="2500" step="0.01" value="{{ settings.extra_time_rate }}"></label><p>Leave blank to use one quarter of the standard hourly rate. <a href="{{ url_for('pos_booking_extra_time', _anchor='extra-time-help') }}">Extra-time till guide</a></p>{{ field('Minimum hours per event', 'minimum_hours', 'number', '0.5', '24', '0.01') }}{{ field('Maximum event dates per request', 'max_event_dates', 'number', '1', '10', '1') }}
+{{ field('Hourly rate (£)', 'hourly_rate', 'number', '0.01', '10000', '0.01') }}<label class="booking-field"><span>Extra time per 15 minutes (GBP)</span><input type="number" name="extra_time_rate" min="1" max="2500" step="0.01" value="{{ settings.extra_time_rate }}"></label><p>Leave blank to use one quarter of the standard hourly rate. <a href="{{ url_for('pos_booking_extra_time', _anchor='extra-time-help') }}">Extra-time till guide</a></p>{{ field('Minimum hours per event', 'minimum_hours', 'number', '0.5', '24', '0.01') }}{{ field('Maximum event dates per request', 'max_event_dates', 'number', '1', '10', '1') }}
 </div><button data-admin-sticky-save class="btn primary" type="submit">Save booking rules</button></form>
 <form id="travel" method="post" class="panel"><h2>Travel charges</h2><p>One-way road miles, calculated separately for each event date.</p><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="section" value="travel"><div class="booking-fields">
-{{ field('Free miles per event date', 'free_miles', 'number', '0', '10000', '0.01') }}{{ field('Charge per additional mile (Ãƒâ€šÃ‚Â£)', 'mile_rate', 'number', '0', '1000', '0.01') }}{{ field('Maximum travel charge per booking (Ãƒâ€šÃ‚Â£)', 'travel_cap', 'number', '0', '10000', '0.01') }}
+{{ field('Free miles per event date', 'free_miles', 'number', '0', '10000', '0.01') }}{{ field('Charge per additional mile (£)', 'mile_rate', 'number', '0', '1000', '0.01') }}{{ field('Maximum travel charge per booking (£)', 'travel_cap', 'number', '0', '10000', '0.01') }}
 </div><button data-admin-sticky-save class="btn primary" type="submit">Save travel charges</button></form>
 <form id="operations" method="post" class="panel client-form"><h2>Availability</h2><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="section" value="operations"><label>Setup/travel buffer on each side (minutes)<input type="number" min="0" max="240" name="calendar_buffer_minutes" value="{{ settings.calendar_buffer_minutes }}" required></label><input type="hidden" name="reminder_days" value="{{ settings.reminder_days }}"><input type="hidden" name="public_app_url" value="{{ settings.public_app_url }}"><p><a href="{{ url_for('communications_configuration') }}">Manage notification and reminder settings</a></p><button class="btn primary">Save operations settings</button></form>
 <form id="account" method="post" class="panel"><h2>Admin account</h2><p>Enter your current password to update your recovery email or password.</p><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="section" value="account"><div class="booking-fields">
 {{ field('Password-recovery email', 'recovery_email', 'email') }}
 <label class="booking-field"><span>Current password</span><input type="password" name="current_password" autocomplete="current-password" required></label>
-<label class="booking-field"><span>New password (optional)</span><input type="password" name="new_password" autocomplete="new-password" minlength="12" maxlength="128"><small>12ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“128 characters. Leave blank to keep your password.</small></label>
+<label class="booking-field"><span>New password (optional)</span><input type="password" name="new_password" autocomplete="new-password" minlength="12" maxlength="128"><small>12–128 characters. Leave blank to keep your password.</small></label>
 <label class="booking-field"><span>Confirm new password</span><input type="password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="128"></label>
 </div><button data-admin-sticky-save class="btn primary" type="submit">Save account settings</button></form>
 </div>
 <div class="settings-column">
-<section class="panel settings-business-tools"><h2>Business tools</h2><p>Manage your availability or download and restore business backups.</p><div class="actions"><a class="btn" href="{{ url_for('admin_calendar') }}">Availability calendar</a><a class="btn" href="{{ url_for('backups') }}">Backup &amp; recovery</a></div></section>
+
 {% include '_settings_qr_code.html' %}
 <form id="social" method="post" class="panel client-form"><h2>Social media &amp; reviews</h2><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="section" value="social">{{ field('Facebook', 'facebook_url', 'url') }}{{ field('Instagram', 'instagram_url', 'url') }}{{ field('Trustpilot reviews', 'trustpilot_url', 'url') }}<p>Leave a link blank to hide it from the client portal.</p><button class="btn primary">Save social links</button></form>
 <form id="website_giveaway" method="post" class="panel client-form" data-warn-unsaved><h2>Website giveaway announcements</h2><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="section" value="website_giveaway"><label>Announcement<textarea name="website_giveaway_announcement" rows="5" maxlength="2000">{{ settings.website_giveaway_announcement }}</textarea></label><p>Publish draw updates or winning entry references here. Avoid publishing entrants’ private details. Enabled giveaway forms are linked automatically.</p><button class="btn primary">Save announcement</button></form>

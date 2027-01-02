@@ -1,7 +1,7 @@
 {% extends 'rewards/base.html' %}
-{% block title %}Unavailable time history | CL Paints{% endblock %}
+{% block title %}Calendar entry history | CL Paints{% endblock %}
 {% block content %}
-<h1>Unavailable time history</h1>
+<h1>Calendar entry history</h1>
 <p><a class="btn" href="{{ url_for('admin_calendar') }}">Back to calendar</a></p>
 <section class="panel" aria-label="Calendar changes">
   {% for change in changes.items %}
@@ -10,7 +10,7 @@
     <p>{{ change.actor }} &middot; {{ change.recorded_at.strftime('%d %b %Y %H:%M') }} UTC</p>
     {% for label, snapshot in [('Previous', change.before), ('Saved', change.after)] if snapshot %}
     <p><strong>{{ label }}</strong> {{ snapshot.starts }} to {{ snapshot.ends }} (UK time)</p>
-    {% if snapshot.reason %}<p>{{ snapshot.reason }}</p>{% endif %}
+    {% if snapshot.kind not in ['provisional','enquiry_note'] or may_view_clients %}{% if snapshot.reason %}<p>{{ snapshot.reason }}</p>{% endif %}{% if snapshot.contact_name %}<p>{{ snapshot.contact_name }} · {{ snapshot.contact_email }}</p>{% endif %}{% if snapshot.expires_at %}<p>Expiry {{ snapshot.expires_at }} UTC</p>{% endif %}{% if snapshot.converted_booking_id %}<p>Converted to booking request #{{ snapshot.converted_booking_id }}</p>{% endif %}{% endif %}
     {% endfor %}
   </article>
   {% else %}<p>No unavailable time changes recorded yet.</p>{% endfor %}

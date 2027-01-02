@@ -1,0 +1,14 @@
+            <details class="booking-actions-menu">
+                <summary class="btn primary">Booking actions</summary>
+                <nav aria-label="Booking actions">
+                    <span class="booking-menu-heading">New bookings</span>
+                    {% if not staff_portal or staff_can('admin_booking_on_behalf') %}<a href="{{ url_for('admin_booking_on_behalf') }}">Create booking for a client</a>{% endif %}
+                    <a href="{{ url_for('booking_request') }}" target="_blank" rel="noopener">Customer booking form <span>(new tab)</span></a>
+                    {% if not staff_portal or staff_can('admin_choose_client_booking') %}
+                    <span class="booking-menu-heading">Client records</span><a href="{{ url_for('admin_choose_client_booking') }}">Create client profile from a booking</a>
+                    {% endif %}
+                    {% if not staff_portal or staff_can('admin_import_bookings') %}
+                    <span class="booking-menu-heading">Import existing bookings</span><a href="{{ url_for('admin_import_bookings') }}">Import bookings</a>
+                    {% endif %}
+                </nav>
+            </details>

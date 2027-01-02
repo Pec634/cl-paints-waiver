@@ -93,7 +93,7 @@ class StaffPermissionsTest(unittest.TestCase):
         self.assertIn(b'Event packs',page.data)
         self.assertEqual(login.get('/permission-test/admin_event_pack_workspace').status_code,200)
         self.assertIn(b'aria-label="Admin navigation"',page.data)
-        self.assertIn(b'data-nav-group="Bookings &amp; calendar"',page.data)
+        self.assertIn(b'data-nav-group="Bookings"',page.data)
         self.assertNotIn(b'Point of sale',page.data)
         self.assertNotIn(b'Backup',page.data)
         self.assertNotIn(b'Staff accounts',page.data)

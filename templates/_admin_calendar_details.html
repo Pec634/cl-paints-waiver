@@ -1,4 +1,4 @@
-{% macro status_class(row) -%}{% if row.get('draft') %}draft{% elif row.get('collection') %}review{% elif not row.booking %}unavailable{% elif row.get('calendar_inactive') %}inactive{% elif row.booking.status == 'Accepted' %}accepted{% else %}review{% endif %}{%- endmacro %}
+{% macro status_class(row) -%}{% if row.get('draft') %}draft{% elif row.get('collection') %}collection{% elif row.get('block_kind')=='provisional' %}planning{% elif row.get('block_kind')=='enquiry_note' %}note{% elif row.get('block_kind')=='giveaway_hold' %}giveaway{% elif row.get('block_kind')=='client_hold' %}legacy{% elif row.get('block_kind')=='annual_leave' %}leave{% elif not row.booking %}unavailable{% elif row.get('calendar_inactive') %}inactive{% elif row.booking.status == 'Accepted' %}accepted{% elif row.booking.status == 'Awaiting Payment' %}payment{% else %}review{% endif %}{%- endmacro %}
 {% macro event_title(row, client_id=none) -%}
 {% if client_id %}<a class="client-text-link" href="{{ url_for('admin_client_profile', client_id=client_id) }}">{{ row.booking.first_name }} {{ row.booking.last_name }}</a>{% else %}{{ row.booking.first_name }} {{ row.booking.last_name }}{% endif %} · {{ row.event.get('event_type') or row.booking.event_type }}{% if row.event.get('theme') or row.booking.theme %} — {{ row.event.get('theme') or row.booking.theme }}{% endif %}
 {%- endmacro %}
@@ -8,7 +8,7 @@
 <p>{{ row.start.strftime('%A %d %B %Y %H:%M') }} &ndash; {{ row.end.strftime('%H:%M') }} (UK time)</p>
 <p>This time is still available to book.</p>{% if not staff_portal or staff_can('admin_booking_draft') %}<a class="btn" href="{{ url_for('admin_booking_draft', key=row.draft) }}">View draft summary</a>{% endif %}
 {% elif row.get('collection') %}
-<p class="calendar-status calendar-status--review">CL Creates collection game</p><h3>{{ row.label }}</h3><p>{{ row.start.strftime('%d/%m/%Y %H:%M') }} UK time. Face-painting availability is open during collection games.</p>{% if not staff_portal or staff_can('creates_collection') %}<a class="btn" href="{{ url_for('creates_collection') }}">Manage home-game collection</a>{% endif %}
+<p class="calendar-status calendar-status--collection">CL Creates collection game</p><h3>{{ row.label }}</h3><p>{{ row.start.strftime('%d/%m/%Y %H:%M') }} UK time. Face-painting availability is open during collection games.</p>{% if not staff_portal or staff_can('creates_collection') %}<a class="btn" href="{{ url_for('creates_collection') }}">Manage home-game collection</a>{% endif %}
 {% elif row.booking %}
 {% set booking = row.booking %}
 <p class="calendar-status calendar-status--{{ status_class(row) }}">{{ booking.status }}</p>
@@ -20,8 +20,17 @@
 <p>Setup / travel buffer {{ row.occupied_start.strftime('%d/%m/%Y %H:%M') }}–{{ row.occupied_end.strftime('%d/%m/%Y %H:%M') }}</p>
 {% endif %}
 {% if not staff_portal or staff_can('admin_booking_detail') %}<a class="btn" href="{{ url_for('admin_booking_detail', booking_id=booking.id, calendar_day=row.day) }}">Open full booking</a>{% endif %}
+{% elif row.get('planning') %}
+<p class="calendar-status calendar-status--{{ status_class(row) }}">{{ row.block_status }}</p>
+<h3>{{ row.block.contact_name }}</h3><p>{{ row.block.contact_email }}{% if row.block.client %} · <a href="{{ url_for('admin_client_profile',client_id=row.block.client_id) }}">{{ row.block.client.account_number }}</a>{% endif %}</p>
+<p>{{ row.start.strftime('%A %d %B %Y %H:%M') }}–{{ row.end.strftime('%H:%M') }} (UK time)</p>
+<p>This date is still available to other clients.</p>
+{% if row.block.expiry_local %}<p>Expires {{ row.block.expiry_local.strftime('%d %b %Y %H:%M %Z') }}</p>{% endif %}
+{% if row.block.reason %}<p>{{ row.block.reason }}</p>{% endif %}
+<a class="btn" href="{{ url_for('edit_availability_block',block_id=row.block_id) }}">Edit calendar entry</a>
+{% if not staff_portal or staff_can('admin_booking_on_behalf') %}<a class="btn primary" href="{{ url_for('admin_booking_on_behalf',planning_id=row.block_id) }}">Prepare booking form</a>{% endif %}
 {% else %}
-<p class="calendar-status calendar-status--unavailable">{{ row.block_status }}</p>
+<p class="calendar-status calendar-status--{{ status_class(row) }}">{{ row.block_status }}</p>
 <h3>{{ row.label }}</h3>
 <p>{{ row.start.strftime('%d/%m/%Y %H:%M') }}–{{ row.end.strftime('%d/%m/%Y %H:%M') }} (UK time)</p>
 {% if row.block_id %}<a class="btn" href="{{ url_for('edit_availability_block', block_id=row.block_id) }}">Edit unavailable time</a>{% endif %}

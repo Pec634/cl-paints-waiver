@@ -10,6 +10,7 @@
     <a class="btn" href="{{ url_for('admin_record_imports', kind='waivers') }}">Import legacy waivers</a>
     {% endif %}
 </header>
+{% include '_waiver_records_nav.html' %}
 <section class="panel" aria-labelledby="legacy-waiver-search">
     <form method="get" class="portal-filter">
         <label id="legacy-waiver-search">

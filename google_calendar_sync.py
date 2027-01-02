@@ -169,13 +169,14 @@ def register(app, db, Setting, Booking, schedule, settings, admin_required):
             zone = ZoneInfo('Europe/London')
             Block = app.extensions['availability_block_model']
             for block in Block.query.all():
+                if block.converted_booking_id or block.kind in ('provisional','enquiry_note'):continue
                 identity = f'{namespace}:block:{block.id}:{block.starts_at.isoformat()}:{block.ends_at.isoformat()}'
                 event_id = hashlib.sha256(identity.encode()).hexdigest()
                 desired[event_id] = dict(
                     summary=f'CL Paints · {block.calendar_label}',
                     start={'dateTime': block.starts_at.replace(tzinfo=zone).isoformat(), 'timeZone': 'Europe/London'},
                     end={'dateTime': block.ends_at.replace(tzinfo=zone).isoformat(), 'timeZone': 'Europe/London'},
-                    status='tentative' if block.kind == 'client_hold' else 'confirmed',
+                    status='tentative' if block.kind in ('client_hold','giveaway_hold') else 'confirmed',
                     transparency='opaque', visibility='private',
                     extendedProperties={'private': {'clpaints_sync': namespace}})
             token = access_token()

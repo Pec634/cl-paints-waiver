@@ -1,7 +1,7 @@
 {% extends 'rewards/base.html' %}
-{% block title %}Edit unavailable time | CL Paints{% endblock %}
+{% block title %}Edit calendar entry | CL Paints{% endblock %}
 {% block content %}
-<h1>Edit unavailable time</h1>
+<h1>Edit calendar entry</h1>
 <form method="post" class="panel client-form">
   <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
   <p>{{ block.calendar_label.split(' · ', 1)[0] }}</p>
@@ -9,6 +9,13 @@
     <label>Starts (UK time)<input type="datetime-local" name="starts_at" step="1" value="{{ request.form.get('starts_at', block.starts_at.isoformat(timespec='seconds')) }}" required></label>
     <label>Ends (UK time)<input type="datetime-local" name="ends_at" step="1" value="{{ request.form.get('ends_at', block.ends_at.isoformat(timespec='seconds')) }}" required></label>
   </div>
+  {% if block.kind=='client_hold' and may_view_clients %}<div class="booking-admin-notice"><strong>Existing reserved hold</strong><p>Older holds are left reserved until you classify them. Reclassify ordinary interest to make the date publicly available, or retain exclusive reservation for a giveaway winner.</p><label>Reclassify<select name="reclassify"><option value="">Keep existing reservation</option><option value="provisional">Provisional interest · 48 hours, non-exclusive</option><option value="giveaway_hold">Giveaway winner hold · exclusive</option></select></label></div>{% endif %}
+  {% if block.planning %}
+  <p>This entry does not reserve the date.</p>
+  <div class="client-grid"><label>Client name<input name="contact_name" required maxlength="200" value="{{ request.form.get('contact_name',block.contact_name or '') }}"></label><label>Client email<input name="contact_email" type="email" required maxlength="255" value="{{ request.form.get('contact_email',block.contact_email or '') }}"></label></div>
+  <label>Linked account (optional)<select name="client_id"><option value="">No linked account</option>{% for client in block_clients %}<option value="{{ client.id }}"{% if client.id==block.client_id %} selected{% endif %}>{{ client.account_number }} · {{ client.email }}</option>{% endfor %}</select></label>
+  {% if block.kind=='provisional' %}<p>Current expiry: {{ block.expiry_local.strftime('%d %b %Y %H:%M %Z') if block.expiry_local else 'Not set' }}{% if block.expired %} · Expired{% endif %}</p><label>Restart interest period (hours, optional)<input name="hold_hours" type="number" min="1" max="168" placeholder="Leave blank to retain expiry"></label>{% endif %}
+  {% endif %}
   <label>Internal notes (optional)<textarea name="reason" maxlength="200" rows="3">{{ request.form.get('reason', block.reason) }}</textarea></label>
   {% if overlaps %}
   <div class="booking-admin-notice" role="status">
@@ -23,7 +30,7 @@
     <a class="btn" href="{{ url_for('admin_calendar', month=block.starts_at.strftime('%Y-%m')) }}">Cancel</a>
     <button class="btn danger" type="submit" formnovalidate
             formaction="{{ url_for('delete_availability_block', block_id=block.id) }}"
-            onclick="return confirm('Delete this unavailable period and release its dates?');">Delete unavailable time</button>
+            onclick="return confirm('Remove this calendar entry?');">Remove calendar entry</button>
   </div>
 </form>
 {% endblock %}

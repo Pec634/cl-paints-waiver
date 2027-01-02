@@ -108,7 +108,11 @@ class ManagementWorkspaceTest(unittest.TestCase):
 
     def test_document_dates_are_owner_only_and_due_actions_use_approved_dates(self):
         page=self.admin.get('/admin/dashboard')
-        self.assertIn(b'No document dates added yet',page.data)
+        self.assertNotIn(b'No document dates added yet',page.data)
+        self.assertIn(b'/admin/safety/document-reviews',page.data)
+        editor=self.admin.get('/admin/safety/document-reviews')
+        self.assertEqual(editor.status_code,200)
+        self.assertIn(b'No document dates added yet',editor.data)
         get=main.app.extensions['document_review_snapshot']
         old=get()
         self.assertEqual(old['items'],[])
@@ -118,6 +122,7 @@ class ManagementWorkspaceTest(unittest.TestCase):
         self.assertEqual(self.admin.post(url,data={**data,'csrf_token':'bad'}).status_code,400)
         staff=self.staff_client(['event_day'])
         self.assertEqual(staff.post(url,data={**data,'csrf_token':'staff-token'}).status_code,403)
+        self.assertEqual(staff.get('/admin/safety/document-reviews').status_code,403)
         self.assertEqual(self.admin.post(url,data=data).status_code,302)
         saved=get()
         self.assertEqual(saved['items'][0]['title'],'Risk assessment demo')

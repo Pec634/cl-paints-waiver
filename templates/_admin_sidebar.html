@@ -20,55 +20,61 @@
         {% endif %}
         <hr class="admin-nav-divider">
         {% for group, endpoint, label, active in [
-            ('Bookings & calendar', 'admin_bookings', 'Bookings', current in ['admin_bookings', 'admin_booking_request', 'admin_booking_activity', 'admin_booking_messages']),
-            ('Bookings & calendar', 'admin_event_pack_workspace', 'Event packs', current in ['admin_event_pack_workspace', 'admin_booking_pack', 'admin_booking_pack_library']),
-            ('Bookings & calendar', 'admin_calendar', 'Availability calendar', current == 'admin_calendar'),
-            ('Bookings & calendar', 'forms_offers', 'Booking forms & offers', current == 'forms_offers'),
-            ('Bookings & calendar', 'admin_booking_terms', 'Booking terms & conditions', current == 'admin_booking_terms'),
+            ('Bookings', 'admin_bookings', 'Bookings & calendar', current in ['admin_bookings', 'admin_calendar', 'admin_booking_detail', 'admin_booking_request', 'admin_booking_activity', 'admin_booking_messages']),
+            ('Bookings', 'admin_booking_drafts', 'Booking drafts', current in ['admin_booking_drafts','admin_booking_draft']),
+            ('Bookings', 'admin_event_pack_workspace', 'Event packs', current in ['admin_event_pack_workspace', 'admin_booking_pack', 'admin_booking_pack_library']),
+            ('Website & marketing', 'forms_offers', 'Forms & offers', current == 'forms_offers'),
+            ('Bookings', 'admin_booking_terms', 'Booking terms & conditions', current == 'admin_booking_terms'),
             ('Event operations', 'admin_events', 'Public events & QR codes', current in ['admin_events', 'loyalty.event_admin', 'loyalty.printable', 'admin_event_moodboard_print']),
             ('Event operations', 'admin_moodboard', 'Event moodboards', current in ['admin_moodboard', 'admin_event_moodboard']),
             ('Event operations', 'event_day_dashboard', 'Event-day tools', current in ['event_day_dashboard','kiosk_setup']),
             ('Event operations', 'admin_equipment', 'Equipment checklist', current in ['admin_equipment', 'equipment_history']),
-            ('Event operations', 'admin_daily_handovers', 'Daily handovers & cash-up', current in ['admin_daily_handovers', 'admin_booking_cashup']),
-            ('Staff & permissions', 'connecteam_rota', 'Staff rota', current == 'connecteam_rota'),
-            ('Staff & permissions', 'admin_staff_timesheets', 'Staff clocking & timesheets', current in ['admin_staff_timesheets','admin_staff_timesheet_edit']),
-            ('Staff & permissions', 'staff_return_to_work', 'Return to work', current == 'staff_return_to_work'),
-            ('Staff & permissions', 'staff_reports', 'Staff reports', current == 'staff_reports' or current.startswith('staff_report_')),
-            ('Staff & permissions', 'pos_staff_manage', 'Staff accounts & permissions', current == 'pos_staff_manage'),
-            ('Clients & rewards', 'admin_clients', 'Clients', current in ['admin_clients','admin_client_profile']),
-            ('Clients & rewards', 'admin_participants', 'Participants', current in ['admin_participants', 'admin_waivers', 'admin_archived_waivers', 'admin_waiver_detail']),
-            ('Clients & rewards', 'admin_legacy_waivers', 'Legacy waivers', current == 'admin_legacy_waivers'),
-            ('Clients & rewards', 'admin_rewards', 'Rewards', current == 'admin_rewards' or current.startswith('rewards.')),
-            ('Clients & rewards', 'loyalty.check_in', 'Loyalty visits & check-in', current == 'loyalty.check_in'),
-            ('Messages & enquiries', 'admin_notification_centre', 'Activity & notifications', current == 'admin_notification_centre'),
-            ('Messages & enquiries', 'communications_messages', 'Chat history', current == 'communications_messages'),
-            ('Messages & enquiries', 'communications_public_enquiries', 'Website enquiries', current in ['communications_public_enquiries','communications_public_enquiry']),
-            ('Messages & enquiries', 'communications_history', 'Email history', current in ['communications_history','email_history']),
-            ('Messages & enquiries', 'communications_templates', 'Email templates & layout', current in ['communications_templates','email_preview','pos_receipt_template'] or (current == 'admin_settings' and request.args.get('tab')=='email')),
-            ('Messages & enquiries', 'communications_configuration', 'Email configuration & automatic emails', current in ['communications_configuration','communications_automated_emails']),
-            ('Messages & enquiries', 'wedding_followup_settings', 'Wedding follow-up', current == 'wedding_followup_settings'),
+            ('Event operations', 'admin_daily_handovers', 'Handovers & cash-up', current in ['admin_daily_handovers', 'admin_booking_cashup']),
+            ('Staff', 'connecteam_rota', 'Staff rota', current == 'connecteam_rota'),
+            ('Staff', 'admin_staff_timesheets', 'Staff clocking & timesheets', current in ['admin_staff_timesheets','admin_staff_timesheet_edit']),
+            ('Staff', 'staff_return_to_work', 'Return to work', current == 'staff_return_to_work'),
+            ('Staff', 'staff_reports', 'Staff reports', current == 'staff_reports' or current.startswith('staff_report_')),
+            ('Staff', 'pos_staff_manage', 'Staff accounts & permissions', current == 'pos_staff_manage'),
+            ('Customers', 'admin_clients', 'Clients', current in ['admin_clients','admin_client_profile']),
+            ('Customers', 'admin_participants', 'Participants & waiver records', current in ['admin_participants', 'admin_waivers', 'admin_archived_waivers', 'admin_legacy_waivers', 'admin_waiver_detail']),
+            ('Customers', 'admin_rewards', 'Rewards', current == 'admin_rewards' or current.startswith('rewards.')),
+            ('Customers', 'loyalty.check_in', 'Loyalty visits & check-in', current == 'loyalty.check_in'),
+            ('Communications', 'admin_notification_centre', 'Activity & notifications', current == 'admin_notification_centre'),
+            ('Communications', 'communications_messages', 'Chat & portal enquiries', current == 'communications_messages'),
+            ('Communications', 'communications_public_enquiries', 'Website enquiries', current in ['communications_public_enquiries','communications_public_enquiry']),
+            ('Communications', 'communications_outgoing', 'Email history & delivery', current in ['communications_outgoing','communications_history','email_history']),
+            ('Communications', 'communications_templates', 'Email templates & layout', current in ['communications_templates','email_preview','pos_receipt_template'] or (current == 'admin_settings' and request.args.get('tab')=='email')),
+            ('Communications', 'communications_configuration', 'Automatic email settings', current == 'communications_configuration'),
+            ('Communications', 'communications_automated_emails', 'Client email workflows', current == 'communications_automated_emails'),
+            ('Communications', 'staff_check_rules', 'Staff email workflows', current == 'staff_check_rules'),
+            ('Communications', 'wedding_followup_settings', 'Wedding follow-up', current == 'wedding_followup_settings'),
             ('Website & marketing', 'admin_website_builder', 'Website builder', current == 'admin_website_builder'),
             ('Website & marketing', 'admin_website_stories', 'Event stories', current == 'admin_website_stories'),
             ('Website & marketing', 'admin_photo_library', 'Photo library', current == 'admin_photo_library'),
             ('Website & marketing', 'studio_gallery_admin', 'Studio gallery moderation', current == 'studio_gallery_admin'),
             ('Website & marketing', 'marketing_dashboard', 'Email campaigns', current in ['marketing_dashboard','marketing_campaign','marketing_email_preview']),
-            ('Sales & finance', 'creates_admin', 'CL Creates', current.startswith('creates_')),
-            ('Sales & finance', 'payments_overview', 'Payments, deposits & invoices', current in ['payments_overview','admin_payments','admin_booking_invoices']),
-            ('Sales & finance', 'admin_income', 'Income records', current == 'admin_income' or current.startswith('admin_income_')),
-            ('Sales & finance', 'admin_cash_movements', 'Cash movements & history', current == 'admin_cash_movements'),
-            ('Sales & finance', 'pos_reconcile', 'Till reconciliation', current == 'pos_reconcile'),
-            ('Reports & analytics', 'admin_reports', 'Business reports', current == 'admin_reports'),
-            ('Reports & analytics', 'admin_website_report', 'Website report', current == 'admin_website_report'),
-            ('Reports & analytics', 'admin_qr_analytics', 'QR analytics', current == 'admin_qr_analytics'),
-            ('System & settings', 'admin_settings', 'Settings', current == 'admin_settings' and request.args.get('tab')!='email'),
-            ('System & settings', 'admin_record_imports', 'Imports', current in ['admin_record_imports', 'admin_record_import_review']),
-            ('System & settings', 'backups', 'Backup & recovery', current == 'backups'),
+            ('Website & marketing', 'creates_admin', 'CL Creates', current.startswith('creates_')),
+            ('Finance', 'payments_overview', 'Payments, deposits & invoices', current in ['payments_overview','admin_payments','admin_booking_invoices']),
+            ('Finance', 'admin_income', 'Income records', current == 'admin_income' or current.startswith('admin_income_')),
+            ('Finance', 'admin_cash_movements', 'Cash movements & history', current == 'admin_cash_movements'),
+            ('Finance', 'pos_reconcile', 'Till reconciliation', current == 'pos_reconcile'),
+            ('Reports', 'admin_reports', 'Business reports', current == 'admin_reports'),
+            ('Reports', 'admin_website_report', 'Website report', current == 'admin_website_report'),
+            ('Reports', 'admin_qr_analytics', 'QR analytics', current == 'admin_qr_analytics'),
+            ('Settings', 'admin_settings', 'Business settings', current == 'admin_settings' and request.args.get('tab')!='email' and request.args.get('section','business') not in ['booking','travel','operations','social','website_giveaway','qr-generator']),
+            ('Safety & compliance', 'admin_document_review_page', 'Document review dates', current == 'admin_document_review_page'),
+            ('Settings', 'admin_record_imports', 'Imports', current in ['admin_record_imports', 'admin_record_import_review']),
+            ('Settings', 'backups', 'Backup & recovery', current == 'backups'),
         ] if not staff_portal or staff_can(endpoint) %}
         <span data-nav-group="{{ group }}" hidden></span><a href="{{ url_for(endpoint, view='all') if endpoint == 'communications_messages' else url_for(endpoint) }}" {% if active %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
+        {% if staff_portal and not staff_can('admin_bookings') and staff_can('admin_calendar') %}<span data-nav-group="Bookings" hidden></span><a href="{{ url_for('admin_calendar') }}"{% if current=='admin_calendar' %}class="active" aria-current="page"{% endif %}>Availability calendar</a>{% endif %}
         {% if not staff_portal %}
-        {% for section, label in [('qr-generator','QR code generator'),('business','Business details & contact information'),('booking','Pricing & booking rules'),('travel','Travel charges'),('operations','Availability & travel buffer'),('account','Admin account & password'),('social','Social media & reviews'),('website_giveaway','Website giveaway announcements')] %}
-        <span data-nav-group="System &amp; settings" hidden></span><a data-tool-search-only hidden href="{{ url_for('admin_settings', _anchor=section) }}">{{ label }}</a>
+        {% for group, section, label in [('Bookings','booking','Booking rules & pricing'),('Bookings','operations','Availability settings'),('Bookings','travel','Travel charges'),('Website & marketing','social','Social media & reviews'),('Website & marketing','website_giveaway','Giveaway announcements'),('Settings','qr-generator','QR code generator')] %}
+        <span data-nav-group="{{ group }}" hidden></span><a href="{{ url_for('admin_settings', section=section) }}" {% if current == 'admin_settings' and request.args.get('section') == section %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+        {% for section, label in [('account','Admin account & password'),('login-reviews','Login page reviews')] %}
+        <span data-nav-group="Settings" hidden></span><a data-tool-search-only hidden href="{{ url_for('admin_settings', section=section) }}">{{ label }}</a>
         {% endfor %}
         {% endif %}
         <hr class="admin-nav-divider">

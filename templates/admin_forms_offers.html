@@ -41,7 +41,7 @@
 <script defer src="{{ url_for('static', filename='forms-offers.js') }}"></script>
 <div class="forms-offers-hub">
 <header class="offers-hero"><div><span class="offers-eyebrow">FORMS &amp; SEASONAL OFFERS</span><h1>Your forms. Your next promotion.</h1><p>Manage giveaway entries, customer forms and booking discounts in one place.</p></div><a class="btn primary" href="{{ url_for('native_forms_admin') }}">Create &amp; manage forms</a></header>
-<nav class="offers-nav" aria-label="Forms and offers sections"><a href="#giveaway-entries">Giveaway entrants</a><a href="#customer-forms">Customer forms</a><a href="#booking-discounts">Discounts</a><a href="#staff-reporting">Staff reports</a></nav>
+<nav class="offers-nav" aria-label="Forms and offers sections" data-section-tabs><a href="#giveaway-entries">Giveaway entrants</a><a href="#customer-forms">Customer forms</a><a href="#booking-discounts">Discounts</a><a href="#staff-reporting">Staff reports</a></nav>
 <section class="panel offers-section" id="giveaway-entries"><div class="offers-section-heading"><div><span class="offers-eyebrow">GIVEAWAYS</span><h2>See who's entered</h2><p>Open a giveaway's submissions to view entrants, review answers or export your list.</p></div></div>
 <div class="offers-card-grid">{% for form in managed_forms if form.kind == 'giveaway' %}
 <article class="offers-form-card"><div class="offers-card-top"><span class="offers-badge">{{ form_status(form) }}</span><span class="offers-count">{{ submission_counts.get(form.id, 0) }} entries</span></div><h3>{{ form.title }}</h3>{% if form.description %}<p>{{ form.description }}</p>{% endif %}{% if form.ends_at %}<p class="offers-meta">Closes {{ local(form.ends_at) }} UK time</p>{% endif %}{{ form_actions(form) }}</article>

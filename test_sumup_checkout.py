@@ -58,6 +58,56 @@ class SumupCheckoutTest(unittest.TestCase):
         self.assertEqual(Entry.query.count(),0)
         return row
 
+    def test_first_checkout_and_verified_payment_reserve_slot_against_competitors(self):
+        other=self.fixture.fixture.fixture.booking('competing@example.com',event_date=self.booking.event_date,
+            start_time=self.booking.start_time,finish_time=self.booking.finish_time,status='Awaiting Payment',
+            total_event_cost=Decimal('100'),payment_preference='Full payment')
+        path=f'/admin/bookings/{other.id}/online-payment'
+        request=dict(csrf_token='admin-payment-token',purpose='Balance')
+        row=self.create()
+        with patch('sumup_checkout.provider_request') as api:
+            blocked=self.admin.post(path,data=request,follow_redirects=True)
+            api.assert_not_called()
+        self.assertIn(b'reserved during another payment',blocked.data)
+        self.assertEqual(Checkout.query.count(),1)
+        slot={'date':self.booking.event_date.isoformat(),'start_time':self.booking.start_time,'finish_time':self.booking.finish_time}
+        self.assertFalse(main.app.test_client().post('/api/bookings/availability-check',json=slot).json['available'])
+        # A provider-verified payment continues to protect the slot before staff confirmation.
+        with patch('sumup_checkout.provider_request',return_value=self.provider_data(row,'PAID')):
+            self.assertTrue(main.app.test_client().post(f'/payments/sumup/callback/{row.token}').json['recorded'])
+        self.assertEqual(Entry.query.count(),1)
+        with patch('sumup_checkout.provider_request') as api:
+            blocked=self.admin.post(path,data=request,follow_redirects=True)
+            api.assert_not_called()
+        self.assertIn(b'reserved during another payment',blocked.data)
+        self.assertEqual(Checkout.query.count(),1)
+        self.assertIn(self.booking.status,['Awaiting Payment','Under Review'])
+
+    def test_cancelled_booking_does_not_release_unverified_checkout(self):
+        row=self.create()
+        self.booking.status='Declined';main.db.session.commit()
+        slot={'date':self.booking.event_date.isoformat(),'start_time':self.booking.start_time,'finish_time':self.booking.finish_time}
+        visitor=main.app.test_client()
+        self.assertFalse(visitor.post('/api/bookings/availability-check',json=slot).json['available'])
+        with patch('sumup_checkout.provider_request',return_value=self.provider_data(row,'EXPIRED')):
+            self.assertFalse(visitor.post(f'/payments/sumup/callback/{row.token}').json['recorded'])
+        self.assertTrue(visitor.post('/api/bookings/availability-check',json=slot).json['available'])
+
+    def test_expired_provider_checkout_releases_slot_for_another_booking(self):
+        other=self.fixture.fixture.fixture.booking('other-expiry@example.com',event_date=self.booking.event_date,
+            start_time=self.booking.start_time,finish_time=self.booking.finish_time,status='Awaiting Payment',
+            total_event_cost=Decimal('100'),payment_preference='Full payment')
+        row=self.create()
+        with patch('sumup_checkout.provider_request',return_value=self.provider_data(row,'EXPIRED')):
+            result=main.app.test_client().post(f'/payments/sumup/callback/{row.token}')
+            self.assertFalse(result.json['recorded'])
+        with patch('sumup_checkout.provider_request',return_value={'id':'different123','hosted_checkout_url':'https://checkout.sumup.com/pay/different123'}) as api:
+            self.assertEqual(self.admin.post(f'/admin/bookings/{other.id}/online-payment',
+                data={'csrf_token':'admin-payment-token','purpose':'Balance'}).status_code,302)
+            api.assert_called_once()
+        self.assertEqual(Checkout.query.count(),2)
+        self.assertEqual(Entry.query.count(),0)
+
     def test_admin_can_view_the_hosted_link_and_qr_until_checkout_closes(self):
         row = self.create(hosted=True)
         page = self.admin.get(f'/admin/bookings/{self.booking.id}/payments')

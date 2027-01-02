@@ -231,7 +231,7 @@ class CashJournalTest(unittest.TestCase):
         data.update(changes)
         return self.admin.post('/admin/cash-movements/till-count', data=data)
 
-    def test_float_outcome_from_dashboard_can_be_corrected_in_cash_history(self):
+    def test_float_outcome_from_dashboard_link_can_be_corrected_in_cash_history(self):
         event = main.Event(name='Market cash float', event_date=datetime.fromisoformat(self.date).date())
         main.db.session.add(event)
         main.db.session.commit()
@@ -239,7 +239,10 @@ class CashJournalTest(unittest.TestCase):
         event_key = f'e:{event.id}'
         dashboard_path = '/admin/dashboard'
         dashboard = self.admin.get(dashboard_path).get_data(as_text=True)
-        form = re.search(rf'<form\b[^>]*action="{path}"[^>]*>(.*?)</form>', dashboard, re.S)
+        self.assertIn(self.path + "#event-float-outcome", dashboard)
+        self.assertNotIn('action="' + path + '"',dashboard)
+        cash_editor = self.admin.get(self.path + "?float_event=" + event_key).get_data(as_text=True)
+        form = re.search(rf'<form\b[^>]*action="{path}"[^>]*>(.*?)</form>', cash_editor, re.S)
         self.assertIsNotNone(form)
         token = re.search(r'name="csrf_token" value="([^"]+)"', form[1])[1]
         self.assertIn(f'value="{event_key}"', form[1])
@@ -252,10 +255,10 @@ class CashJournalTest(unittest.TestCase):
         float_before = main.app.extensions['till_float_view']()
         first_note = 'Started the market short of pound coins'
         data = dict(csrf_token=token, event_key=event_key, outcome='short', note=first_note,
-                    return_to='dashboard')
+                    return_to='cash')
         response = self.admin.post(path, data=data)
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.location.startswith(dashboard_path))
+        self.assertTrue(response.location.startswith(self.path))
         self.assertIn(first_note, self.admin.get(response.location).get_data(as_text=True))
 
         self.admin.post(path, data=data)

@@ -81,7 +81,7 @@ class BookingRewardsTest(unittest.TestCase):
 
         data = self.signed_form(use_booking_reward='', giveaway_code=code)
         event = json.loads(data['event_schedule'])['events'][0]
-        self.admin.post('/admin/calendar', data={'csrf_token': self.fixture.csrf, 'kind': 'client_hold',
+        self.admin.post('/admin/calendar', data={'csrf_token': self.fixture.csrf, 'kind': 'giveaway_hold',
             'client_id': self.account.id, 'starts_at': f"{event['date']}T09:00", 'ends_at': f"{event['date']}T15:00"})
         visitor = main.app.test_client()
         check_path = '/api/bookings/availability-check'
@@ -106,6 +106,12 @@ class BookingRewardsTest(unittest.TestCase):
         self.assertIn(b'Used on a booking request', history)
         replay = self.client.post('/booking', data=data)
         self.assertIn(b'This winner code is no longer available.', replay.data)
+        hold=main.tool_models[2].query.filter_by(kind='giveaway_hold').one()
+        self.assertIsNone(hold.converted_booking_id)
+        self.assertEqual(self.admin.post(f'/admin/bookings/{booking.id}/manage',data={'action':'accept'}).status_code,302)
+        self.assertEqual(booking.status,'Accepted')
+        self.assertEqual(hold.converted_booking_id,booking.id)
+
 
         self.assertEqual(self.admin.post(f'/admin/bookings/{booking.id}/manage', data={'action': 'decline'}).status_code, 302)
         self.assertIsNone(voucher.booking_id)

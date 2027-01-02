@@ -18,6 +18,7 @@
     {% if management_page %}
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-workspace.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-navigation.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='workspace-section-tabs.css', v='20270102') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-polish.css', v='20261227-gradient') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='editor-workspace.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='admin-mobile.css', v='compact-1') }}">
@@ -41,7 +42,8 @@
     {% if management_page %}
     <script src="{{ url_for('static', filename='admin-mobile.js') }}" defer></script>
     <script src="{{ url_for('static', filename='admin-status.js', v='20261226') }}" defer></script>
-    <script src="{{ url_for('static', filename='admin-workspace.js', v='20261226-layout') }}" defer></script>
+    <script src="{{ url_for('static', filename='workspace-section-tabs.js', v='20270102') }}" defer></script>
+    <script src="{{ url_for('static', filename='admin-workspace.js', v='20270102-tabs') }}" defer></script>
     <script src="{{ url_for('static', filename='admin-usability.js') }}" defer></script>
     <script src="{{ url_for('static', filename='admin-navigation.js', v='20261226-layout') }}" defer></script>
     <script src="{{ url_for('static', filename='admin-polish.js') }}" defer></script>

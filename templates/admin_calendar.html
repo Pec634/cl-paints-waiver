@@ -1,50 +1,58 @@
 {% extends 'rewards/base.html' %}
-{% block title %}Availability calendar | CL Paints{% endblock %}
+{% block title %}{{ "Bookings & calendar" if combined_bookings else "Availability calendar" }} | CL Paints{% endblock %}
 {% from '_admin_calendar_details.html' import status_class, event_title, details with context %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='admin-calendar.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='admin-calendar.css', v='20270102-side-by-side') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='admin-bookings.css') }}">
 <header class="calendar-page-header">
-  <h1>Availability calendar</h1>
+  <h1>{{ "Bookings & calendar" if combined_bookings else "Availability calendar" }}</h1>{% if combined_bookings %}{% include '_booking_actions_menu.html' %}{% endif %}
   {% if not staff_portal or staff_can('admin_shared_calendar') or staff_can('admin_import_bookings') or staff_can('admin_google_calendar') %}
   <details class="calendar-tools-menu">
     <summary class="btn">Calendar tools</summary>
     <div class="calendar-page-tools">
     {% if not staff_portal or staff_can('admin_shared_calendar') %}<a class="btn" href="{{ url_for('admin_shared_calendar') }}">Share calendar</a>{% endif %}
-    {% if not staff_portal or staff_can('admin_import_bookings') %}<a class="btn" href="{{ url_for('admin_import_bookings') }}">Import bookings</a>{% endif %}
+    {% if not combined_bookings and (not staff_portal or staff_can('admin_import_bookings')) %}<a class="btn" href="{{ url_for('admin_import_bookings') }}">Import bookings</a>{% endif %}
     {% if not staff_portal or staff_can('admin_google_calendar') %}<a class="btn" href="{{ url_for('admin_google_calendar') }}">Google Calendar sync</a>{% endif %}
     </div>
   </details>
   {% endif %}
 </header>
 {% include '_bookings_calendar_nav.html' %}
-<p>UK times. Accepted bookings and unavailable periods reserve time. Pending requests are shown for planning.</p>
+<p>UK times. Confirmed bookings, unavailable periods and exclusive giveaway reservations reserve time. Provisional interest and potential booking notes leave availability open.</p>
 <p><a class="btn" href="{{ url_for('availability_block_history') }}">Unavailable time history</a></p>
 {% set selected_month = month.strftime('%Y-%m') %}
 {% set can_open_bookings = not staff_portal or staff_can('admin_bookings') %}
-<div class="calendar-workspace">
-  <section class="panel" aria-labelledby="calendar-month-title">
+<div class="calendar-workspace calendar-workspace-tabs combined-booking-calendar">
+  <section class="panel" id="calendar-month-view" aria-labelledby="calendar-month-title">
     <div class="calendar-month-actions">
       <h2 id="calendar-month-title">Monthly calendar</h2>
       <div class="calendar-month-controls" role="group" aria-label="Navigate months">
         {% set search = calendar_query or none %}
         {% set search_page = calendar_search_page if calendar_search_page > 1 else none %}
-        {% if previous %}<a class="btn" href="{{ url_for('admin_calendar', month=previous, search_page=search_page, **calendar_filters) }}"><span aria-hidden="true">‹</span> Previous</a>{% endif %}
-        <a class="btn primary" href="{{ url_for('admin_calendar', month=today.strftime('%Y-%m'), search_page=search_page, _anchor='calendar-today', **calendar_filters) }}" data-calendar-today>Today</a>
-        {% if next_month %}<a class="btn" href="{{ url_for('admin_calendar', month=next_month, search_page=search_page, **calendar_filters) }}">Next <span aria-hidden="true">›</span></a>{% endif %}
+        {% if previous %}<a class="btn" href="{{ url_for('admin_calendar', month=previous, search_page=search_page, booking_view=none if calendar_date_view else 'bookings', filter=active_booking_filter if combined_bookings and not calendar_date_view else none, _anchor='calendar-month-view', **calendar_filters) }}"><span aria-hidden="true">‹</span> Previous</a>{% endif %}
+        <a class="btn primary" href="{{ url_for('admin_calendar', month=today.strftime('%Y-%m'), search_page=search_page, booking_view=none if calendar_date_view else 'bookings', filter=active_booking_filter if combined_bookings and not calendar_date_view else none, _anchor='calendar-today', **calendar_filters) }}" data-calendar-today>Today</a>
+        {% if next_month %}<a class="btn" href="{{ url_for('admin_calendar', month=next_month, search_page=search_page, booking_view=none if calendar_date_view else 'bookings', filter=active_booking_filter if combined_bookings and not calendar_date_view else none, _anchor='calendar-month-view', **calendar_filters) }}">Next <span aria-hidden="true">›</span></a>{% endif %}
       </div>
     </div>
-    <form class="calendar-month-jump" method="get" action="{{ url_for('admin_calendar') }}">
+    <form class="calendar-month-jump" method="get" action="{{ url_for('admin_calendar', _anchor='calendar-month-view') }}">
       {% for name, value in calendar_filters.items() %}{% if value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}{% endfor %}
+      <input type="hidden" name="booking_view" value="{{ 'dates' if calendar_date_view else 'bookings' }}">{% if combined_bookings and not calendar_date_view %}<input type="hidden" name="filter" value="{{ active_booking_filter }}">{% endif %}
       <label>Jump to month <input name="month" type="month" required min="1900-01" max="2100-12" value="{{ selected_month }}"></label>
       <button class="btn" type="submit">Go</button>
     </form>
     <div class="calendar-legend" aria-label="Calendar colour key">
       <span class="calendar-status calendar-status--review">Under Review</span>
-      <span class="calendar-status calendar-status--review">Reviewed — awaiting payment</span>
+      <span class="calendar-status calendar-status--payment">Awaiting payment</span>
       <span class="calendar-status calendar-status--accepted">Accepted</span>
       <span class="calendar-status calendar-status--inactive">Other booking statuses</span>
       <span class="calendar-status calendar-status--draft">Draft booking</span>
       <span class="calendar-status calendar-status--unavailable">Unavailable</span>
+      <span class="calendar-status calendar-status--leave">Annual leave</span>
+      <span class="calendar-status calendar-status--planning">Provisional interest · available</span>
+      <span class="calendar-status calendar-status--note">Potential booking note · available</span>
+      <span class="calendar-status calendar-status--giveaway">Giveaway winner · reserved</span>
+      <span class="calendar-status calendar-status--legacy">Existing reserved hold</span>
+      <span class="calendar-status calendar-status--collection">CL Creates collection</span>
     </div>
     <div class="calendar-scroll" tabindex="0" role="region" aria-label="Monthly availability calendar" data-calendar-stream data-url="{{ url_for('admin_calendar') }}">
       <div class="calendar-month-edge" data-calendar-edge="previous" hidden><button type="button" class="btn">Load earlier month</button></div>
@@ -53,7 +61,15 @@
     </div>
     <p class="calendar-load-status" data-calendar-status role="status"></p>
   </section>
-  {% include '_admin_calendar_booking_list.html' %}
+  {% if combined_bookings %}
+  <div class="combined-booking-list">
+    <div class="client-action-row" aria-label="Booking list views">
+      <a class="btn{{ ' primary' if not calendar_date_view else '' }}" href="{{ url_for('admin_bookings',month=selected_month,booking_view='bookings') }}#calendar-booking-search">All bookings</a>
+      <a class="btn{{ ' primary' if calendar_date_view else '' }}" href="{{ url_for('admin_calendar',month=selected_month,booking_view='dates') }}#calendar-booking-search">Individual event dates</a>
+    </div>
+    {% if calendar_date_view %}{% include '_admin_calendar_booking_list.html' %}{% else %}{% include '_admin_booking_list.html' %}{% endif %}
+  </div>
+  {% else %}{% include '_admin_calendar_booking_list.html' %}{% endif %}
 </div>
 <details class="panel calendar-schedule-panel">
   <summary>Schedule &amp; overlaps</summary>
@@ -68,22 +84,42 @@
   <div class="calendar-dialog-heading"><h2 id="calendar-dialog-title">Event details</h2><button type="button" class="btn" data-calendar-close autofocus>Close</button></div>
   <div id="calendar-dialog-content"></div>
 </dialog>
+<details class="panel calendar-entry-workspace" id="calendar-entries"><summary><strong>Manage calendar entries</strong> · add holds, notes or unavailable periods</summary>
 <form method="post" class="panel client-form" data-calendar-block>
-  <h2>Block unavailable time</h2>
+  <h2>Add calendar entry</h2>
+  <p>Record potential enquiries without reserving availability. Only exclusive giveaway holds and unavailable periods reserve time.</p>
   <input type="hidden" name="csrf_token" value="{{ client_csrf }}">
-  <label>Starts (UK time)<input type="datetime-local" name="starts_at" required></label>
-  <label>Ends (UK time)<input type="datetime-local" name="ends_at" required></label>
-  <label>Block reason<select name="kind"><option value="unavailable">Other unavailable time</option><option value="annual_leave">Annual leave</option>{% if may_view_clients %}<option value="client_hold">Provisional client hold</option>{% endif %}</select></label>
+  <label>Entry type<select name="kind">
+    {% if may_view_clients %}<option value="provisional">Provisional interest (still available)</option><option value="enquiry_note">Potential booking note (still available)</option><option value="giveaway_hold">Giveaway winner hold (exclusive)</option>{% endif %}
+    <option value="unavailable">Other unavailable time</option><option value="annual_leave">Annual leave</option>
+  </select></label>
+  <div class="client-grid"><label>Starts (UK time)<input type="datetime-local" name="starts_at" required></label>
+  <label>Ends (UK time)<input type="datetime-local" name="ends_at" required></label></div>
   {% if may_view_clients %}
-  <label>Client account (for provisional holds)
-    <select name="client_id"><option value="">Choose a client</option>{% for client in block_clients %}<option value="{{ client.id }}">{{ client.account_number }} · {{ (client.first_name ~ ' ' ~ client.last_name)|trim or client.email }}</option>{% endfor %}</select>
-  </label>
-  <p>Only the linked client can request a held time while signed in. Other blocks apply to everyone.</p>
+  <div data-planning-fields>
+    <div class="client-grid"><label>Client name<input name="contact_name" maxlength="200"></label><label>Client email<input type="email" name="contact_email" maxlength="255"></label></div>
+    <div data-hold-period><label>Keep provisional interest for (hours)<input type="number" name="hold_hours" min="1" max="168" value="48"></label><p>Default 48 hours. The entry expires automatically; it never blocks another booking.</p></div>
+  </div>
+  <div data-calendar-account><label>Linked client account <span data-account-requirement>(optional)</span>
+    <select name="client_id"><option value="">No linked account</option>{% for client in block_clients %}<option value="{{ client.id }}" data-name="{{ (client.first_name ~ ' ' ~ client.last_name)|trim }}" data-email="{{ client.email }}">{{ client.account_number }} · {{ (client.first_name ~ ' ' ~ client.last_name)|trim or client.email }}</option>{% endfor %}</select>
+  </label><p data-calendar-account-hint>For an exclusive giveaway hold, only the linked winner may request this slot.</p></div>
   {% endif %}
-  <label>Internal notes (optional)<input name="reason" maxlength="200"></label>
-  <button class="btn primary">Add unavailable time</button>
+  <label>Internal notes (optional)<textarea name="reason" maxlength="200" rows="3"></textarea></label>
+  <button class="btn primary">Save calendar entry</button>
 </form>
-<section class="panel"><h2>Unavailable periods</h2>{% for block in blocks %}<article class="client-record"><strong>{{ block.calendar_label }}</strong>{% if block.reason %}<span>{{ block.reason }}</span>{% endif %}<span>{{ block.starts_at }}–{{ block.ends_at }}</span><form method="post" action="{{ url_for('delete_availability_block',block_id=block.id) }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><button class="btn">Remove block</button></form></article>{% else %}<p>No unavailable periods.</p>{% endfor %}</section>
-<script src="{{ url_for('static', filename='admin-calendar.js') }}" defer></script>
+<section class="panel"><h2>Calendar entries for this month</h2>
+{% for block in blocks %}
+<article class="client-record"><strong>{{ block.calendar_label }}</strong>{% if block.converted_booking_id and not block.planning %}<span class="workspace-badge" data-tone="success">Replaced by confirmed booking</span>{% endif %}{% if block.planning %}<span class="workspace-badge" data-tone="{{ 'neutral' if block.expired or block.converted_booking_id else 'warning' }}">{{ 'Converted to booking request' if block.converted_booking_id else 'Expired' if block.expired else 'Still publicly available' }}</span>
+<p>{{ block.contact_name }} · {{ block.contact_email }}{% if block.client %} · <a href="{{ url_for('admin_client_profile', client_id=block.client_id) }}">{{ block.client.account_number }}</a>{% endif %}</p>
+{% if block.expiry_local %}<p>Expires {{ block.expiry_local.strftime('%d %b %Y %H:%M %Z') }}{% if not block.expired and not block.converted_booking_id %} · <strong data-planning-expiry="{{ block.expires_at.isoformat() }}Z"></strong>{% endif %}</p>{% endif %}
+{% endif %}
+{% if block.reason %}<p>{{ block.reason }}</p>{% endif %}<p>{{ block.starts_at.strftime('%d %b %Y %H:%M') }}–{{ block.ends_at.strftime('%d %b %Y %H:%M') }} (UK time)</p>
+<div class="client-action-row"><a class="btn" href="{{ url_for('edit_availability_block',block_id=block.id) }}">View / edit</a>
+{% if block.planning and not block.converted_booking_id and (not staff_portal or staff_can('admin_booking_on_behalf')) %}<a class="btn primary" href="{{ url_for('admin_booking_on_behalf',planning_id=block.id) }}">Prepare booking form</a>{% elif block.converted_booking_id and (not staff_portal or staff_can('admin_booking_detail')) %}<a class="btn" href="{{ url_for('admin_booking_detail',booking_id=block.converted_booking_id) }}">Open booking request</a>{% endif %}
+<form method="post" action="{{ url_for('delete_availability_block',block_id=block.id) }}"><input type="hidden" name="csrf_token" value="{{ client_csrf }}"><button class="btn">Remove entry</button></form></div></article>
+{% else %}<p>No additional calendar entries.</p>{% endfor %}
+</section></details>
+<script src="{{ url_for('static', filename='admin-booking-list.js') }}" defer></script>
+<script src="{{ url_for('static', filename='admin-calendar.js',v='20270102-planning') }}" defer></script>
 <script src="{{ url_for('static', filename='bookings-view.js') }}" defer></script>
 {% endblock %}

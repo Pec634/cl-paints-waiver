@@ -17,20 +17,22 @@
             <p>Review privately and arrange cover if needed. No automatic rota changes.</p>
           </section>
         {% endif %}
+        <nav class="workspace-section-tabs" data-section-tabs data-default-section="dashboard-overview" aria-label="Dashboard sections">
+          <a class="btn" href="#dashboard-priorities">Needs attention ({{ dashboard_action_total + admin_next_steps|default([])|length + (missing_pitch_count or 0) }})</a>
+          <a class="btn" href="#dashboard-overview">Overview</a>
+          <a class="btn" href="#dashboard-upcoming">Upcoming events ({{ upcoming_booking_count }})</a>
+        </nav>
+        <section id="dashboard-overview">
         <div class="dashboard-action-row">
         <details class="dashboard-quick">
             <summary>Quick actions</summary>
             <nav aria-label="Quick actions">
                 <a href="{{ url_for('booking_request') }}" target="_blank" rel="noopener">Open booking form &nearr;</a>
-                <a href="{{ url_for('admin_events') }}">Open an event's waiver form</a>
                 <a href="{{ url_for('rewards.create_referral') }}">Create referral code</a>
-                <a href="{{ url_for('admin_clients') }}">Find a client</a>
                 <a href="{{ url_for('creates_shop', return_to=request.full_path.rstrip('?')) }}">Create a headband order</a>
-                <a href="{{ url_for('admin_website_builder') }}">Edit website</a>
-                <a href="{{ url_for('payments_overview') }}">Payments &amp; invoices</a>{% if passkeys_enabled %}<a href="{{ passkey_management_url('owner') }}">Manage passkeys</a>{% endif %}
             </nav>
         </details>
-        {% include '_event_float_outcome.html' %}
+        {% if event_float %}<a class="btn" href="{{ url_for('admin_cash_movements', _anchor='event-float-outcome') }}">Record event denominations</a>{% endif %}
         </div>
         <section class="stats dashboard-stats" aria-label="Overview">
             <a href="{{ url_for('admin_booking_drafts') }}"><article><span>Saved booking drafts</span><strong>{{ saved_booking_draft_count }}</strong><small>View drafts</small></article></a>
@@ -50,9 +52,12 @@
                 </a>
             </div>
             {% endif %}<a href="{{ url_for('event_day_dashboard') }}"><strong>Today's events</strong><span>Check-in, waiver kiosk and loyalty tools</span></a><a href="{{ url_for('admin_reports', view='targets') }}"><strong>Company targets</strong><span>Financial-year progress and comparisons</span></a></nav>
-        <div class="dashboard-grid dashboard-priority dashboard-work-row">
+        {% include '_daily_operations.html' %}
+        {% if not staff_portal and document_reviews is defined %}<section class="panel" id="document-reviews"><div class="panel-heading"><h2>Safety &amp; compliance</h2><a class="btn" href="{{ url_for('admin_document_review_page') }}">Document review dates</a></div><p>{{ document_reviews['items']|length }} tracked · upcoming and overdue reviews appear in Needs attention.</p></section>{% endif %}
+        </section>
+        <div class="dashboard-grid dashboard-priority dashboard-work-row workspace-split-tabs">
             {% set actions = (dashboard_actions + admin_next_steps|default([]))|sort(attribute='due')|sort(attribute='priority') %}
-            <section class="panel dashboard-scroll-panel dashboard-attention-panel" tabindex="0" aria-labelledby="dashboard-attention-title">
+            <section id="dashboard-priorities" class="panel dashboard-scroll-panel dashboard-attention-panel" tabindex="0" aria-labelledby="dashboard-attention-title">
                 <div class="panel-heading"><h2 id="dashboard-attention-title">Needs attention</h2><span class="dashboard-count">{{ dashboard_action_total + admin_next_steps|default([])|length }}</span></div>
                 {% if missing_pitch_count %}<p class="booking-admin-notice"><a href="{{ url_for('admin_cash_movements',fee_documents='missing',_anchor='money-history') }}">{{ missing_pitch_count }} pitch fee payment{{ '' if missing_pitch_count == 1 else 's' }} without a receipt or invoice</a></p>{% endif %}
                 {% for item in actions[:15] %}
@@ -61,7 +66,7 @@
                 {% else %}<p>No outstanding actions today.</p>{% endfor %}
                 {% if dashboard_action_total + admin_next_steps|default([])|length > 15 %}<p>Showing the first 15 actions. <a href="{{ url_for('admin_bookings', filter='review') }}">Booking reviews</a> &middot; <a href="{{ url_for('communications_messages') }}">Communications</a> &middot; <a href="{{ url_for('payments_overview', filter='follow_up') }}">Payment follow-up</a></p>{% endif %}
             </section>
-            <section class="panel dashboard-upcoming dashboard-scroll-panel dashboard-event-panel" tabindex="0" aria-labelledby="dashboard-events-title">
+            <section id="dashboard-upcoming" class="panel dashboard-upcoming dashboard-scroll-panel dashboard-event-panel" tabindex="0" aria-labelledby="dashboard-events-title">
                 <div class="panel-heading"><h2 id="dashboard-events-title">Upcoming events</h2><a class="btn" href="{{ url_for('admin_calendar') }}">Open calendar</a></div>
                 {% for item in upcoming_bookings %}
                 {% set checklist = preparation_checklists.get(item.booking.id) %}
@@ -78,57 +83,6 @@
                 </a><div class="management-dashboard-link"><a href="{{ url_for('event_day_dashboard', date=item.date.isoformat(), focus=item.event_key) }}">Open event workspace →</a></div>
                 {% else %}<p>No upcoming confirmed events.</p>{% endfor %}
             </section>
-        </div>
-        {% include '_daily_operations.html' %}
-        {% if not staff_portal and document_reviews is defined %}
-        <section class="panel" id="document-reviews">
-          <details {% if document_reviews['items'] %}open{% endif %}><summary><strong>Document review dates</strong> <span class="dashboard-tag">{{ document_reviews['items']|length }} tracked</span></summary>
-            <p>Track the next review or expiry of existing policies, risk assessments and insurance. No documents or dates are assumed. Due dates appear in Needs attention within 30 days.</p>
-            {% if document_reviews.error %}<p role="alert">Review dates could not be read. Your saved data has not been changed.</p>
-            {% else %}
-              {% for record in document_reviews['items'] %}
-              <form class="management-review-row" method="post" action="{{ url_for('admin_document_reviews') }}">
-                <input type="hidden" name="csrf_token" value="{{ review_csrf }}"><input type="hidden" name="version" value="{{ document_reviews.version }}"><input type="hidden" name="id" value="{{ record.id }}">
-                <label>Document<input name="title" value="{{ record.title }}" maxlength="120" required></label>
-                <label>Review / expiry date<input name="due" type="date" value="{{ record.due.isoformat() }}" required></label>
-                <span class="management-status" data-tone="{{ 'warning' if record.status!='Scheduled' else 'success' }}">{{ record.status }}</span>
-                <button class="btn" type="submit" name="action" value="save">Save</button><button class="btn" type="submit" name="action" value="remove" formnovalidate>Remove</button>
-              </form>
-              {% else %}<p class="muted">No document dates added yet.</p>{% endfor %}
-              <form class="management-filter" method="post" action="{{ url_for('admin_document_reviews') }}">
-                <input type="hidden" name="csrf_token" value="{{ review_csrf }}"><input type="hidden" name="version" value="{{ document_reviews.version }}">
-                <label>Document name<input name="title" maxlength="120" placeholder="e.g. Public liability insurance" required></label>
-                <label>Review / expiry date<input name="due" type="date" required></label><button type="submit" name="action" value="save" class="btn primary">Add date</button>
-              </form>
-            {% endif %}
-          </details>
-        </section>
-        {% endif %}
-        <div class="dashboard-grid dashboard-tools-row">
-            <section class="panel dashboard-upcoming dashboard-tools-panel"><details class="dashboard-tools-folder"><summary>Business tools</summary><div class="dashboard-tools">
-                <a class="dashboard-tool" href="{{ url_for('admin_calendar') }}"><strong>Availability calendar</strong><span>Check bookings, overlaps and unavailable time.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('admin_website_builder') }}"><strong>Website builder</strong><span>Edit your website pages and content.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('admin_settings', _anchor='qr-generator') }}"><strong>QR code generator</strong><span>Create and download QR codes for your website, booking page or social links.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('backups') }}"><strong>Backup &amp; recovery</strong><span>Protect your records and view recovery instructions.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('event_day_dashboard') }}"><strong>Event day</strong><span>Today's events, kiosk, check-in, loyalty QR and staff rota.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('kiosk_setup') }}"><strong>Event waiver kiosk</strong><span>Full-screen signup and waivers with PIN-protected exit.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('forms_offers') }}"><strong>Forms &amp; seasonal offers</strong><span>Giveaway, photo consent, staff reports, booking links and timed discounts.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('admin_events') }}"><strong>Loyalty visits</strong><span>Open an event to view scans or correct an award.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('payments_overview') }}"><strong>Payments &amp; deposits</strong><span>View deposits due, outstanding balances and received payments.</span></a>
-                {% if not staff_portal %}<a class="dashboard-tool" href="{{ url_for('admin_income') }}"><strong>Income records</strong><span>Filter received payments and refunds by tax year and export a CSV.</span></a>{% endif %}
-                <a class="dashboard-tool" href="{{ url_for('loyalty.check_in') }}"><strong>Public-event check-in</strong><span>Find waiver members and check loyalty eligibility.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('staff_check_rules') }}"><strong>Staff rota &amp; event checks</strong><span>View event assignments, set up reminders and review replies.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('connecteam_rota') }}"><strong>Connecteam rota</strong><span>View Connecteam shifts and export accepted bookings.</span></a>
-            </div></details></section>
-            <section class="panel dashboard-upcoming dashboard-tools-panel"><details class="dashboard-tools-folder"><summary>Communications</summary><div class="dashboard-tools">
-                <a class="dashboard-tool" href="{{ url_for('admin_notification_centre') }}"><strong>Activity &amp; notifications</strong><span>Review communication updates and alerts.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('communications_configuration') }}"><strong>Email configuration &amp; automatic emails</strong><span>Manage reminders, automatic replies and phone alerts.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('communications_outgoing') }}"><strong>Email history &amp; delivery</strong><span>Search sent emails and review delivery failures.</span></a><a class="dashboard-tool" href="{{ url_for('communications_templates') }}"><strong>Email templates &amp; layout</strong><span>Edit email content and preview designs.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('communications_messages', view='all') }}"><strong>Chat history</strong><span>Read incoming and sent client messages.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('communications_messages', view='enquiries') }}"><strong>Client enquiries</strong><span>Read and reply to portal enquiries.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('communications_public_enquiries') }}"><strong>Website enquiries</strong><span>Manage website conversations.</span></a>
-                <a class="dashboard-tool" href="{{ url_for('marketing_dashboard') }}"><strong>Email campaigns</strong><span>Create campaigns and review delivery.</span></a>
-            </div></details></section>
         </div>
     </main>
 </div>

@@ -1,0 +1,28 @@
+{% extends 'rewards/base.html' %}
+{% block title %}Safety &amp; compliance | CL Paints{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='management-workspace.css') }}">
+<h1>Safety &amp; compliance</h1><p>Manage review and expiry dates for your business documents.</p>
+<section class="panel" id="document-reviews">
+          <h2>Document review dates <span class="dashboard-tag">{{ document_reviews['items']|length }} tracked</span></h2>
+            <p>Track the next review or expiry of existing policies, risk assessments and insurance. No documents or dates are assumed. Due dates appear in Needs attention within 30 days.</p>
+            {% if document_reviews.error %}<p role="alert">Review dates could not be read. Your saved data has not been changed.</p>
+            {% else %}
+              {% for record in document_reviews['items'] %}
+              <form class="management-review-row" method="post" action="{{ url_for('admin_document_reviews') }}">
+                <input type="hidden" name="csrf_token" value="{{ review_csrf }}"><input type="hidden" name="version" value="{{ document_reviews.version }}"><input type="hidden" name="id" value="{{ record.id }}">
+                <label>Document<input name="title" value="{{ record.title }}" maxlength="120" required></label>
+                <label>Review / expiry date<input name="due" type="date" value="{{ record.due.isoformat() }}" required></label>
+                <span class="management-status" data-tone="{{ 'warning' if record.status!='Scheduled' else 'success' }}">{{ record.status }}</span>
+                <button class="btn" type="submit" name="action" value="save">Save</button><button class="btn" type="submit" name="action" value="remove" formnovalidate>Remove</button>
+              </form>
+              {% else %}<p class="muted">No document dates added yet.</p>{% endfor %}
+              <form class="management-filter" method="post" action="{{ url_for('admin_document_reviews') }}">
+                <input type="hidden" name="csrf_token" value="{{ review_csrf }}"><input type="hidden" name="version" value="{{ document_reviews.version }}">
+                <label>Document name<input name="title" maxlength="120" placeholder="e.g. Public liability insurance" required></label>
+                <label>Review / expiry date<input name="due" type="date" required></label><button type="submit" name="action" value="save" class="btn primary">Add date</button>
+              </form>
+            {% endif %}
+          
+        </section>
+{% endblock %}

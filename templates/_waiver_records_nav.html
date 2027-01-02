@@ -1,0 +1,5 @@
+<nav class="client-action-row workspace-section-tabs" aria-label="Waiver record views">
+{% for endpoint,label in [('admin_archived_waivers','Archived waivers'),('admin_legacy_waivers','Legacy waivers'),('admin_participants','Participants &amp; waiver search')] %}
+{% if not staff_portal or staff_can(endpoint) %}<a class="btn" href="{{ url_for(endpoint) }}"{% if request.endpoint==endpoint %} aria-current="page"{% endif %}>{{ label|safe }}</a>{% endif %}
+{% endfor %}
+</nav>

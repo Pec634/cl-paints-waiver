@@ -1,0 +1,17 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const panels=['zebra','alpha','middle'].map(id=>({id,tagName:'SECTION',hidden:false,events:{},attrs:{},setAttribute(k,v){this.attrs[k]=v},contains(x){return x===this||x===this.child},addEventListener(k,v){this.events[k]=v}}));
+const links=panels.map(panel=>({hash:'#'+panel.id,textContent:panel.id,attrs:{},events:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,v){this.events[k]=v},focus(){this.focused=true}}));
+const ordered=[...links];const nav={dataset:{defaultSection:'middle'},querySelectorAll(){return links},getAttribute(){return 'Demo sections'},setAttribute(){},append(link){ordered.splice(ordered.indexOf(link),1);ordered.push(link)},contains(x){return links.includes(x)},dispatchEvent(){}};
+const docEvents={},winEvents={},storage=new Map();const location={pathname:'/admin/example',search:'',hash:'',href:'https://example.test/admin/example'};
+const document={querySelectorAll(q){return q==='[data-section-tabs]'?[nav]:[]},getElementById(id){return panels.find(p=>p.id===id)||null},addEventListener(k,v){docEvents[k]=v}};
+const context={Intl,Set,URL,URLSearchParams,document,location,window:{addEventListener(k,v){winEvents[k]=v}},history:{replaceState(_,__,url){location.hash=url.hash;location.href=url.href}},sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},CustomEvent:class{},decodeURIComponent};
+vm.runInNewContext(fs.readFileSync('static/workspace-section-tabs.js','utf8'),context);
+const visible=()=>panels.filter(p=>!p.hidden).map(p=>p.id);
+assert.deepEqual(ordered.map(a=>a.textContent),['alpha','middle','zebra']);
+assert.deepEqual(visible(),['middle']);
+links[0].events.click({button:0,preventDefault(){}});
+assert.deepEqual(visible(),['zebra']);assert.equal(location.hash,'#zebra');
+links[0].events.keydown({key:'ArrowRight',preventDefault(){}});assert.deepEqual(visible(),['alpha']);assert.equal(links[1].focused,true);
+location.hash='#middle';winEvents.hashchange();assert.deepEqual(visible(),['middle']);
+panels[0].events.invalid();assert.deepEqual(visible(),['zebra']);
+console.log('Workspace tabs: alphabetical, one visible, deep link, keyboard, validation checks passed');

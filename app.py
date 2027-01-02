@@ -817,9 +817,11 @@ def admin_dashboard():
     document_service=app.extensions.get('document_review_snapshot')
     document_reviews=document_service() if document_service else dict(items=[],version=None,error=False)
     document_actions=[dict(label='Document review overdue' if item['due']<today else 'Document review due',
-        detail=item['title'],due=item['due'],link=url_for('admin_dashboard',_anchor='document-reviews'),priority=1 if item['due']<today else 3)
+        detail=item['title'],due=item['due'],link=url_for('admin_document_review_page'),priority=1 if item['due']<today else 3)
         for item in document_reviews['items'] if item['due']<=today+timedelta(days=30)]
     actions.extend(document_actions[:15])
+    planning_actions=app.extensions['planning_dashboard_actions']()
+    actions.extend(planning_actions)
     missing_pitch_docs = CashMovement.query.filter(CashMovement.kind.in_(('pitch_fee','pitch_refund')),
         ~db.exists().where(PitchFeeDocument.movement_id == CashMovement.id))
     missing_pitch_count = missing_pitch_docs.count()
@@ -857,7 +859,7 @@ def admin_dashboard():
         saved_booking_draft_count=app.extensions['booking_drafts'].active().count(),
         overdue_balance=overdue_balance, overdue_booking_count=len(overdue_bookings),
         dashboard_action_total=(pending_query.count() + expiring_query.count() + web_enquiries.count()
-                                + portal_enquiries.count() + orders.count() + bool(email_action_count) + bool(unresolved) + len(staff_actions) + len(document_actions) + missing_pitch_count + len(overdue_pitch_actions) + staff_return_action_count),
+                                + portal_enquiries.count() + orders.count() + bool(email_action_count) + bool(unresolved) + len(staff_actions) + len(document_actions) + len(planning_actions) + missing_pitch_count + len(overdue_pitch_actions) + staff_return_action_count),
         pending_count=pending_query.count(),
         awaiting_payment_count=Booking.query.filter_by(status="Awaiting Payment").count(),
         client_signup_count=ClientAccount.query.count(),
@@ -1852,15 +1854,14 @@ def booking_availability_check():
     if start <= now:
         return jsonify(success=False, error="That start time has already passed. Choose a later time."), 400
     account = get_current_client()
-    intervals = [(row['occupied_start'], row['occupied_end']) for row in app.extensions['calendar_rows']()
-                 if row['booking'] and row['booking'].status == 'Accepted']
+    intervals = app.extensions['booking_slot_reservations']()
 
     def available(candidate_start, candidate_finish):
         return not any(candidate_start < end and candidate_finish > begin for begin, end in intervals) and not (
             app.extensions['blocked_booking_time'](candidate_start, candidate_finish, account.id if account else None))
 
     if available(start, finish):
-        return jsonify(success=True, available=True, message="This date and time is available. You can request to book it now. Your booking is not confirmed until you hear from CL Paints.")
+        return jsonify(success=True, available=True, message="This date and time is available. You can request to book it now. Your booking is only secured once the booking form is completed, all applicable payment requirements are met and CL Paints issues confirmation.")
     blocked = app.extensions['blocked_booking_time'](start, finish, account.id if account else None)
 
     alternatives = []
@@ -2026,6 +2027,15 @@ def booking_request():
     from staff_permissions import admin_session
     on_behalf = request.endpoint == 'admin_booking_on_behalf' and admin_session()
     enquiry = None
+    planning_entry = None
+    if on_behalf and request.args.get('planning_id'):
+        if session.get('pos_staff_id') and not all(app.extensions['pos_access'].allowed(endpoint) for endpoint in ('admin_calendar','admin_clients')):
+            abort(403)
+        if request.args.get('enquiry_id'):abort(400)
+        planning_entry=app.extensions['availability_block_model'].query.filter_by(id=request.args.get('planning_id',type=int)).with_for_update().first_or_404()
+        if not planning_entry.planning:abort(404)
+        if planning_entry.converted_booking_id:
+            return redirect(url_for('admin_booking_detail',booking_id=planning_entry.converted_booking_id))
     if on_behalf and request.args.get('enquiry_id'):
         if session.get('pos_staff_id') and not app.extensions['pos_access'].allowed('communications_public_enquiry'):
             abort(403)
@@ -2040,6 +2050,7 @@ def booking_request():
         if not account:
             remember_passkey_return('client')
             return redirect(url_for('client.login'))
+        if request.method=='POST':app.extensions['lock_booking_slots'](request.view_args['booking_id'])
         editing_booking = Booking.query.filter(
             Booking.id == request.view_args['booking_id'],
             db.func.lower(db.func.trim(Booking.email)) == account.email.strip().lower()
@@ -2103,6 +2114,10 @@ def booking_request():
         booking_account = db.get_or_404(ClientAccount, client_id)
         if enquiry and booking_account.email.strip().casefold() != enquiry.email.strip().casefold():
             abort(400, 'The selected client account does not match this enquiry.')
+    if planning_entry and planning_entry.client_id:
+        if booking_account and booking_account.id!=planning_entry.client_id:abort(400)
+        booking_account=db.get_or_404(ClientAccount,planning_entry.client_id)
+        if booking_account.email.strip().casefold()!=planning_entry.contact_email.strip().casefold():abort(400,'The linked account email has changed. Review the calendar entry.')
     if enquiry and not booking_account:
         booking_account = ClientAccount.query.filter(db.func.lower(ClientAccount.email) == enquiry.email.strip().lower()).first()
     prefill_account = booking_account or portal_account
@@ -2130,6 +2145,14 @@ def booking_request():
     elif request.method == 'GET' and request.args.get('repeat'):
         remember_passkey_return('client')
         return redirect(url_for('client.login'))
+    if planning_entry and request.method=='GET':
+        if not booking_account:
+            given,_,surname=(planning_entry.contact_name or '').partition(' ')
+            form_data.update(first_name=given,last_name=surname,email=planning_entry.contact_email)
+        if planning_entry.starts_at.date()==planning_entry.ends_at.date():
+            form_data['single_date']='yes'
+            form_data['event_schedule']=json.dumps({'events':[dict(date=planning_entry.starts_at.date().isoformat(),
+                start_time=planning_entry.starts_at.strftime('%H:%M'),finish_time=planning_entry.ends_at.strftime('%H:%M'))]})
     if request.method == 'GET' and request.args.get('preferred_date') and not request.args.get('repeat'):
         try:
             date = datetime.strptime(request.args['preferred_date'], '%Y-%m-%d').date()
@@ -2211,6 +2234,8 @@ def booking_request():
                 email = validate_email(email, check_deliverability=False).normalized
             except EmailNotValidError:
                 raise ValueError("Enter a valid email address.")
+            if planning_entry and email.casefold()!=planning_entry.contact_email.casefold():
+                raise ValueError("The email must match the calendar entry. Update the entry first if needed.")
 
             try:
                 parsed_phone = phonenumbers.parse(phone, "GB")
@@ -2277,9 +2302,11 @@ def booking_request():
                 if event_start <= now:
                     raise ValueError(f"The start time for event day {day_number} has already passed. Choose a later time.")
                 calendar_client = booking_account if on_behalf else reward_client
-                if app.extensions['blocked_booking_time'](event_start,
-                        datetime.combine(event_date, finish_time.time()), calendar_client.id if calendar_client else None):
+                event_finish=datetime.combine(event_date,finish_time.time())
+                if app.extensions['blocked_booking_time'](event_start,event_finish,calendar_client.id if calendar_client else None):
                     raise ValueError(f'Event day {day_number} is unavailable. Choose another date or time.')
+                if not on_behalf and app.extensions['booking_slot_reserved'](event_start,event_finish,editing_booking.id if editing_booking else None):
+                    raise ValueError(f'Event day {day_number} is no longer available. Choose another date or time.')
                 duration_hours = Decimal(str((finish_time - start_time).total_seconds())) / Decimal("3600")
                 if duration_hours < Decimal(pricing_rules["minimum_hours"]):
                     raise ValueError(f"Event day {day_number} must be at least {pricing_rules['minimum_hours']} hours long.")
@@ -2469,6 +2496,10 @@ def booking_request():
                 status="Under Review",
             )
             if editing_booking:
+                if app.extensions['booking_has_open_checkout'](editing_booking.id):
+                    old_times=[(e['date'],e['start_time'],e['finish_time']) for e in booking_schedule_events(editing_booking)]
+                    new_times=[(e['date'],e['start_time'],e['finish_time']) for e in normalized_schedule]
+                    if old_times!=new_times:raise ValueError('A payment checkout is still open. Verify or close it before changing event dates.')
                 from client_booking_edit import save_revision
                 if requested_reward:
                     app.extensions['claim_booking_reward'](
@@ -2505,6 +2536,7 @@ def booking_request():
                         {'booking_id': booking.id}, synchronize_session=False)
                     if linked != 1:
                         raise ValueError('This enquiry already has a linked booking. Open it from the enquiry.')
+                if planning_entry:app.extensions['convert_planning_entry'](planning_entry,booking)
                 app.extensions['booking_created_share_link'](booking)
             else:
                 db.session.flush()
@@ -2559,7 +2591,7 @@ def booking_request():
         booking_form_hourly_rate=pricing_rules['hourly_rate'],
         saved_booking_intake=saved_booking_intake,
         booking_account=booking_account,
-        source_website_enquiry=enquiry,
+        source_website_enquiry=enquiry,source_planning_entry=planning_entry,
         draft_key=draft_key if draft_allowed else None,
         draft_version=draft_version,
         saved_draft=saved_draft,
@@ -2683,9 +2715,7 @@ def send_booking_status_email(booking):
 def admin_waivers():
     return redirect(url_for("admin_participants"))
 
-@app.get("/admin/bookings")
-@admin_required
-def admin_bookings():
+def admin_bookings_context():
     from business_tools import booking_search_filter
     from zoneinfo import ZoneInfo
 
@@ -2751,8 +2781,7 @@ def admin_bookings():
     pages = max(1, (len(matching) + page_size - 1) // page_size)
     page = min(max(request.args.get('page', 1, type=int), 1), pages)
     visible = matching[(page - 1) * page_size:page * page_size]
-    return render_template(
-        'admin_bookings.html',
+    return dict(
         visible_bookings=visible,
         booking_account_ids=app.extensions['booking_account_ids'](visible),
         booking_checklists=app.extensions['booking_checklists']([booking.id for booking in visible]),
@@ -2764,6 +2793,18 @@ def admin_bookings():
         booking_calendar_links={booking.id: booking_calendar_link(booking, booking_days[booking.id]) for booking in visible},
         booking_pdf_csrf=session.setdefault('client_csrf', secrets.token_urlsafe(32)),
     )
+
+
+app.extensions['admin_bookings_context']=admin_bookings_context
+
+@app.get("/admin/bookings")
+@admin_required
+def admin_bookings():
+    # The two original URLs now open one workspace when both permissions are granted.
+    # Calendar-only/bookings-only staff retain their restricted original view.
+    if not session.get('pos_staff_id') or app.extensions['pos_access'].allowed('admin_calendar'):
+        return app.view_functions['admin_calendar']()
+    return render_template('admin_bookings.html',**admin_bookings_context())
 
 
 @app.post('/admin/bookings/requests.pdf')
@@ -2907,6 +2948,7 @@ def admin_booking_detail(booking_id):
 @app.post("/admin/bookings/<int:booking_id>/manage")
 @admin_required
 def admin_manage_booking(booking_id):
+    app.extensions['lock_booking_slots'](booking_id)
     booking = Booking.query.filter_by(id=booking_id).with_for_update().first()
     if booking is None:
         return redirect(url_for("admin_bookings"))
@@ -2997,6 +3039,7 @@ def admin_manage_booking(booking_id):
         if not can_confirm:
             db.session.rollback()
             return redirect(url_for('admin_booking_detail', booking_id=booking.id, payment_error='confirmation', payment_booking=booking.id))
+        app.extensions['replace_giveaway_hold'](booking)
         if with_event_pack:
             try:
                 app.extensions['publish_confirmation_pack'](booking.id, set(request.form.getlist('event_pack_item')))
@@ -3030,7 +3073,8 @@ def booking_confirmation_time_blocked(booking):
     for event in booking_schedule_events(booking):
         start = datetime.fromisoformat(event['date'] + 'T' + event['start_time'])
         end = datetime.fromisoformat(event['date'] + 'T' + event['finish_time'])
-        if app.extensions['blocked_booking_time'](start, end, client_id):
+        if (app.extensions['blocked_booking_time'](start, end, client_id) or
+                app.extensions['booking_slot_reserved'](start,end,booking.id)):
             return True
     return False
 
@@ -3053,6 +3097,7 @@ def booking_confirmation_blocker(booking, payment):
 
 
 app.extensions['booking_confirmation_blocker'] = booking_confirmation_blocker
+app.extensions['booking_confirmation_time_blocked'] = booking_confirmation_time_blocked
 
 
 @app.post("/admin/bookings/<int:booking_id>/create-events")
@@ -4323,6 +4368,15 @@ def migrate_marketing_withdrawal_audit():
                 connection.exec_driver_sql(f'ALTER TABLE marketing_preference ADD COLUMN {field} {definition}')
 
 
+def migrate_planning_calendar_entries():
+    from sqlalchemy import inspect
+    with db.engine.begin() as connection:
+        columns={c['name'] for c in inspect(connection).get_columns('availability_block')}
+        for field,definition in (('contact_name','VARCHAR(200)'),('contact_email','VARCHAR(255)'),('expires_at','TIMESTAMP'),('converted_booking_id','INTEGER')):
+            if field not in columns:
+                connection.exec_driver_sql(f'ALTER TABLE availability_block ADD COLUMN {field} {definition}')
+
+
 register_migrations(app, db, (
     ('0001_legacy_schema', migrate_legacy_database),
     ('0002_operational_records', migrate_operational_records),
@@ -4358,6 +4412,7 @@ register_migrations(app, db, (
     ('0028_waiver_renewals', lambda: WaiverRenewal.__table__.create(db.engine, checkfirst=True)),
     ('0029_event_pack_versions', lambda: BookingPackRevision.__table__.create(db.engine, checkfirst=True)),
     ('0030_marketing_withdrawal_audit', migrate_marketing_withdrawal_audit),
+    ('0031_planning_calendar_entries', migrate_planning_calendar_entries),
 ))
 
 

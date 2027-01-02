@@ -108,7 +108,8 @@ def register(app, db, revisions):
             state['admin_authenticated'] = True
         for path in ('/admin/dashboard', '/admin/cash-movements'):
             response = client.get(path)
-            if response.status_code != 200 or b'id="event-float-outcome"' not in response.data:
+            expected = b'/admin/cash-movements#event-float-outcome' if path == '/admin/dashboard' else b'id="event-float-outcome"'
+            if response.status_code != 200 or expected not in response.data:
                 raise click.ClickException(f'Release smoke check failed for {path} (HTTP {response.status_code}).')
             click.echo(f'{path} passed.')
 

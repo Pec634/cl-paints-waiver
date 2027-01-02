@@ -58,7 +58,7 @@
   });
   // Compact settings while retaining every original form and its validation.
   document.querySelectorAll('.settings-column > .panel').forEach(panel => {
-    if (panel.classList.contains('settings-business-tools')) return;
+    if (panel.classList.contains('settings-business-tools') || main.querySelector('[data-section-tabs]')) return;
     const heading = panel.querySelector(':scope > h2');
     if (!heading) return;
     const title = heading.textContent.trim();
@@ -76,7 +76,7 @@
     panel.querySelectorAll('form').forEach(form => form.setAttribute('data-warn-unsaved', ''));
   });
   const settingsGrid = main.querySelector('.settings-columns');
-  if (settingsGrid) {
+  if (settingsGrid && !main.querySelector('[data-section-tabs]')) {
     const controls = document.createElement('div'); controls.className = 'workspace-list-tools';
     [['Expand all sections', true], ['Collapse all sections', false]].forEach(([label, open]) => {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'btn'; button.textContent = label;
@@ -94,6 +94,7 @@
     let target;
     try { target = document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch (_) { return; }
     if (!target) return;
+    if (target.closest('[data-workspace-tab-panel]')) return;
     let parent = target.parentElement;
     while (parent) { if (parent.tagName === 'DETAILS') parent.open = true; parent = parent.parentElement; }
     const row = target.closest('tr');

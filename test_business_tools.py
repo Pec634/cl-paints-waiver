@@ -16,6 +16,58 @@ main=loyalty_tests.main
 Plan, Entry, Block, Workflow, Reminder, Correction, _ = main.tool_models
 
 class BusinessToolsTest(unittest.TestCase):
+    def test_nonexclusive_planning_entries_expire_and_giveaway_stays_reserved(self):
+        day='2099-02-12'
+        self.admin.get('/admin/calendar')
+        with self.admin.session_transaction() as session:token=session['client_csrf']
+        data=dict(csrf_token=token,starts_at=day+'T10:00',ends_at=day+'T13:00',kind='provisional',
+                  contact_name='Planning Example',contact_email='planning@example.com',hold_hours='48',reason='Example call')
+        self.assertEqual(self.admin.post('/admin/calendar',data={**data,'contact_email':''}).status_code,302)
+        self.assertEqual(Block.query.count(),0)
+        self.assertEqual(self.admin.post('/admin/calendar',data=data).status_code,302)
+        block=Block.query.one()
+        self.assertIsNone(block.client_id)
+        self.assertTrue(47 < (block.expires_at-datetime.utcnow()).total_seconds()/3600 <= 48)
+        check='/api/bookings/availability-check'; slot={'date':day,'start_time':'10:00','finish_time':'12:00'}
+        visitor=main.app.test_client()
+        self.assertTrue(visitor.post(check,json=slot).json['available'])
+        grid=self.admin.get('/admin/calendar?month=2099-02').data
+        self.assertIn(b'Planning Example',grid)
+        self.assertIn(b'Still publicly available',grid)
+        prefill=self.admin.get(f'/admin/bookings/new?planning_id={block.id}')
+        self.assertEqual(prefill.status_code,200)
+        self.assertIn(b'planning@example.com',prefill.data)
+        self.assertIn(b'all applicable payment requirements have been met',prefill.data)
+        block.expires_at=datetime.utcnow()-timedelta(minutes=1);main.db.session.commit()
+        self.assertTrue(block.expired)
+        self.assertTrue(visitor.post(check,json=slot).json['available'])
+        self.assertIn(b'Provisional interest (expired)',self.admin.get('/admin/calendar?month=2099-02').data)
+        self.admin.post('/admin/calendar',data={**data,'kind':'enquiry_note'})
+        self.assertTrue(visitor.post(check,json=slot).json['available'])
+        self.admin.post('/admin/calendar',data={**data,'kind':'giveaway_hold','client_id':self.fixture.account.id})
+        hold=Block.query.filter_by(kind='giveaway_hold').one()
+        self.assertIsNone(hold.expires_at)
+        self.assertFalse(visitor.post(check,json=slot).json['available'])
+        self.assertTrue(self.client.post(check,json=slot).json['available'])
+        self.assertIn(b'Giveaway winner hold',self.admin.get('/admin/calendar?month=2099-02').data)
+
+    def test_existing_reserved_holds_require_explicit_classification(self):
+        day='2099-02-15'
+        block=Block(starts_at=datetime.fromisoformat(day+'T10:00'),ends_at=datetime.fromisoformat(day+'T13:00'),
+                    kind='client_hold',client_id=self.fixture.account.id,reason='Old hold')
+        main.db.session.add(block);main.db.session.commit()
+        visitor=main.app.test_client();slot={'date':day,'start_time':'10:00','finish_time':'12:00'}
+        self.assertFalse(visitor.post('/api/bookings/availability-check',json=slot).json['available'])
+        path=f'/admin/calendar/blocks/{block.id}/edit';page=self.admin.get(path)
+        self.assertIn(b'Existing reserved hold',page.data)
+        with self.admin.session_transaction() as session:token=session['client_csrf']
+        self.assertEqual(self.admin.post(path,data={'csrf_token':token,'starts_at':day+'T10:00',
+            'ends_at':day+'T13:00','reason':'Old hold','reclassify':'provisional','action':'save'}).status_code,302)
+        self.assertEqual(block.kind,'provisional')
+        self.assertEqual(block.contact_email,self.fixture.account.email)
+        self.assertTrue(visitor.post('/api/bookings/availability-check',json=slot).json['available'])
+        self.assertIn(b'Old hold',self.admin.get('/admin/calendar/blocks/history').data)
+
     def test_moving_unavailable_time_previews_overlap_and_audits_edit_and_delete(self):
         day = self.booking.event_date.isoformat()
         self.booking.status = 'Accepted'
@@ -331,12 +383,13 @@ class BusinessToolsTest(unittest.TestCase):
         ]})
         accepted = self.fixture.fixture.booking('calendar-accepted@example.com', status='Accepted')
         declined = self.fixture.fixture.booking('calendar-declined@example.com', status='Declined')
+        awaiting=self.fixture.fixture.booking('calendar-awaiting@example.com',status='Awaiting Payment')
         main.db.session.add(Block(starts_at=datetime(2099, 1, 12, 9),
                                   ends_at=datetime(2099, 1, 12, 12), reason='Unavailable calendar test'))
         main.db.session.commit()
         page = self.admin.get('/admin/calendar?month=2099-01')
         self.assertEqual(page.status_code, 200)
-        for marker in [b'calendar-event--review', b'calendar-event--accepted',
+        for marker in [b'calendar-event--review',b'calendar-event--payment', b'calendar-event--accepted',
                        b'calendar-event--unavailable', b'Calendar Client', b'Birthday', b'Dinosaurs',
                        b'10:00', b'11:00', b'School fair', b'14:00', b'16:00',
                        b'First venue', b'Second venue', b'Open full booking',
@@ -386,7 +439,7 @@ class BusinessToolsTest(unittest.TestCase):
             with self.subTest(month=month):
                 page = self.admin.get('/admin/calendar', query_string={'month': month, 'booking_view': 'dates'})
                 self.assertEqual(page.status_code, 200)
-                self.assertIn(b'class="calendar-workspace"', page.data)
+                self.assertIn(b'class="calendar-workspace calendar-workspace-tabs combined-booking-calendar"', page.data)
                 self.assertIn(f'data-calendar-month="{month}"'.encode(), page.data)
                 self.assertEqual(page.data.count(marker), 2)
                 listing = page.data.split(b'id="calendar-booking-search"', 1)[1]
@@ -485,19 +538,34 @@ class BusinessToolsTest(unittest.TestCase):
             self.assertNotIn(b'data-calendar-booking-result', page.data)
 
     def test_calendar_and_booking_list_link_to_a_single_detail_page(self):
-        calendar = self.admin.get('/admin/calendar?month=2099-01')
+        calendar = self.admin.get('/admin/calendar?month=2099-01&booking_view=dates')
         self.assertEqual(calendar.status_code, 200)
         self.assertIn(b'data-calendar-month="2099-01"', calendar.data)
         self.assertNotIn(b'<iframe', calendar.data)
         self.assertIn(b'Bookings by date', calendar.data)
         self.assertIn(b'aria-label="Bookings and availability"', calendar.data)
-        self.assertIn(b'href="/admin/bookings" data-bookings-switch>Bookings</a>', calendar.data)
+        self.assertIn(b'Bookings &amp; calendar',calendar.data)
+        self.assertNotIn(b'aria-label="Calendar views"',calendar.data)
+        self.assertIn(b'id="calendar-month-view"',calendar.data)
+        self.assertIn(b'id="calendar-booking-search"',calendar.data)
+        self.assertIn(b'<strong>Mon</strong>',calendar.data)
+        self.assertIn(b'<strong>Sun</strong>',calendar.data)
+        self.assertGreaterEqual(calendar.data.count(b'class="availability-day'),28)
+        from pathlib import Path
+        css=Path('static/admin-calendar.css').read_text()
+        self.assertIn('grid-template-columns: repeat(7,minmax(0,1fr))',css)
+        self.assertNotIn('.availability-day:not(.today, :has(.calendar-event))',css)
+
+        self.assertIn(b'href="/admin/bookings" data-bookings-switch aria-current="page">Bookings &amp; calendar</a>', calendar.data)
         profile_url = f'/admin/clients/{self.fixture.account.id}'
         self.assertIn(f'href="{profile_url}">'.encode(), calendar.data)
         self.assertIn(f'href="/admin/bookings/{self.booking.id}?calendar_day=1"'.encode(), calendar.data)
 
         bookings = self.admin.get('/admin/bookings')
         self.assertEqual(bookings.status_code, 200)
+        self.assertIn(b'id="calendar-month-view"',bookings.data)
+        self.assertIn(b'bookingStatusFilter',bookings.data)
+        self.assertNotIn(b'data-calendar-booking-result',bookings.data)
         self.assertIn(f'href="{profile_url}">'.encode(), bookings.data)
         for control in (
             b'Booking actions', b'bookingStatusFilter', b'bookingSearch', b'Awaiting review',

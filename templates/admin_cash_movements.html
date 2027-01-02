@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='pitch-fee-tracker.css') }}">
 <h1>Cash movements &amp; history</h1>
 <p>Record a pitch fee, move cash between locations, or check your payment history.</p>
-<nav class="client-action-row" aria-label="Cash page sections">
+{% if closed_event %}<nav class="client-action-row" aria-label="Cash page sections">
   <a class="btn" href="#pitch-fees">Record pitch fee</a><a class="btn" href="#cash-transfer">Move cash</a>
   {% if not closed_event %}
   {% if preflight %}
@@ -16,7 +16,16 @@
   {% endif %}
   {% endif %}
   <a class="btn" href="#money-history">View history</a>
+</nav>{% else %}
+<nav class="client-action-row workspace-section-tabs" aria-label="Cash page sections" data-section-tabs data-default-section="{{ 'till-float' if preflight else 'money-history' if missing_only else 'pitch-fees' if linked_event else '' }}">
+  <a class="btn" href="#cash-transfer">Move cash</a>
+  <a class="btn" href="#pitch-fees">Pitch fees</a>
+  {% if not preflight and event_float %}<a class="btn" href="#event-float-outcome">Record event denominations</a>{% endif %}
+  <a class="btn" href="#till-float">{{ 'Pre-event float check' if preflight else 'Till float & coin counts' }}</a>
+  <a class="btn" href="#money-history">View history</a>
 </nav>
+<p>{% if preflight %}<a class="btn" href="{{ url_for('admin_cash_movements', _anchor='event-float-outcome') }}">Return to normal cash workspace</a>{% else %}<a class="btn" href="{{ url_for('admin_cash_movements',preflight=1,_anchor='till-float') }}">Open pre-event float check</a>{% endif %}</p>
+{% endif %}
 {% if state.till is not none %}<section class="stats" id="cash-balances"><article><span>Expected till cash</span><strong>&pound;{{ '%.2f'|format(state.till) }}</strong></article><article><span>Expected safe cash</span><strong>&pound;{{ '%.2f'|format(state.safe) }}</strong></article></section><p>Based on the latest closed physical cash sheet or initial count, plus subsequent transfers and confirmed till cash sales/refunds. These are expected balances; count the cash before moving it.</p>{% endif %}
 {% if closed_event %}
 <link rel="stylesheet" href="{{ url_for('static',filename='operational-sheets.css') }}">

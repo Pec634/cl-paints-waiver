@@ -264,7 +264,7 @@ def register_settings(app, db, Setting, Credential, Reset, admin_required, fallb
                         row.value = value
                 db.session.commit()
                 flash('Settings saved.', 'success')
-                return redirect(url_for('communications_templates') if active_tab == 'email' else url_for('communications_configuration') if request.form.get('return_to') == 'communications' else url_for('admin_settings'))
+                return redirect(url_for('communications_configuration') if request.form.get('return_to') == 'communications' else url_for('communications_templates') if active_tab == 'email' else url_for('admin_settings', section={'login_reviews':'login-reviews'}.get(section, section)))
             except (ValueError, InvalidOperation) as error:
                 db.session.rollback()
                 flash(str(error) if not isinstance(error, InvalidOperation) else 'Enter valid numbers for all fields.', 'error')

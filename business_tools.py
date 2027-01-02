@@ -1,5 +1,5 @@
 """Operational tools: payment ledger, availability, reminders and enquiry workflow."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from collections import defaultdict
 from functools import wraps
@@ -20,6 +20,9 @@ from sqlalchemy.exc import IntegrityError
 import click
 from payment_workflow import BOOKING_RECEIPT_METHODS, BOOKING_RECEIPT_REFERENCE_LIMIT, booking_receipt_reference, standard_deposit
 from record_ids import reference_record_id
+
+PLANNING_KINDS = ('provisional', 'enquiry_note')
+EXCLUSIVE_HOLDS = ('client_hold', 'giveaway_hold')
 
 
 def calendar_phone_digits(value):
@@ -141,11 +144,31 @@ def define_models(db):
         kind = db.Column(db.String(24), nullable=False, server_default='unavailable')
         client_id = db.Column(db.Integer, db.ForeignKey('client_account.id'))
         client = db.relationship('ClientAccount')
+        contact_name = db.Column(db.String(200))
+        contact_email = db.Column(db.String(255))
+        expires_at = db.Column(db.DateTime)
+        converted_booking_id = db.Column(db.Integer)
+
+        @property
+        def planning(self):
+            return self.kind in PLANNING_KINDS
+
+        @property
+        def expired(self):
+            return self.kind == 'provisional' and self.expires_at is not None and self.expires_at <= datetime.utcnow()
+
+        @property
+        def expiry_local(self):
+            return self.expires_at.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Europe/London')) if self.expires_at else None
 
         @property
         def calendar_label(self):
-            if self.kind == 'client_hold':
-                return 'Provisional hold' + (f' · {self.client.account_number}' if self.client else '')
+            if self.kind in EXCLUSIVE_HOLDS:
+                return ('Giveaway winner hold' if self.kind == 'giveaway_hold' else 'Provisional hold') + (f' · {self.client.account_number}' if self.client else '')
+            if self.kind == 'provisional':
+                return 'Provisional interest (expired)' if self.expired else 'Provisional interest'
+            if self.kind == 'enquiry_note':
+                return 'Potential booking note'
             return 'Annual leave' if self.kind == 'annual_leave' else 'Unavailable'
     class EnquiryWorkflow(db.Model):
         enquiry_id = db.Column(db.Integer, db.ForeignKey('client_enquiry.id'), primary_key=True)
@@ -183,7 +206,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
 
     def block_snapshot(block):
         return dict(starts=block.starts_at.isoformat(sep=' '), ends=block.ends_at.isoformat(sep=' '),
-                    reason=block.reason, label=block.calendar_label)
+                    reason=block.reason, label=block.calendar_label, kind=block.kind, contact_name=block.contact_name, contact_email=block.contact_email, expires_at=block.expires_at.isoformat() if block.expires_at else None, converted_booking_id=block.converted_booking_id)
 
     def log_block_change(block, action, before=None, after=None):
         db.session.add(CalendarBlockChange(block_id=block.id, action=action, before=before, after=after,
@@ -282,6 +305,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                 booking=booking, entries=entries, events=schedule(booking), totals=summaries([booking])[booking.id]))
             response.cache_control.no_store = True
             return response
+        if request.method=='POST':lock_booking_slots(booking_id)
         booking = Booking.query.filter_by(id=booking_id).with_for_update().first_or_404()
         if request.method == 'POST':
             check()
@@ -529,10 +553,13 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                     occupied_start=start-buffer,occupied_end=end+buffer,day=index,conflicts=[],
                     calendar_inactive=booking.status not in planning_statuses))
         for block in blocks if conflicts else ():
-            label = block.calendar_label if not block.reason else f'{block.calendar_label}: {block.reason}'
+            if block.converted_booking_id or (block.planning and block.expired):
+                continue
+            label = block.calendar_label if block.planning or not block.reason else f'{block.calendar_label}: {block.reason}'
             rows.append(dict(booking=None,label=label,block_id=block.id,block_status=block.calendar_label.split(' · ', 1)[0],
                 start=block.starts_at,end=block.ends_at,
-                hold_email=block.client.email.strip().lower() if block.kind == 'client_hold' and block.client else None,
+                hold_email=block.client.email.strip().lower() if block.kind in EXCLUSIVE_HOLDS and block.client else None,
+                calendar_inactive=block.planning, planning=block.planning, block=block, block_kind=block.kind,
                 occupied_start=block.starts_at,occupied_end=block.ends_at,day=None,conflicts=[]))
         # Collection games are calendar information, not full-team availability blocks.
         collection_rows=[]
@@ -569,9 +596,9 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
     app.extensions['calendar_rows']=calendar_rows
 
     def blocked_time(start, end, client_id=None):
-        query = Block.query.filter(Block.starts_at < end, Block.ends_at > start)
+        query = Block.query.filter(Block.starts_at < end, Block.ends_at > start, ~Block.kind.in_(PLANNING_KINDS),Block.converted_booking_id.is_(None))
         if client_id is not None:
-            query = query.filter(db.or_(Block.kind != 'client_hold', Block.client_id.is_(None),
+            query = query.filter(db.or_(~Block.kind.in_(EXCLUSIVE_HOLDS), Block.client_id.is_(None),
                                         Block.client_id != client_id))
         return query.first() is not None
 
@@ -580,7 +607,75 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             db.func.lower(db.func.trim(Account.email)) == booking.email.strip().lower()
         ).scalar() if booking.email else None
 
-    app.extensions.update(blocked_booking_time=blocked_time, booking_calendar_client_id=booking_client_id)
+    def slot_reservations(exclude_booking_id=None):
+        from sumup_checkout import unresolved_booking_checkouts
+        open_ids={row.booking_id for row in unresolved_booking_checkouts(db, Checkout)}
+        pending=Booking.query.filter(Booking.status.in_(('Under Review','Awaiting Payment'))).all()
+        paid={identity for identity,data in summaries(pending).items() if data['paid']>0}
+        protected=open_ids|paid
+        # Even a declined/cancelled booking must protect an unresolved provider link
+        # until SumUp verifies closure, since an already-issued link may still charge.
+        bookings=Booking.query.filter(db.or_(Booking.status=='Accepted',Booking.id.in_(protected))).all()
+        buffer=timedelta(minutes=int(settings().get('calendar_buffer_minutes','60')))
+        intervals=[]
+        for booking in bookings:
+            if booking.id==exclude_booking_id:continue
+            for item in schedule(booking):
+                try:
+                    start=datetime.fromisoformat(item['date']+'T'+item['start_time'])
+                    end=datetime.fromisoformat(item['date']+'T'+item['finish_time'])
+                except (ValueError,KeyError,TypeError):continue
+                if end>start: intervals.append((start-buffer,end+buffer))
+        return intervals
+
+    def slot_reserved(start,end,exclude_booking_id=None):
+        return any(start<finish and end>begin for begin,finish in slot_reservations(exclude_booking_id))
+
+    def lock_booking_slots(booking_id):
+        # Serialize payment and confirmation checks across different overlapping bookings.
+        if db.engine.dialect.name=='postgresql':
+            from sqlalchemy import text
+            db.session.execute(text('SELECT pg_advisory_xact_lock(:key)'),{'key':73920542})
+        elif db.engine.dialect.name=='sqlite':
+            Booking.query.filter_by(id=booking_id).update({Booking.status:Booking.status},synchronize_session=False)
+
+    app.extensions.update(booking_slot_reservations=slot_reservations,
+        booking_slot_reserved=slot_reserved,lock_booking_slots=lock_booking_slots)
+
+    def planning_dashboard_actions():
+        now=datetime.utcnow()
+        records=Block.query.filter(Block.kind=='provisional',Block.expires_at!=None,
+            Block.expires_at<=now+timedelta(hours=12),Block.expires_at>=now-timedelta(days=1),
+            Block.converted_booking_id==None).order_by(Block.expires_at).limit(15).all()
+        return [dict(label='Provisional interest expired' if block.expired else 'Provisional interest expiring',
+            detail=block.contact_name or 'Potential client',due=block.expiry_local.date(),
+            link=url_for('edit_availability_block',block_id=block.id),priority=3) for block in records]
+
+    def convert_planning_entry(block,booking):
+        if not block.planning or block.converted_booking_id:raise ValueError('This calendar entry is no longer available for conversion.')
+        before=block_snapshot(block)
+        block.converted_booking_id=booking.id
+        log_block_change(block,'Converted',before=before,after=block_snapshot(block))
+
+    def replace_giveaway_hold(booking):
+        try:meta=json.loads(booking.event_schedule or '{}')
+        except (ValueError,TypeError):return
+        if not isinstance(meta,dict) or not meta.get('giveaway_prize'):return
+        account_id=booking_client_id(booking)
+        if not account_id:return
+        for block in Block.query.filter_by(kind='giveaway_hold',client_id=account_id,converted_booking_id=None):
+            for event in schedule(booking):
+                start=datetime.fromisoformat(event['date']+'T'+event['start_time'])
+                end=datetime.fromisoformat(event['date']+'T'+event['finish_time'])
+                if start<block.ends_at and end>block.starts_at:
+                    before=block_snapshot(block);block.converted_booking_id=booking.id
+                    log_block_change(block,'Converted',before=before,after=block_snapshot(block))
+                    break
+
+    app.extensions.update(blocked_booking_time=blocked_time, booking_calendar_client_id=booking_client_id,
+        planning_dashboard_actions=planning_dashboard_actions,convert_planning_entry=convert_planning_entry,
+        replace_giveaway_hold=replace_giveaway_hold)
+
 
     @app.get('/booking/calendar')
     def client_availability_calendar():
@@ -597,31 +692,69 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
             raise ValueError('Choose an end time after the start time and keep notes to 200 characters.')
         return start, end, reason
 
+    def can_view_calendar_clients():
+        return not session.get('pos_staff_id') or app.extensions['pos_access'].allowed('admin_clients')
+
+    def planning_details(kind, start, existing=None):
+        if not can_view_calendar_clients():
+            abort(403)
+        from email_validator import validate_email, EmailNotValidError
+        name = request.form.get('contact_name','').strip()
+        raw_email = request.form.get('contact_email','').strip()
+        if not name or len(name)>200:
+            raise ValueError('Enter the potential client’s name.')
+        try:
+            email = validate_email(raw_email,check_deliverability=False).normalized
+        except EmailNotValidError:
+            raise ValueError('Enter a valid contact email address.') from None
+        client_id = request.form.get('client_id',type=int)
+        account = db.session.get(Account,client_id) if client_id else None
+        if request.form.get('client_id') and (not account or account.email.strip().casefold()!=email.casefold()):
+            raise ValueError('Choose an account matching this email, or leave the account unlinked.')
+        expires = existing.expires_at if existing and kind=='provisional' else None
+        if kind=='provisional':
+            hours=request.form.get('hold_hours','').strip()
+            if hours or existing is None:
+                try: count=int(hours or '48')
+                except ValueError: count=0
+                if not 1<=count<=168:
+                    raise ValueError('Choose a provisional interest period from 1 to 168 hours.')
+                now=datetime.utcnow()
+                start_utc=start.replace(tzinfo=ZoneInfo('Europe/London')).astimezone(timezone.utc).replace(tzinfo=None)
+                expires=min(now+timedelta(hours=count),start_utc)
+                if expires<=now:raise ValueError('Choose a future provisional date.')
+        return dict(contact_name=name,contact_email=email,client_id=client_id,expires_at=expires)
+
     @app.route('/admin/calendar',methods=['GET','POST'])
     @admin_required
     def admin_calendar():
-        may_view_clients = not session.get('pos_staff_id') or app.extensions['pos_access'].allowed('admin_clients')
+        may_view_clients = can_view_calendar_clients()
         if request.method=='POST':
             check()
             try:
                 start, end, reason = read_block_details()
                 kind = request.form.get('kind', 'unavailable')
-                client_id = request.form.get('client_id', type=int) if kind == 'client_hold' else None
-                if kind not in ('unavailable', 'annual_leave', 'client_hold'):
+                client_id = request.form.get('client_id', type=int) if kind in EXCLUSIVE_HOLDS else None
+                if kind not in ('unavailable', 'annual_leave', *EXCLUSIVE_HOLDS, *PLANNING_KINDS):
                     raise ValueError('Choose a valid block reason.')
-                if kind == 'client_hold' and not may_view_clients:
+                if kind in EXCLUSIVE_HOLDS and not may_view_clients:
                     abort(403)
-                if kind == 'client_hold' and (client_id is None or db.session.get(Account, client_id) is None):
+                if kind in EXCLUSIVE_HOLDS and (client_id is None or db.session.get(Account, client_id) is None):
                     raise ValueError('Choose the client account this date is held for.')
-                block = Block(starts_at=start, ends_at=end, reason=reason, kind=kind, client_id=client_id)
+                if kind=='giveaway_hold':
+                    lock_booking_slots(0)
+                    if slot_reserved(start,end) or blocked_time(start,end,client_id):
+                        raise ValueError('This date and time is already reserved or unavailable.')
+                fields = planning_details(kind,start) if kind in PLANNING_KINDS else dict(client_id=client_id)
+                block = Block(starts_at=start, ends_at=end, reason=reason, kind=kind, **fields)
                 db.session.add(block)
                 db.session.flush()
                 log_block_change(block, 'Added', after=block_snapshot(block))
                 db.session.commit()
-                flash('Unavailable time added.', 'success')
+                flash('Calendar entry added. Availability remains open.' if block.planning else 'Unavailable time added.', 'success')
             except ValueError as error:
                 flash(str(error),'error')
-            return redirect(url_for('admin_calendar'))
+            return redirect(url_for('admin_calendar',month=start.strftime('%Y-%m') if 'start' in locals() else None,_anchor='calendar-entries'))
         import calendar
         today = datetime.now(ZoneInfo('Europe/London')).date()
         try:
@@ -634,6 +767,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         drafts = app.extensions['booking_drafts'].calendar_rows(today, window_start, window_end)
         rows = sorted(calendar_rows(window_start, window_end, include_all_bookings=True) + drafts,
                       key=lambda row: row['start'])
+        if not may_view_clients:rows=[row for row in rows if not row.get('planning')]
         weeks=[]
         for week in month_weeks:
             cells=[]
@@ -673,15 +807,24 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         offset = (search_page - 1) * page_size
         visible_matches = matches[offset:offset + page_size]
         clients = Account.query.order_by(Account.first_name, Account.last_name, Account.id).all() if may_view_clients else []
+        can_open_bookings=not session.get('pos_staff_id') or app.extensions['pos_access'].allowed('admin_bookings')
+        # Preserve old date-search links while defaulting to the canonical booking list in the combined workspace.
+        date_view=(not can_open_bookings or request.args.get('booking_view')=='dates' or
+                   (request.endpoint=='admin_calendar' and request.args.get('booking_view')!='bookings'))
+        combined_context=app.extensions['admin_bookings_context']() if can_open_bookings else {}
+        account_ids=app.extensions['booking_account_ids'](match['row']['booking'] for match in visible_matches)
+        account_ids.update(combined_context.pop('booking_account_ids',{}))
         response = app.make_response(render_template(
-            'admin_calendar.html', client_csrf=csrf(), blocks=Block.query.filter(
-                Block.starts_at < window_end, Block.ends_at > window_start).order_by(Block.starts_at).all(),
+            'admin_calendar.html',client_csrf=csrf(),combined_bookings=can_open_bookings,calendar_date_view=date_view,
+            blocks=Block.query.filter(
+                Block.starts_at < window_end, Block.ends_at > window_start,
+                *([] if may_view_clients else [~Block.kind.in_(PLANNING_KINDS)])).order_by(Block.starts_at).all(),
             block_clients=clients, may_view_clients=may_view_clients, calendar_query=query, calendar_matches=visible_matches,
-            booking_account_ids=app.extensions['booking_account_ids'](match['row']['booking'] for match in visible_matches),
+            booking_account_ids=account_ids,
             calendar_search_total=len(matches), calendar_search_page=search_page, calendar_search_pages=search_pages,
             calendar_booking_offset=offset,
             calendar_filters=calendar_filters,
-            **context,
+            **context,**combined_context,
         ))
         response.headers['Cache-Control'] = 'private, no-store'
         return response
@@ -691,7 +834,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         page = max(1, request.args.get('page', 1, type=int))
         changes = CalendarBlockChange.query.order_by(CalendarBlockChange.id.desc()).paginate(
             page=page, per_page=25, error_out=False)
-        return render_template('admin_availability_block_history.html', changes=changes)
+        return render_template('admin_availability_block_history.html', changes=changes, may_view_clients=can_view_calendar_clients())
 
     @app.route('/admin/calendar/blocks/<int:block_id>/edit', methods=['GET', 'POST'])
     @admin_required
@@ -699,18 +842,35 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         if request.method == 'POST':
             check()
         block = db.get_or_404(Block, block_id)
+        if block.planning and not can_view_calendar_clients():abort(403)
         overlaps = []
         checked = False
         if request.method == 'POST':
             try:
                 start, end, reason = read_block_details()
+                fields=planning_details(block.kind,start,block) if block.planning else {}
+                reclassify=request.form.get('reclassify','')
+                if reclassify:
+                    if block.kind!='client_hold' or not can_view_calendar_clients() or reclassify not in ('provisional','giveaway_hold'):
+                        raise ValueError('Choose a valid classification for this existing hold.')
+                    if not block.client or not block.client.email or not (block.client.first_name or block.client.last_name):
+                        raise ValueError('The existing hold needs a valid linked client before reclassification.')
+                    fields['kind']=reclassify
+                    if reclassify=='provisional':
+                        from email_validator import validate_email,EmailNotValidError
+                        try:contact_email=validate_email(block.client.email,check_deliverability=False).normalized
+                        except EmailNotValidError:raise ValueError('Update the linked account email before reclassifying.') from None
+                        start_utc=start.replace(tzinfo=ZoneInfo('Europe/London')).astimezone(timezone.utc).replace(tzinfo=None)
+                        expires=min(datetime.utcnow()+timedelta(hours=48),start_utc)
+                        if expires<=datetime.utcnow():raise ValueError('Choose a future date for provisional interest.')
+                        fields.update(contact_name=f'{block.client.first_name or ""} {block.client.last_name or ""}'.strip(),contact_email=contact_email,expires_at=expires)
                 if not 1900 <= start.year <= end.year <= 2100:
                     raise ValueError('Choose dates within the calendar range of 1900 to 2100.')
             except ValueError as error:
                 flash(str(error), 'error')
             else:
                 checked = True
-                if (start, end) != (block.starts_at, block.ends_at):
+                if not block.planning and reclassify!='provisional' and (start, end) != (block.starts_at, block.ends_at):
                     overlaps = [row for row in calendar_rows(start, end)
                                 if row['booking'] and row['booking'].status == 'Accepted']
                 matches = sorted((row['booking'].id, row['day'], row['start'].isoformat(), row['end'].isoformat())
@@ -723,14 +883,15 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
                     session.pop('block_overlap_preview', None)
                     before = block_snapshot(block)
                     block.starts_at, block.ends_at, block.reason = start, end, reason
+                    for key,value in fields.items():setattr(block,key,value)
                     after = block_snapshot(block)
                     if before != after:
                         log_block_change(block, 'Edited', before=before, after=after)
                     db.session.commit()
-                    flash('Unavailable time updated.', 'success')
+                    flash('Calendar entry updated.', 'success')
                     return redirect(url_for('admin_calendar', month=start.strftime('%Y-%m')))
         return render_template('admin_edit_availability_block.html', block=block, client_csrf=csrf(),
-                               overlaps=overlaps, checked=checked)
+                               overlaps=overlaps, checked=checked, block_clients=Account.query.order_by(Account.first_name,Account.last_name).all() if can_view_calendar_clients() else [],may_view_clients=can_view_calendar_clients())
 
     @app.post('/admin/calendar/blocks/<int:block_id>/delete')
     @admin_required
@@ -738,6 +899,7 @@ def register_tools(app, db, models, Booking, Account, Enquiry, Participant, loya
         check()
         block=db.session.get(Block,block_id)
         if block:
+            if block.planning and not can_view_calendar_clients():abort(403)
             month = block.starts_at.strftime('%Y-%m')
             log_block_change(block, 'Deleted', before=block_snapshot(block))
             db.session.delete(block)

@@ -3,13 +3,36 @@
   if (blockForm) {
     const reason = blockForm.elements.kind;
     const client = blockForm.elements.client_id;
+    const planning=blockForm.querySelector('[data-planning-fields]');
+    const expiry=blockForm.querySelector('[data-hold-period]');
+    const account=blockForm.querySelector('[data-calendar-account]');
+    const hint=blockForm.querySelector('[data-calendar-account-hint]');
+    const requirement=blockForm.querySelector('[data-account-requirement]');
     const updateClient = () => {
-      client.disabled = reason.value !== 'client_hold';
-      client.required = !client.disabled;
+      const soft=['provisional','enquiry_note'].includes(reason.value);
+      const exclusive=['client_hold','giveaway_hold'].includes(reason.value);
+      if(client){client.disabled=!(soft||exclusive);client.required=exclusive;}
+      if(account)account.hidden=!(soft||exclusive);
+      if(hint)hint.hidden=!exclusive;
+      if(requirement)requirement.textContent=exclusive?'(required)':'(optional)';
+      if(planning){planning.hidden=!soft;for(const field of [blockForm.elements.contact_name,blockForm.elements.contact_email]){field.disabled=!soft;field.required=soft;}}
+      if(expiry){expiry.hidden=reason.value!=='provisional';blockForm.elements.hold_hours.disabled=reason.value!=='provisional';blockForm.elements.hold_hours.required=reason.value==='provisional';}
     };
     reason.addEventListener('change', updateClient);
+    client?.addEventListener('change',()=>{
+      const option=client.selectedOptions[0];
+      if(option?.value && ['provisional','enquiry_note'].includes(reason.value)){
+        blockForm.elements.contact_name.value=option.dataset.name||'';
+        blockForm.elements.contact_email.value=option.dataset.email||'';
+      }
+    });
     updateClient();
   }
+  const updateExpiry=()=>document.querySelectorAll('[data-planning-expiry]').forEach(node=>{
+    const minutes=Math.max(0,Math.ceil((Date.parse(node.dataset.planningExpiry)-Date.now())/60000));
+    node.textContent=minutes===0?'Expired':(Math.floor(minutes/60)?Math.floor(minutes/60)+'h ':'')+(minutes%60)+'m remaining';
+  });
+  updateExpiry();if(document.querySelector('[data-planning-expiry]'))setInterval(updateExpiry,60000);
   const dialog = document.getElementById('calendar-event-dialog');
   const content = document.getElementById('calendar-dialog-content');
   let opener;
@@ -129,6 +152,7 @@
   });
   dialog.addEventListener('close', () => { content.replaceChildren(); opener?.focus(); });
   const revealHash = () => {
+    if(location.hash==='#calendar-entries'){const entries=document.getElementById('calendar-entries');if(entries?.tagName==='DETAILS')entries.open=true;}
     if (/^#calendar-booking-\d+-\d+$/.test(location.hash)) {
       const booking = document.getElementById(location.hash.slice(1));
       if (booking) {

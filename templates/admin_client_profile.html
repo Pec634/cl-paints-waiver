@@ -47,13 +47,13 @@
     <div id="client-profile-records">
         <nav class="client-profile-tabs" aria-label="Client profile sections">
             {% for key, label in [
-                ('bookings', 'Bookings'),
-                ('payments', 'Payments'),
-                ('waivers', 'Waivers'),
-                ('messages', 'Messages & activity'),
-                ('rewards', 'Rewards & members'),
                 ('notes', 'Admin notes'),
-                ('logins', 'Login history')
+                ('bookings', 'Bookings'),
+                ('logins', 'Login history'),
+                ('messages', 'Messages & activity'),
+                ('payments', 'Payments'),
+                ('rewards', 'Rewards & members'),
+                ('waivers', 'Waivers')
             ] %}
             <a href="{{ url_for('admin_client_profile', client_id=account.id, tab=key) }}"{% if tab==key %} aria-current="page"{% endif %}>{{ label }}</a>
             {% endfor %}

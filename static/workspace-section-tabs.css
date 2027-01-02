@@ -1,0 +1,12 @@
+.admin [data-workspace-tab-panel][hidden], .admin .workspace-split-tabs[hidden] {display:none!important}
+.admin .workspace-section-tabs {display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 18px; align-items:center}
+.admin .workspace-section-tabs a, .admin .workspace-section-tabs [role=tab] {display:inline-flex;align-items:center;justify-content:center; min-height:44px;padding:9px 15px;border:1px solid var(--border,#d9def0);border-radius:12px;background:#fff;color:var(--navy,#28355f);font-weight:650;text-decoration:none}
+.admin .workspace-section-tabs [aria-selected=true], .admin .workspace-section-tabs [aria-current=page], .admin [data-section-tabs] [aria-selected=true]{background:linear-gradient(115deg,#24325d,#543d88);color:#fff;border-color:transparent;box-shadow:0 3px 9px #33446725}
+.admin .workspace-section-tabs a:focus-visible{outline:3px solid #cb63a6;outline-offset:2px}
+.admin .workspace-split-tabs{grid-template-columns:minmax(0,1fr)}
+.admin .settings-columns:has([data-workspace-tab-panel]){display:block}
+.admin .settings-columns:has([data-workspace-tab-panel]) .settings-column{display:block;min-width:0}
+@media(max-width:600px){
+ .admin .workspace-section-tabs{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:thin;padding-bottom:4px}
+ .admin .workspace-section-tabs a{flex:0 0 auto;white-space:nowrap;min-height:40px;font-size:.85rem;padding:7px 12px}
+}
